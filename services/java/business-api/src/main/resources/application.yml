@@ -1,0 +1,68 @@
+server:
+  port: 8081
+  error:
+    include-exception: false
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: business-api
+  config:
+    import: ${SPRING_CONFIG_IMPORT:optional:configtree:/run/secrets/}
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 2s
+  datasource:
+    url: "jdbc:mysql://mysql:3306/ielts_platform?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8"
+    username: ielts_app
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 5000
+      validation-timeout: 3000
+
+logging:
+  level:
+    root: ${LOG_LEVEL:INFO}
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        environment: ${APP_ENV:development}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-components: never
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,databaseReadiness
+  health:
+    db:
+      enabled: false
+  metrics:
+    tags:
+      application: business-api
+      environment: ${APP_ENV:development}
+
+app:
+  environment: ${APP_ENV:development}
+  database:
+    expected-username: ielts_app

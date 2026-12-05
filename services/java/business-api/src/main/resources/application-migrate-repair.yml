@@ -1,0 +1,11 @@
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: false
+  datasource:
+    username: ielts_migrator
+
+app:
+  database:
+    expected-username: ielts_migrator

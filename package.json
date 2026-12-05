@@ -1,0 +1,20 @@
+{
+  "name": "ielts-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "24.19.0",
+    "pnpm": "11.25.0"
+  },
+  "scripts": {
+    "web:dev": "corepack pnpm --filter @ielts/web dev",
+    "check:web": "corepack pnpm --filter @ielts/web check",
+    "check:python": "uv --directory services/ai-service run ruff check . && uv --directory services/ai-service run ruff format --check . && uv --directory services/ai-service run mypy src && uv --directory services/ai-service run pytest",
+    "check:openapi": "redocly lint contracts/openapi/platform.yaml",
+    "ci:check": "node scripts/ci-check.mjs"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.87.0"
+  }
+}

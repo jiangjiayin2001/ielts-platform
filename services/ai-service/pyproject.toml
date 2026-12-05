@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ielts-ai-service"
+version = "0.1.0"
+description = "IELTS AI Service foundation"
+readme = "README.md"
+requires-python = ">=3.12.16,<3.13"
+dependencies = [
+    "fastapi==0.165.1",
+    "pydantic==2.14.4",
+    "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_service"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+warn_unused_configs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

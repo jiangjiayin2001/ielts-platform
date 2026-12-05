@@ -1,0 +1,12 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ielts-platform-m0
+networking:
+  ipFamily: ipv4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 15173
+        listenAddress: "127.0.0.1"
+        protocol: TCP

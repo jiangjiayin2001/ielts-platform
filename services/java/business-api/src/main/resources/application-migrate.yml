@@ -1,0 +1,14 @@
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    clean-disabled: true
+    validate-on-migrate: true
+  datasource:
+    username: ielts_migrator
+
+app:
+  database:
+    expected-username: ielts_migrator

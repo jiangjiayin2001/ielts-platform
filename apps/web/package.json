@@ -1,0 +1,36 @@
+{
+  "name": "@ielts/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.19.0",
+    "pnpm": "11.25.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "build": "vite build",
+    "check": "vue-tsc --noEmit && eslint . && prettier --check . && vitest run && vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/eslint-config-typescript": "14.9.0",
+    "@vue/test-utils": "2.6.0",
+    "eslint": "10.16.0",
+    "eslint-plugin-vue": "10.13.0",
+    "jsdom": "31.0.1",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.3.14"
+  }
+}

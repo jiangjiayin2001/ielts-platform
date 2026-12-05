@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ielts-platform.fullname" . }}-business-api
+  labels:
+    {{- include "ielts-platform.serviceLabels" (dict "root" . "service" "business-api") | nindent 4 }}
+spec:
+  replicas: {{ .Values.businessApi.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: business-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/name: business-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-schema-migration
+          image: {{ .Values.businessApi.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "ielts-platform.fullname" . }}-config
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: schema-wait
+            - name: SPRING_CONFIG_IMPORT
+              value: configtree:/run/secrets/
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: business-secrets
+              mountPath: /run/secrets
+              readOnly: true
+        - name: wait-for-redis
+          image: {{ .Values.redis.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - until REDISCLI_AUTH="$(cat /run/secrets/spring.data.redis.password)" redis-cli --no-auth-warning -h redis -p 6379 ping | grep -q PONG; do sleep 2; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: business-secrets
+              mountPath: /run/secrets
+              readOnly: true
+      containers:
+        - name: business-api
+          image: {{ .Values.businessApi.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "ielts-platform.fullname" . }}-config
+          env:
+            - name: SPRING_CONFIG_IMPORT
+              value: configtree:/run/secrets/
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8081
+          startupProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            failureThreshold: 60
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 8
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.businessApi.resources | nindent 12 }}
+          volumeMounts:
+            - name: business-secrets
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: business-secrets
+          secret:
+            secretName: {{ .Values.secrets.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: mysql_app_password
+                path: spring.datasource.password
+              - key: redis_password
+                path: spring.data.redis.password
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: business-api
+  labels:
+    {{- include "ielts-platform.serviceLabels" (dict "root" . "service" "business-api") | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: business-api
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http

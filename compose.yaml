@@ -1,0 +1,210 @@
+name: ielts-platform
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    image: ielts-web:m0-8
+    logging: *default-logging
+    ports:
+      - "${WEB_PORT:-5173}:8080"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - edge-network
+    restart: unless-stopped
+    stop_grace_period: 10s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  api-gateway:
+    image: ielts-api-gateway:m0-8
+    logging: *default-logging
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      BUSINESS_API_URL: ${BUSINESS_API_URL:-http://business-api:8081}
+    depends_on:
+      business-api:
+        condition: service_healthy
+    networks:
+      - edge-network
+      - backend-network
+    expose:
+      - "8080"
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+      start_period: 20s
+
+  mysql:
+    image: mysql:8.4@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    logging: *default-logging
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_ROOT_HOST: 127.0.0.1
+      MYSQL_DATABASE: ielts_platform
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    networks:
+      - data-network
+    expose:
+      - "3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infra/mysql/init/01-create-database-and-accounts.sh:/docker-entrypoint-initdb.d/01-create-database-and-accounts.sh:ro
+    secrets:
+      - mysql_root_password
+      - mysql_app_password
+      - mysql_migrator_password
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$(cat /run/secrets/mysql_root_password)\" mysql --protocol=tcp --host=127.0.0.1 --user=root --connect-timeout=2 --batch --skip-column-names --execute='SELECT 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:8.2.12@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3
+    logging: *default-logging
+    user: redis
+    entrypoint:
+      - /usr/local/bin/redis-start-secure.sh
+    environment:
+      TZ: UTC
+    networks:
+      - cache-network
+    expose:
+      - "6379"
+    volumes:
+      - redis-data:/data
+      - ./infra/redis/redis-start-secure.sh:/usr/local/bin/redis-start-secure.sh:ro
+    secrets:
+      - redis_password
+    restart: unless-stopped
+    stop_grace_period: 10s
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli --no-auth-warning -h 127.0.0.1 -p 6379 ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  db-migrate:
+    image: ielts-business-api:m0-8
+    logging: *default-logging
+    environment:
+      SPRING_PROFILES_ACTIVE: migrate
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - data-network
+    secrets:
+      - source: mysql_migrator_password
+        target: spring.datasource.password
+    restart: "no"
+
+  business-api:
+    image: ielts-business-api:m0-8
+    logging: *default-logging
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - backend-network
+      - data-network
+      - cache-network
+    expose:
+      - "8081"
+    secrets:
+      - source: mysql_app_password
+        target: spring.datasource.password
+      - source: redis_password
+        target: spring.data.redis.password
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/actuator/health/readiness >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 8s
+      retries: 8
+      start_period: 20s
+
+  ai-service:
+    image: ielts-ai-service:m0-8
+    logging: *default-logging
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - ai-network
+    expose:
+      - "8000"
+    restart: unless-stopped
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/readiness', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+networks:
+  edge-network:
+    driver: bridge
+  backend-network:
+    driver: bridge
+    internal: true
+  ai-network:
+    driver: bridge
+    internal: true
+  data-network:
+    driver: bridge
+    internal: true
+  cache-network:
+    driver: bridge
+    internal: true
+
+volumes:
+  mysql-data:
+  redis-data:
+
+secrets:
+  mysql_root_password:
+    file: ./secrets/mysql_root_password
+  mysql_app_password:
+    file: ./secrets/mysql_app_password
+  mysql_migrator_password:
+    file: ./secrets/mysql_migrator_password
+  redis_password:
+    file: ./secrets/redis_password

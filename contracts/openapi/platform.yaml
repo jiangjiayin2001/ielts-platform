@@ -1,0 +1,152 @@
+openapi: 3.1.0
+
+info:
+  title: IELTS Platform Public API
+  version: 0.1.0
+  description: >-
+    M0-2 public API contract. This contract intentionally contains only the
+    minimal business health endpoint.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+
+servers:
+  - url: /
+    description: Same-origin API Gateway
+
+tags:
+  - name: System
+    description: Operational endpoints exposed through the API Gateway.
+
+paths:
+  /api/v1/health:
+    get:
+      tags:
+        - System
+      operationId: getBusinessHealth
+      summary: Return Business API health
+      description: >-
+        Verifies the minimal Browser -> Gateway -> Business API path. This
+        endpoint does not check MySQL, Redis, the AI Service, or any AI provider.
+      parameters:
+        - name: X-Request-Id
+          in: header
+          required: false
+          description: >-
+            Optional request correlation ID. Invalid or missing values are
+            replaced by the Gateway with a generated ID.
+          schema:
+            $ref: '#/components/schemas/RequestId'
+      responses:
+        '200':
+          description: Business API is available.
+          headers:
+            X-Request-Id:
+              description: Correlation ID associated with the request.
+              schema:
+                $ref: '#/components/schemas/RequestId'
+            Cache-Control:
+              description: Health responses must not be cached.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Business API is unavailable.
+          headers:
+            X-Request-Id:
+              description: Correlation ID associated with the request.
+              schema:
+                $ref: '#/components/schemas/RequestId'
+            Cache-Control:
+              description: Error responses must not be cached.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+security: []
+
+components:
+  schemas:
+    RequestId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9._:-]+$'
+      examples:
+        - b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+
+    ApiMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - traceId
+      properties:
+        traceId:
+          $ref: '#/components/schemas/RequestId'
+
+    HealthData:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - service
+      properties:
+        status:
+          type: string
+          const: UP
+        service:
+          type: string
+          const: business-api
+
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/HealthData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - details
+        - traceId
+      properties:
+        code:
+          type: string
+          const: SERVICE_UNAVAILABLE
+        message:
+          type: string
+          minLength: 1
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+          default: []
+        traceId:
+          $ref: '#/components/schemas/RequestId'
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'

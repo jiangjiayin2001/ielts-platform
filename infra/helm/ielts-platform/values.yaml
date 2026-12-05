@@ -1,0 +1,90 @@
+nameOverride: ""
+fullnameOverride: "ielts-platform"
+
+imagePullPolicy: IfNotPresent
+
+config:
+  appEnv: development
+  logLevel: INFO
+  businessApiUrl: http://business-api:8081
+
+secrets:
+  existingSecret: ielts-platform-secrets
+
+web:
+  replicaCount: 1
+  image: ielts-web:m0-8
+  service:
+    type: NodePort
+    port: 80
+    targetPort: 8080
+    nodePort: 30080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+apiGateway:
+  replicaCount: 1
+  image: ielts-api-gateway:m0-8
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 750m
+      memory: 512Mi
+
+businessApi:
+  replicaCount: 1
+  image: ielts-business-api:m0-8
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      cpu: 1000m
+      memory: 768Mi
+
+aiService:
+  replicaCount: 1
+  image: ielts-ai-service:m0-8
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+mysql:
+  image: mysql:8.4@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+redis:
+  image: redis:8.2.12@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+migration:
+  backoffLimit: 3

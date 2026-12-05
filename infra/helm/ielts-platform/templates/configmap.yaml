@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ielts-platform.fullname" . }}-config
+  labels:
+    {{- include "ielts-platform.labels" . | nindent 4 }}
+data:
+  APP_ENV: {{ .Values.config.appEnv | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  BUSINESS_API_URL: {{ .Values.config.businessApiUrl | quote }}

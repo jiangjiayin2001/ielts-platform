@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ielts-platform.fullname" . }}-mysql-init
+  labels:
+    {{- include "ielts-platform.labels" . | nindent 4 }}
+data:
+  01-create-database-and-accounts.sh: |
+{{ .Files.Get "files/mysql-init.sh" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ielts-platform.fullname" . }}-redis-config
+  labels:
+    {{- include "ielts-platform.labels" . | nindent 4 }}
+data:
+  redis-start-secure.sh: |
+{{ .Files.Get "files/redis-start-secure.sh" | indent 4 }}

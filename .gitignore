@@ -1,0 +1,64 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor and IDE files
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Logs and temporary files
+*.log
+logs/
+backups/
+tmp/
+temp/
+helm-template.out
+
+# Node.js / Vue
+node_modules/
+.pnpm-store/
+dist/
+.vite/
+coverage/
+
+# Java / Maven
+target/
+*.class
+hs_err_pid*
+replay_pid*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+
+# Local container artifacts
+*.tgz
+
+# Windows generated metadata
+$RECYCLE.BIN/
