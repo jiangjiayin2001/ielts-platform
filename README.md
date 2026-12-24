@@ -18,6 +18,14 @@
 
 环境对应：本地开发 → `test`（预发）→ `production`。分支保护、发布流程、环境配置详见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
 
+新克隆仓库后先执行一次：
+
+```powershell
+.\scripts\dev\setup-git.ps1
+```
+
+它会启用 `pre-push` 钩子，阻止直接推送 `main` / `develop`（GitHub Free 私有仓库不支持服务端保护）。
+
 ## 当前工程
 
 | 工程 | 目录 | 技术栈 | 本地端口 | 职责 |

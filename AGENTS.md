@@ -58,6 +58,7 @@ M1 阶段后端保持单车道：`pom.xml`、`application.yml`、Flyway 版本�
 - 任务分支：`feature/<任务ID>`，例如 `feature/m1-1-t04`；线上问题用 `hotfix/<任务ID>`。
 - 发布分支：`release/vX.Y.Z`，从 `develop` 切出，验收通过后合入 `main` 并打标签。
 - 完整模型见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
+- 新克隆仓库后执行 `.\scripts\dev\setup-git.ps1` 启用 `pre-push` 钩子：直接推送 `main` / `develop` 会被拒绝。
 - 每个写代码的任务使用独立 worktree：
 
 ```powershell

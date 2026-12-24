@@ -123,7 +123,29 @@ main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
 
 ---
 
-## 7. GitHub 分支保护（已按此配置）
+## 7. 分支保护（当前受限，已用本地钩子兜底）
+
+**现状**：仓库是 GitHub Free 的私有仓库，服务端分支保护不可用，API 会返回：
+
+```text
+Upgrade to GitHub Pro or make this repository public to enable this feature.
+```
+
+所以现在用三层兜底：
+
+1. **本地 `pre-push` 钩子**：直接推送 `main` / `develop` 会被拒绝，必须走 PR。
+   安装：`.\scripts\dev\setup-git.ps1`（新克隆仓库后执行一次）。
+2. **CI 门禁**：`main` / `develop` / `release/**` / `hotfix/**` 的 push 与 PR 都会跑四段检查。
+3. **流程约束**：PR 模板、`AGENTS.md` 写权限、L1 统一合并。
+
+升级 GitHub Pro（或把仓库改为 public）后，设置 `GITHUB_TOKEN` 执行：
+
+```powershell
+$env:GITHUB_TOKEN = "<有 repo 权限的 token>"
+.\scripts\github\apply-branch-protection.ps1
+```
+
+目标配置：
 
 | 设置 | `main` | `develop` |
 |---|---|---|
@@ -175,9 +197,14 @@ main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
 
 - 远端 `origin`，`main` / `develop` 推送
 - 默认分支 `develop`
-- `main` / `develop` 分支保护
-- GitHub Environments：`test`、`production`（production 需人工审批）
+- GitHub Environments：`test`、`production`（production 已设置人工审批）
 - 标签 `v0.1.0`
+- 本地 `pre-push` 钩子（`core.hooksPath=.githooks`）
+
+受 GitHub Free 限制、暂未完成：
+
+- 服务端分支保护 / Rulesets（需 GitHub Pro 或公开仓库）
+- 升级后执行 `.\scripts\github\apply-branch-protection.ps1` 即可补齐
 
 待人工确认（涉及账号安全或付费资源）：
 
