@@ -303,7 +303,7 @@ class PracticeAuthorizationTest {
                             .thenComparing(s -> s.id().toString()))
                     .limit(limit)
                     .map(s -> new PracticeHistoryRow(
-                            s.id(), "已下架题集", s.submittedAt(), s.totalQuestions(),
+                            s.id(), "已下架题集", "READING", s.submittedAt(), s.totalQuestions(),
                             s.totalQuestions(), s.correctCount(), s.elapsedSeconds()))
                     .toList();
         }

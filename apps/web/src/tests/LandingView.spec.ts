@@ -69,11 +69,13 @@ describe('对外首页 LandingView', () => {
     expect(wrapper.text()).toContain('我已经有账号')
   })
 
-  it('三个卖点标题都存在', async () => {
+  it('三个卖点标题都存在，文案覆盖听说读写', async () => {
     const { wrapper } = await mountLanding()
     expect(wrapper.text()).toContain('真题随手挑')
     expect(wrapper.text()).toContain('交卷立刻有解析')
     expect(wrapper.text()).toContain('练过的都留在记录里')
+    expect(wrapper.text()).toContain('听力、阅读、写作、口语都能练')
+    expect(wrapper.text()).not.toContain('判断题、单选题')
   })
 
   it('已登录学员时主按钮改为继续我的练习并隐藏次按钮', async () => {

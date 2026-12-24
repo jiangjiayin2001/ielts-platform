@@ -77,6 +77,7 @@ export interface SubmitAnswer {
 export interface PracticeHistoryItem {
   sessionId: string
   questionSetTitle: string
+  skill: PracticeSkill | null
   submittedAt: string
   totalQuestions: number
   correctCount: number

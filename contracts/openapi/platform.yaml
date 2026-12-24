@@ -645,6 +645,67 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/students/{studentId}/practice-history:
+    get:
+      tags:
+        - Admin
+      operationId: getStudentPracticeHistory
+      summary: List a student's recent submitted practice attempts
+      description: >-
+        ADMIN only. Returns the student's most recent submitted practice attempts
+        (newest first, at most 20) using the same item shape as
+        GET /api/v1/practice/history. Unknown or non-STUDENT ids return 404
+        STUDENT_NOT_FOUND. Every call is audited.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Recent submitted practice attempts of the student.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeHistoryEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No student with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                STUDENT_NOT_FOUND:
+                  summary: Unknown student id
+                  value:
+                    error:
+                      code: STUDENT_NOT_FOUND
+                      message: The student does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/students/{studentId}/status:
     patch:
       tags:
@@ -2177,6 +2238,12 @@ components:
         questionSetTitle:
           type: string
           description: Placeholder title when the question set is no longer readable.
+        skill:
+          oneOf:
+            - type: string
+              enum: [LISTENING, READING, WRITING, SPEAKING]
+            - type: 'null'
+          description: Skill of the question set; null when the set is no longer readable.
         submittedAt:
           type: string
           format: date-time
@@ -2192,7 +2259,7 @@ components:
               minimum: 0
               maximum: 100
             - type: 'null'
-          description: Rounded percentage of correct answers; null when totalQuestions is 0.
+          description: Rounded percentage of correct answers among auto-gradable questions; null when the attempt has no auto-gradable answer.
         elapsedSeconds:
           type: integer
           minimum: 0

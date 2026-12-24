@@ -67,6 +67,7 @@
             <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
                    typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="question_set_title" javaType="java.lang.String" jdbcType="VARCHAR" name="questionSetTitle"/>
+            <arg column="skill" javaType="java.lang.String" jdbcType="VARCHAR" name="skill"/>
             <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
             <arg column="total_questions" javaType="_int" jdbcType="INTEGER" name="totalQuestions"/>
             <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
@@ -173,6 +174,7 @@
     <select id="selectSubmittedHistory" resultMap="PracticeHistoryResultMap">
         SELECT s.id,
                COALESCE(NULLIF(qs.title, ''), #{missingTitle, jdbcType=VARCHAR}) AS question_set_title,
+               qs.skill,
                s.submitted_at,
                s.total_questions,
                (SELECT COUNT(*)

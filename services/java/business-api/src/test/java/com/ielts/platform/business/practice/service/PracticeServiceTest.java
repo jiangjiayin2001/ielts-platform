@@ -362,7 +362,8 @@ class PracticeServiceTest {
         when(repository.findSubmittedHistory(
                 eq(STUDENT_ID), eq(PracticeSessionStatus.SUBMITTED.toDatabase()), eq(20)))
                 .thenReturn(List.of(new PracticeHistoryRow(
-                        SESSION_ID, "Reading set 1", Instant.parse("2026-12-24T08:05:00Z"), 2, 2, 1, 60)));
+                        SESSION_ID, "Reading set 1", "READING",
+                        Instant.parse("2026-12-24T08:05:00Z"), 2, 2, 1, 60)));
 
         PracticeHistoryDataDto history = service.getHistory(null);
 

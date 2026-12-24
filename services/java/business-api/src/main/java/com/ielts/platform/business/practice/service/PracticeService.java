@@ -143,7 +143,8 @@ public class PracticeService {
         return Math.min(parsed, MAX_HISTORY_LIMIT);
     }
 
-    private static PracticeHistoryItemDto toHistoryItem(PracticeHistoryRow row) {
+    /** Shared with the administrator student-history endpoint so both use the same score rules. */
+    public static PracticeHistoryItemDto toHistoryItem(PracticeHistoryRow row) {
         // 分母只用可判分题：写作/口语这类不自动判分的题不能算“答错”，全不可判分时给 null，
         // 前端据此显示“待评分”而不是 0%。
         Integer scorePercent = null;
@@ -154,6 +155,7 @@ public class PracticeService {
         return new PracticeHistoryItemDto(
                 row.sessionId().toString(),
                 row.questionSetTitle(),
+                row.skill(),
                 formatUtc(row.submittedAt()),
                 row.totalQuestions(),
                 row.correctCount(),

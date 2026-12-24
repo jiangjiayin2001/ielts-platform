@@ -101,3 +101,4 @@
 | 2026-12-25 | 新增 `scripts/dev/clean-e2e-data.ps1`（清理 e2e+ 账号与「E2E 冒烟题库」，支持 -DryRun），演示库已清 | L1 |
 | 2026-12-25 | T28 四技能兼容：V14 放开五题型 + `audio_url`、写作/口语不判分口径（`gradable`/`scorePercent` 可空）、前端按题型渲染（听力音频/阅读长文/写作字数/口语 Part+要点+计时）、自制四套样题与听力音频；Java 242 例、Web 99 例 | L1 |
 | 2026-12-25 | T28 真机集成走查（豆包）修 5 处：听力音频 MIME 补 `audio/wav` + 长缓存、种子阅读题干换行改用 `CHAR(10 USING utf8mb4)`（原写法被 MySQL 转成 base64）、历史与结果页不可判分题改「待评分」而非 0%、学员首页去掉「功能正在准备中」并给可用入口、历史百分比分母改为可判分题；Java **243** 例、Web **100** 例 | L1 |
+| 2026-12-25 | T29 收尾批次（CodeBuddy 写 / 豆包审 + 集成验证）：管理端学员详情新增「练习记录」（`GET /api/v1/admin/students/{id}/practice-history`，复用学员历史 SQL 与 DTO，限 20 条、ADMIN 双闸、落审计），`PracticeHistoryItem` 增 `skill`；落地页文案覆盖听说读写；`/docs` 页排版（补 `--space-*` 变量，此前引用但未定义）；Vite 加最小 `manualChunks`（vendor 与 swagger 分包）；Java **249** 例、Web **18 文件 102 例**、契约通过、冒烟 30 项 | L1 |

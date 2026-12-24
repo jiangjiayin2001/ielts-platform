@@ -5,6 +5,7 @@ import com.ielts.platform.business.admin.dto.StudentListDataDto;
 import com.ielts.platform.business.admin.dto.StudentStatusUpdateRequest;
 import com.ielts.platform.business.admin.service.AdminStudentService;
 import com.ielts.platform.business.identity.api.ClientAddress;
+import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
 import com.ielts.platform.business.web.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -63,6 +64,18 @@ public class AdminStudentController {
             HttpServletRequest httpRequest
     ) {
         StudentDataDto data = adminStudentService.getStudent(studentId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @GetMapping("/{studentId}/practice-history")
+    public ResponseEntity<ApiResponse<PracticeHistoryDataDto>> getStudentPracticeHistory(
+            @PathVariable("studentId") String studentId,
+            HttpServletRequest httpRequest
+    ) {
+        PracticeHistoryDataDto data = adminStudentService.getStudentPracticeHistory(
+                studentId, ClientAddress.resolve(httpRequest));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));

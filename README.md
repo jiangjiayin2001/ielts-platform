@@ -149,7 +149,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-25 实测）：Java `business-api` **243** 例通过；Web **18 文件 / 100** 例通过；契约 `redocly lint` 通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
+当前基线（2026-12-25 实测）：Java `business-api` **249** 例通过；Web **18 文件 / 102** 例通过；契约 `redocly lint` 通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

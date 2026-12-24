@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router'
 import { ApiClientError } from '../api/http'
 import { fetchPracticeHistory, type PracticeHistoryItem } from '../api/practice'
 import { ROUTES } from '../constants/routes'
+import { skillLabel } from '../constants/practice'
 import { formatDateTime, formatElapsedSeconds } from '../utils/format'
 
 const HISTORY_LIMIT = 20
@@ -63,7 +64,10 @@ onMounted(loadHistory)
         >
           <div class="practice__record-main">
             <strong>{{ item.questionSetTitle }}</strong>
-            <p class="practice__meta">提交时间：{{ formatDateTime(item.submittedAt) }}</p>
+            <p class="practice__meta">
+              <template v-if="item.skill">{{ skillLabel(item.skill) }} · </template>
+              提交时间：{{ formatDateTime(item.submittedAt) }}
+            </p>
           </div>
           <div class="practice__record-stats">
             <span v-if="item.scorePercent === null" class="practice__score">待评分</span>
