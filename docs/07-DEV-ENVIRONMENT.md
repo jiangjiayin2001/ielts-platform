@@ -246,6 +246,31 @@ docker compose exec -T ai-service python -c "import urllib.request; print(urllib
 
 Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business API liveness 应为 UP，readiness 应为 DOWN。
 
+## 6.1 演示与端到端冒烟
+
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 `m0-9`）：
+
+```powershell
+docker compose up -d --wait
+docker compose ps                 # 四个应用 + mysql + redis 全部 healthy
+```
+
+创建管理员（注册 + 提权，幂等；管理员账号不写进迁移种子数据）：
+
+```powershell
+pwsh scripts/dev/create-admin.ps1 -Email admin@ielts.local -Password 'AdminDemo!2026'
+```
+
+跑端到端冒烟（14 项：入口、登录、列表、详情、越权 403、停用、幂等、过期守卫 409、
+同目标 400、CSV 导出、匿名 401）：
+
+```powershell
+pwsh scripts/e2e/smoke.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+```
+
+冒烟会注册一个 `e2e+<随机>@example.com` 的临时学员用于 403 校验，不改其他数据；
+清理时按该前缀删即可。浏览器入口固定为 `http://localhost:5173`。
+
 Web 代理链路：
 
 ```powershell
