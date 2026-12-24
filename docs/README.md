@@ -21,7 +21,7 @@
 | 设计异步任务 / AI 工作流 | [09-ASYNC-AI-WORKFLOWS.md](09-ASYNC-AI-WORKFLOWS.md) | 规划 |
 | 知道先做哪一步 | [11-ROADMAP.md](11-ROADMAP.md) | 规划 |
 | 现在做到哪了 | [backlog/board.md](backlog/board.md) | **有效（状态唯一源）** |
-| 查某个技术决策为什么这么定 | [adr/](adr/)（0001–0003） | **冻结** |
+| 查某个技术决策为什么这么定 | [adr/](adr/)（0001–0005：单仓与服务边界、认证令牌、并发与幂等、持久层选型） | **冻结** |
 | 多个 AI agent 怎么协作 | [../collab/README.md](../collab/README.md) + [../collab/05-协作流程手册.md](../collab/05-协作流程手册.md) | 有效 |
 | 接一个具体开发任务 | [backlog/board.md](backlog/board.md) → 对应任务卡 | 有效 |
 
@@ -39,7 +39,7 @@ docs/
 ├── 08-ALIYUN-DEPLOYMENT.md      # 工程：部署（规划）
 ├── 09-ASYNC-AI-WORKFLOWS.md     # 架构：异步与 AI 工作流（规划）
 ├── 11-ROADMAP.md                # 产品：分阶段路线
-├── adr/                         # 决策记录（0000 模板 + 0001–0003）
+├── adr/                         # 决策记录（0000 模板 + 0001–0005）
 ├── backlog/                     # 任务看板与任务卡（状态唯一源）
 └── milestones/                  # M0 历史：计划（README）+ 验收报告存档（合并件），只读
 ```

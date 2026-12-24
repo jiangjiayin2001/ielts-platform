@@ -59,3 +59,19 @@
   - `hasRole("ADMIN")` 对应的 authority 实际是 `ROLE_ADMIN`，前缀写错会变成人人无权。
 - 采纳：三条全采，一处偏离——它建议单独的 `admin_audit_logs`，本项目合并进通用 `audit_logs`。
 - 推翻条件：V10 已进共享环境 → 迁移改走 V11；出现多角色/动态角色 → 角色模型改 B。
+### C5 · 2026-12-24 · 要不要上乐观锁（含性能与幂等边界）
+- 问：单实例 Spring Boot 4 + JdbcTemplate + MySQL 8.4，管理端改状态/未来学习记录、额度、资料编辑，要不要 ersion 乐观锁？性能与契约怎么权衡？
+- 答（要点）：
+  1. **分级**：额度扣减「必须」原子扣减；学习记录「唯一索引 + 幂等写入」；users.status「可选」——条件 UPDATE 已足够；efresh_tokens 不需要额外 version（原子轮换 + 	oken_hash 唯一）；审计日志只追加。
+  2. **状态接口用 expectedStatus 放 WHERE**，0 行 → 409 冲突；重复请求落到同状态时幂等成功，**不重复产生状态变更审计**。
+  3. **性能**：乐观锁不是无锁，仍取行锁；条件 UPDATE 最省；SELECT FOR UPDATE 持锁最长，只在多行多步时用；隔离级别保持默认 REPEATABLE READ，不盲目改 RC；死锁错误 1213 在事务外有限重试 2–3 次。
+  4. **幂等 ≠ 乐观锁**：网络重试靠幂等键/唯一索引，覆盖冲突靠 version 或条件 WHERE，余额靠 emaining >= ?。
+  5. **当前阶段不要 ETag/If-Match，也不要全局 ersion**；等出现"完整资料整体编辑"再上 ersion（字段级 PATCH 仍不需要）。
+- 采纳：结论全采 → docs/adr/0004-concurrency-and-idempotency.md + 决策 D19；**唯一偏离**：它建议新增 dmin_audit_logs 表，本项目沿用通用 udit_logs（与 D14 一致）。
+- 落地：本轮 T13（expectedStatus + 409 + 幂等审计）派给后端；额度/学习记录的幂等键等 M1-2 建表时按 ADR 执行。
+
+### C6 · 2026-12-24 · 能不能用 MyBatis-Plus
+- 问：这个项目可以用 MyBatis-Plus 吗？
+- 自查（不靠印象，查 Maven 仓库）：com.baomidou 目前只有 mybatis-plus-boot-starter（Boot 2）与 mybatis-plus-spring-boot3-starter（Boot 3，最新 3.5.x），**没有 Boot 4 starter**；本项目是 Spring Boot 4.2 / Spring Framework 7 → 条件装配不保证生效。
+- 结论：**不用**，继续 JdbcTemplate + 手写 SQL。理由见 docs/adr/0005-persistence-jdbctemplate-vs-mybatis-plus.md：①Boot 4 无官方 starter；②我们的写操作几乎全是带业务条件的 UPDATE，BaseMapper 帮不上；③updateById 全字段覆盖会悄悄改掉状态/审计列，与"每条写路径可解释可审计"冲突；④MP 的 @Version 只在读实体→改实体链路生效，我们选条件 UPDATE，用不上。
+- 重评估条件：MP 出 Boot 4 starter 且出现大量同构简单 CRUD 时，候选顺序为 手写分页工具 < MyBatis < jOOQ < MyBatis-Plus。
