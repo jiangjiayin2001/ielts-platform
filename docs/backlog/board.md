@@ -24,7 +24,7 @@
 | T11 | 管理员后台 API（学员管理） | W1 | T07 | DONE | #19 | 4 接口 + V11；脱敏/审计/分页与导出上限走配置；端到端实测停用即撤全族、刷新 401、登录不泄露（R8 交付，PR #19 已合 `b2e02fd`） |
 | T12 | 管理员后台前端（学员管理页） | W2 | T11, T05 | DONE | #19 | 列表（搜索/筛选/排序/分页/URL 同步）+ 详情 + 停用/启用（必填原因）+ 导出；仅 ADMIN 入口（R8 交付，PR #19 已合 `b2e02fd`） |
 | T13 | 状态变更并发安全（expectedStatus + 409 幂等） | W1/W2 | T11, T12 | DONE | #20 | D19/ADR 0004：条件 UPDATE、0 行→409 `STUDENT_STATUS_CONFLICT`、同状态幂等不重复审计；前端带 expectedStatus 并处理 409（R9 交付，PR #20 已合 `d1ed4f4`，Java 141 例 / Web 53 例） |
-| T14-1 | 持久层换原生 MyBatis：基座 + identity 试点 | W1 | T13 | TODO | — | ADR 0006：先 starter 4.1.0，失败改手写 `SqlSessionFactoryBean`；`mappers/**` 目录、namespace 全限定名、禁 `${}`、禁 `SELECT *`；只迁 identity，其余保持 JdbcTemplate |
+| T14-1 | 持久层换原生 MyBatis：基座 + identity 试点 | W1 | T13 | DONE | #23 | ADR 0006：starter 4.1.0 一次装配成功（未走手写 `SqlSessionFactoryBean` 兜底）；`mappers/identity/UserMapper.xml`、`UuidTypeHandler`、`MyBatisIdentityUserRepository` 替换 Jdbc 实现；条件 UPDATE 旧状态进 WHERE 并返回行数；Java 156 例 / Web 53 例 / `ci:check` 全绿 |
 | T14-2 | 持久层换原生 MyBatis：admin 模块 | W1 | T14-1 | TODO | — | 学员列表/详情/状态/审计/导出查询迁 Mapper；条件 UPDATE 的 0 行/1 行集成测试必须覆盖；409 语义不变 |
 | T14-3 | 持久层收口：清理与文档 | W1/D1 | T14-2 | TODO | — | 删除迁移后无用的手写 RowMapper/SQL 常量；更新 `docs/04`、`docs/07`、README；`ci:check` 0 |
 
