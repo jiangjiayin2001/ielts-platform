@@ -504,6 +504,9 @@ Gateway 或 Business API 未启动时，Vite 代理请求会失败或返回 503�
 - `docs/09-ASYNC-AI-WORKFLOWS.md`：异步 AI 工作流
 - `docs/10-TESTING-QUALITY.md`：测试与质量
 - `docs/11-ROADMAP.md`：实施路线
+- `docs/12-MULTI-AGENT-WORKFLOW.md`：多智能体协作开发流程
+- `docs/backlog/board.md`：任务看板
+- `AGENTS.md`：AI agent 协作与写权限规则
 - `docs/adr/`：架构决策记录
 
 ## 重要说明
