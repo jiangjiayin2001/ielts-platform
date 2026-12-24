@@ -11,7 +11,7 @@
 | T00 | 环境与基线对齐 | L1 | — | DONE | develop | `ci:check` exit 0，基线 62.1s；工作区干净；Node 22.23.2 偏差已知（见备注 L4） |
 | T01 | 契约冻结：认证与个人空间 | A1 | T00 | DONE | develop | PR #14 → `e274132`；5 接口 + 8 错误码 + ADR 0003；ChatGPT 评审 4 项必须修复已收敛 |
 | T02 | 迁移：身份与租户 | W1 | T01 | DONE | develop | PR #15 → `3d17b24`；V10 建 10 表 + 9 外键；MySQL 8.4 实跑 `success=1`，`SHOW TABLES` 11 行 |
-| T03 | 统一响应与全局异常 | W1 | T02 | TODO | — | 保持 health 不变 |
+| T03 | 统一响应与全局异常 | W1 | T02 | DONE | develop | PR #16 → `ce84452`；信封/异常/4xx 不落 500；16 用例；ci:check 51.6s |
 | T04 | 安全基座与 JWT | W1 | T03 | TODO | — | 前置 L1：加 JWT 依赖 + `application.yml` 密钥字段；`/api/v1/auth/logout` 必须排除在放行清单外 |
 | T05 | 前端基建 | W2 | T01 | TODO | — | 需 L1 加 router/pinia |
 | T06 | 登录页与注册页 | W2 | T05 | TODO | — | — |
@@ -50,3 +50,4 @@
 | 2026-12-24 | T01 完成：PR #14 squash 合并 `e274132`；OpenAPI 908 行增量、ADR 0003 103 行；ChatGPT 4 条必须修复全部收敛；新增 L5/L6 技术债 | L1 |
 | 2026-12-24 | 文档整理：新增 `docs/README.md` 导航与状态表，ADR 模板迁入 `adr/0000-template.md`，`milestones/` 标注只读归档（`ae26a65`） | L1 |
 | 2026-12-24 | T02 完成：PR #15 合并 `3d17b24`；V10 10 表 + 9 外键，MySQL 8.4 实跑 `success=1`；暴露 L7/L8（镜像不重建则迁移不生效）并固化到 docs/07 §5.1 | L1 |
+| 2026-12-24 | T03 完成：PR #16 合并 `ce84452`；成功/失败信封 + 全局异常；客户端 4xx 保原状态码不落 500；追加框架级错误码 NOT_FOUND/METHOD_NOT_ALLOWED；新增 `collab/` 协作落盘区 | L1 |
