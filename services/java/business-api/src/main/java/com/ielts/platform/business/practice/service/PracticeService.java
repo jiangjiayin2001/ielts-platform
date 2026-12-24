@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeException;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
@@ -44,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -77,16 +79,29 @@ public class PracticeService {
 
     private final PracticeRepository repository;
     private final ObjectMapper objectMapper;
+    private final QuestionSetCache questionSetCache;
 
-    public PracticeService(PracticeRepository repository, ObjectMapper objectMapper) {
+    public PracticeService(
+            PracticeRepository repository,
+            ObjectMapper objectMapper,
+            QuestionSetCache questionSetCache
+    ) {
         this.repository = repository;
         this.objectMapper = objectMapper;
+        this.questionSetCache = questionSetCache;
     }
 
     @PreAuthorize("hasRole('STUDENT')")
     public QuestionSetListDataDto listQuestionSets() {
         requireStudentId();
-        List<QuestionSetSummaryDto> items = repository.findQuestionSets().stream()
+        Optional<List<QuestionSetRow>> cached = questionSetCache.get();
+        List<QuestionSetRow> rows = cached.orElseGet(() -> {
+            List<QuestionSetRow> loaded = repository.findQuestionSets();
+            // 空列表也写入同一个 key，避免空题集反复打库（缓存穿透）。
+            questionSetCache.put(loaded);
+            return loaded;
+        });
+        List<QuestionSetSummaryDto> items = rows.stream()
                 .map(PracticeService::toSummary)
                 .toList();
         return new QuestionSetListDataDto(items);
@@ -245,7 +260,7 @@ public class PracticeService {
                 elapsedSeconds,
                 session.startedAt(),
                 now);
-        return buildResult(submittedSession, questions);
+        return buildResult(submittedSession, questions, answerRows);
     }
 
     private PracticeSessionRow loadSession(String rawSessionId, UUID userId) {
@@ -332,7 +347,17 @@ public class PracticeService {
     }
 
     private PracticeResultDataDto buildResult(PracticeSessionRow session, List<QuestionRow> questions) {
-        List<PracticeAnswerRow> answers = repository.findAnswers(session.id());
+        return buildResult(session, questions, null);
+    }
+
+    /** {@code answersOverride} lets submitSession reuse the rows it just graded instead of re-reading them. */
+    private PracticeResultDataDto buildResult(
+            PracticeSessionRow session,
+            List<QuestionRow> questions,
+            List<PracticeAnswerRow> answersOverride
+    ) {
+        List<PracticeAnswerRow> answers =
+                answersOverride != null ? answersOverride : repository.findAnswers(session.id());
         Map<UUID, PracticeAnswerRow> answersByQuestion = new LinkedHashMap<>();
         for (PracticeAnswerRow answer : answers) {
             answersByQuestion.put(answer.questionId(), answer);

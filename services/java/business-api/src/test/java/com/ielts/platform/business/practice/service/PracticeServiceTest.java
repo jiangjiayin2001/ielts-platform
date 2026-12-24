@@ -3,15 +3,21 @@ package com.ielts.platform.business.practice.service;
 import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.security.RoleAuthority;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.cache.QuestionSetCache;
+import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeException;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
+import com.ielts.platform.business.practice.domain.PracticeSkill;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import com.ielts.platform.business.practice.domain.QuestionType;
 import com.ielts.platform.business.practice.dto.PracticeAnswerSubmission;
 import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
+import com.ielts.platform.business.practice.dto.PracticeResultItemDto;
+import com.ielts.platform.business.practice.dto.QuestionSetListDataDto;
 import com.ielts.platform.business.practice.dto.SubmitPracticeRequest;
 import com.ielts.platform.business.practice.repository.PracticeRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -55,12 +61,14 @@ class PracticeServiceTest {
     private static final UUID QUESTION_TWO_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
 
     private PracticeRepository repository;
+    private QuestionSetCache questionSetCache;
     private PracticeService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(PracticeRepository.class);
-        service = new PracticeService(repository, new ObjectMapper());
+        questionSetCache = mock(QuestionSetCache.class);
+        service = new PracticeService(repository, new ObjectMapper(), questionSetCache);
         authenticate(UserRole.STUDENT);
     }
 
@@ -76,7 +84,6 @@ class PracticeServiceTest {
         when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
                 question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}"),
                 question(QUESTION_TWO_ID, 2, "{\"value\":\"NOT GIVEN\"}")));
-        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
         when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
 
         PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
@@ -90,14 +97,85 @@ class PracticeServiceTest {
         assertThat(result.result().scorePercent()).isEqualTo(50);
         assertThat(result.result().status()).isEqualTo(PracticeSessionStatus.SUBMITTED.toDatabase());
         assertThat(result.items()).hasSize(2);
+        assertThat(result.items())
+                .extracting(PracticeResultItemDto::givenAnswer)
+                .containsExactly("B", "TRUE");
+        assertThat(result.items())
+                .extracting(PracticeResultItemDto::correct)
+                .containsExactly(true, false);
+        verify(repository, never()).findAnswers(SESSION_ID);
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<com.ielts.platform.business.practice.domain.PracticeAnswerRow>> answersCaptor =
-                ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<PracticeAnswerRow>> answersCaptor = ArgumentCaptor.forClass(List.class);
         verify(repository).createAnswers(answersCaptor.capture());
         assertThat(answersCaptor.getValue()).hasSize(2);
         assertThat(answersCaptor.getValue().get(0).correct()).isTrue();
         assertThat(answersCaptor.getValue().get(1).correct()).isFalse();
+    }
+
+    @Test
+    @DisplayName("getResult re-reads persisted answers from the repository")
+    void getResultReadsAnswersFromRepository() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(submittedSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}")));
+        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of(new PracticeAnswerRow(
+                UUID.randomUUID(), SESSION_ID, QUESTION_ONE_ID, "{\"value\":\"B\"}", true,
+                Instant.parse("2026-12-24T08:05:00Z"))));
+
+        PracticeResultDataDto result = service.getResult(SESSION_ID.toString());
+
+        assertThat(result.result().submittedAt()).isEqualTo("2026-12-24T08:05:00Z");
+        assertThat(result.result().scorePercent()).isEqualTo(100);
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.givenAnswer()).isEqualTo("B");
+            assertThat(item.correct()).isTrue();
+        });
+        verify(repository).findAnswers(SESSION_ID);
+    }
+
+    @Test
+    @DisplayName("listQuestionSets serves cached rows without querying the repository")
+    void listQuestionSetsUsesCacheOnHit() {
+        when(questionSetCache.get()).thenReturn(Optional.of(List.of(
+                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", 3))));
+
+        QuestionSetListDataDto data = service.listQuestionSets();
+
+        assertThat(data.items()).hasSize(1);
+        assertThat(data.items().get(0).id()).isEqualTo(QUESTION_SET_ID.toString());
+        assertThat(data.items().get(0).skill()).isEqualTo("READING");
+        assertThat(data.items().get(0).questionCount()).isEqualTo(3);
+        verify(repository, never()).findQuestionSets();
+        verify(questionSetCache, never()).put(any());
+    }
+
+    @Test
+    @DisplayName("listQuestionSets queries once and caches the result after a cache miss")
+    void listQuestionSetsCachesDatabaseResultOnMiss() {
+        List<QuestionSetRow> rows = List.of(
+                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", 3));
+        when(questionSetCache.get()).thenReturn(Optional.empty());
+        when(repository.findQuestionSets()).thenReturn(rows);
+
+        QuestionSetListDataDto data = service.listQuestionSets();
+
+        assertThat(data.items()).hasSize(1);
+        verify(repository).findQuestionSets();
+        verify(questionSetCache).put(rows);
+    }
+
+    @Test
+    @DisplayName("an empty question-set list is cached too, avoiding repeated cache-penetration reads")
+    void listQuestionSetsCachesEmptyListOnMiss() {
+        when(questionSetCache.get()).thenReturn(Optional.empty());
+        when(repository.findQuestionSets()).thenReturn(List.of());
+
+        QuestionSetListDataDto data = service.listQuestionSets();
+
+        assertThat(data.items()).isEmpty();
+        verify(repository).findQuestionSets();
+        verify(questionSetCache).put(List.of());
     }
 
     @Test
@@ -185,7 +263,6 @@ class PracticeServiceTest {
         when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
                 judgementQuestion(QUESTION_ONE_ID, 1, "{\"value\":\"NOT GIVEN\"}"),
                 judgementQuestion(QUESTION_TWO_ID, 2, "{\"value\":\"TRUE\"}")));
-        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
         when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
 
         PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
@@ -208,7 +285,6 @@ class PracticeServiceTest {
                         "{\"prompt\":\"Main purpose?\",\"options\":[\"reduce traffic\",\"raise taxes\"]}",
                         "{\"value\":\"A\"}", "{\"text\":\"Because.\"}"),
                 question(QUESTION_TWO_ID, 2, "{\"value\":\"A\"}")));
-        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
         when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
 
         PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
@@ -253,6 +329,12 @@ class PracticeServiceTest {
         return new PracticeSessionRow(
                 SESSION_ID, STUDENT_ID, QUESTION_SET_ID, PracticeSessionStatus.IN_PROGRESS,
                 2, null, null, Instant.parse("2026-12-24T08:00:00Z"), null);
+    }
+
+    private static PracticeSessionRow submittedSession() {
+        return new PracticeSessionRow(
+                SESSION_ID, STUDENT_ID, QUESTION_SET_ID, PracticeSessionStatus.SUBMITTED,
+                1, 1, 30, Instant.parse("2026-12-24T08:00:00Z"), Instant.parse("2026-12-24T08:05:00Z"));
     }
 
     private static QuestionRow question(UUID id, int seq, String answerJson) {

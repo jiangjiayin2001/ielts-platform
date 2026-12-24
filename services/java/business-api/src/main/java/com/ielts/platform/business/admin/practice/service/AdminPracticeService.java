@@ -19,6 +19,7 @@ import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.repository.AuditLogRepository;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeSkill;
 import com.ielts.platform.business.practice.domain.QuestionRow;
 import com.ielts.platform.business.practice.domain.QuestionType;
@@ -69,15 +70,18 @@ public class AdminPracticeService {
     private final AdminPracticeRepository repository;
     private final AuditLogRepository auditLogRepository;
     private final QuestionPayloadValidator payloadValidator;
+    private final QuestionSetCache questionSetCache;
 
     public AdminPracticeService(
             AdminPracticeRepository repository,
             AuditLogRepository auditLogRepository,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            QuestionSetCache questionSetCache
     ) {
         this.repository = repository;
         this.auditLogRepository = auditLogRepository;
         this.payloadValidator = new QuestionPayloadValidator(objectMapper);
+        this.questionSetCache = questionSetCache;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -128,6 +132,7 @@ public class AdminPracticeService {
                 Instant.now().truncatedTo(ChronoUnit.MILLIS));
         repository.createQuestionSet(row);
         recordAudit(ACTION_QUESTION_SET_CREATE, actorUserId, clientIp, row.id());
+        questionSetCache.evict();
         return new AdminQuestionSetDataDto(toDetail(row, List.of()));
     }
 
@@ -169,6 +174,7 @@ public class AdminPracticeService {
                     AdminPracticeErrorCodes.MESSAGE_QUESTION_SEQ_CONFLICT);
         }
         recordAudit(ACTION_QUESTION_CREATE, actorUserId, clientIp, questionSetId);
+        questionSetCache.evict();
         return toQuestionDto(question);
     }
 

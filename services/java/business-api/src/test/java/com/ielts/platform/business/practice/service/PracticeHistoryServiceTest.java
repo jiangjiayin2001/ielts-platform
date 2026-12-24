@@ -4,6 +4,7 @@ import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.security.RoleAuthority;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
@@ -51,7 +52,7 @@ class PracticeHistoryServiceTest {
     @BeforeEach
     void setUp() {
         repository = mock(PracticeRepository.class);
-        service = new PracticeService(repository, new ObjectMapper());
+        service = new PracticeService(repository, new ObjectMapper(), mock(QuestionSetCache.class));
         authenticate(UserRole.STUDENT);
         when(repository.findSubmittedHistory(any(), anyString(), anyInt())).thenReturn(List.of());
     }

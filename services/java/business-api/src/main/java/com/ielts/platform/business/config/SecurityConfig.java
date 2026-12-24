@@ -55,7 +55,13 @@ public class SecurityConfig {
 
     private static final String HMAC_SHA256 = "HmacSHA256";
     private static final String DEVELOPMENT = "development";
-    private static final String DEVELOPMENT_ORIGIN = "http://localhost:5173";
+    /**
+     * 本地前端两种写法都要放行：浏览器地址栏里 localhost 与 127.0.0.1 会被当作不同来源，
+     * 只放行其中一个会让另一种写法登录时收到 "Invalid CORS request" 403。
+     */
+    private static final List<String> DEVELOPMENT_ORIGINS = List.of(
+            "http://localhost:5173",
+            "http://127.0.0.1:5173");
     private static final long CORS_MAX_AGE_SECONDS = 3600L;
 
     @Bean
@@ -156,7 +162,7 @@ public class SecurityConfig {
 
     private static CorsConfigurationSource developmentCorsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(DEVELOPMENT_ORIGIN));
+        configuration.setAllowedOrigins(DEVELOPMENT_ORIGINS);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
         configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));

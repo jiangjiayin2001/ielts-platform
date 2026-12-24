@@ -18,6 +18,7 @@ import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.repository.AuditLogRepository;
 import com.ielts.platform.business.identity.security.RoleAuthority;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeSkill;
 import com.ielts.platform.business.practice.domain.QuestionRow;
 import com.ielts.platform.business.practice.domain.QuestionType;
@@ -74,13 +75,16 @@ class AdminPracticeServiceTest {
 
     private AdminPracticeRepository repository;
     private AuditLogRepository auditLogRepository;
+    private QuestionSetCache questionSetCache;
     private AdminPracticeService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(AdminPracticeRepository.class);
         auditLogRepository = mock(AuditLogRepository.class);
-        service = new AdminPracticeService(repository, auditLogRepository, new ObjectMapper());
+        questionSetCache = mock(QuestionSetCache.class);
+        service = new AdminPracticeService(
+                repository, auditLogRepository, new ObjectMapper(), questionSetCache);
         authenticate(UserRole.ADMIN);
     }
 
@@ -168,6 +172,7 @@ class AdminPracticeServiceTest {
                 });
 
         verifyNoInteractions(auditLogRepository);
+        verify(questionSetCache, never()).evict();
     }
 
     @Test
@@ -196,6 +201,27 @@ class AdminPracticeServiceTest {
         });
         assertThat(entries.get(0).note()).contains(created.questionSet().id());
         assertThat(entries.get(1).note()).contains(QUESTION_SET_ID.toString());
+        verify(questionSetCache, times(2)).evict();
+    }
+
+    @Test
+    @DisplayName("creating a question set evicts the student cache exactly once")
+    void evictsStudentCacheAfterCreateQuestionSet() {
+        service.createQuestionSet(
+                new CreateQuestionSetRequest("Reading set 1", "READING", "B1", null), CLIENT_IP);
+
+        verify(questionSetCache).evict();
+    }
+
+    @Test
+    @DisplayName("appending a question evicts the student cache exactly once")
+    void evictsStudentCacheAfterAppendQuestion() {
+        when(repository.lockQuestionSet(QUESTION_SET_ID)).thenReturn(Optional.of(questionSetRow()));
+        when(repository.findMaxSeq(QUESTION_SET_ID)).thenReturn(0);
+
+        service.appendQuestion(QUESTION_SET_ID.toString(), validQuestionRequest(), CLIENT_IP);
+
+        verify(questionSetCache).evict();
     }
 
     @Test
