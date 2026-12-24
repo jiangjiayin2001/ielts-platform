@@ -24,7 +24,7 @@ COPY --from=build /workspace/apps/web/dist /usr/share/nginx/html
 RUN mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp \
     && chown -R nginx:nginx /usr/share/nginx/html /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 
-ARG VERSION=m0-8
+ARG VERSION=m0-9
 LABEL org.opencontainers.image.version=$VERSION
 USER nginx
 EXPOSE 8080

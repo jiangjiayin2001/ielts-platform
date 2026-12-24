@@ -25,8 +25,8 @@
 | T12 | 管理员后台前端（学员管理页） | W2 | T11, T05 | DONE | #19 | 列表（搜索/筛选/排序/分页/URL 同步）+ 详情 + 停用/启用（必填原因）+ 导出；仅 ADMIN 入口（R8 交付，PR #19 已合 `b2e02fd`） |
 | T13 | 状态变更并发安全（expectedStatus + 409 幂等） | W1/W2 | T11, T12 | DONE | #20 | D19/ADR 0004：条件 UPDATE、0 行→409 `STUDENT_STATUS_CONFLICT`、同状态幂等不重复审计；前端带 expectedStatus 并处理 409（R9 交付，PR #20 已合 `d1ed4f4`，Java 141 例 / Web 53 例） |
 | T14-1 | 持久层换原生 MyBatis：基座 + identity 试点 | W1 | T13 | DONE | #23 | ADR 0006：starter 4.1.0 一次装配成功（未走手写 `SqlSessionFactoryBean` 兜底）；`mappers/identity/UserMapper.xml`、`UuidTypeHandler`、`MyBatisIdentityUserRepository` 替换 Jdbc 实现；条件 UPDATE 旧状态进 WHERE 并返回行数；Java 156 例 / Web 53 例 / `ci:check` 全绿 |
-| T14-2 | 持久层换原生 MyBatis：admin 模块 | W1 | T14-1 | TODO | — | 学员列表/详情/状态/审计/导出查询迁 Mapper；条件 UPDATE 的 0 行/1 行集成测试必须覆盖；409 语义不变 |
-| T14-3 | 持久层收口：清理与文档 | W1/D1 | T14-2 | TODO | — | 删除迁移后无用的手写 RowMapper/SQL 常量；更新 `docs/04`、`docs/07`、README；`ci:check` 0 |
+| T14-2 | 持久层换原生 MyBatis：admin 模块 | W1 | T14-1 | DONE | #24 | `AdminStudentMapper` + `AdminStudentMapper.xml`（列表/计数/详情/两个条件 UPDATE）+ `StudentStatusTypeHandler` + `MyBatisAdminStudentRepository`，删除 `JdbcAdminStudentRepository`；`AdminStudentMapperXmlBindingTest` 8 例覆盖语句注册、resultMap 构造顺序、XML 红线、绑定与 ORDER BY 白名单；Java 164 例 0 失败 |
+| T14-3 | 持久层收口：清理与文档 | W1/D1 | T14-2 | DONE | 本次 | `UuidTypeHandler` 从 `identity.mapper` 归位到 `business.persistence`（两处 XML 引用同步）；`JdbcTemplate` 只剩 `refresh_tokens`、`audit_logs` 与健康探针（ADR 0007 D7.3-b 已登记）；索引按 `EXPLAIN` 复核**无重复无需增删**，结论写进 `docs/04` §5；README 门禁数与持久层说明同步。Java 164 例 0 失败 |
 
 ## 下一迭代（排期待定）
 

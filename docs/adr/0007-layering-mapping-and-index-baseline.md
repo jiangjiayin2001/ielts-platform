@@ -44,14 +44,15 @@ T14-1 已把 `identity` 从 `JdbcTemplate` 切到原生 MyBatis。剩下 `admin`
 
 ### D7.3-b 过渡期双栈的真实边界（防止文档与代码脱节）
 
-T14-1 只把 `identity` 的**用户表**（`users` + `user_profiles`）迁到 MyBatis。以下仍是 `JdbcTemplate`，属**已知过渡期**，不在 T14-2 / T14-3 范围内：
+T14-1 把 `identity` 的**用户表**（`users` + `user_profiles`）迁到 MyBatis；T14-2 把 `admin` 模块整体迁完并删除 `JdbcAdminStudentRepository`。以下仍是 `JdbcTemplate`，属**已知过渡期**：
 
 | 仍用 JdbcTemplate | 位置 | 何时处理 |
 |---|---|---|
 | `refresh_tokens` 读写与撤销 | `JdbcRefreshTokenRepository` | 后续切片（学籍/会话治理时一并迁） |
 | `audit_logs` 写入 | `JdbcAuditLogRepository` | 同上 |
-| `admin` 学员查询/条件更新 | `JdbcAdminStudentRepository` | **T14-2** |
 | 健康检查与 schema 就绪探测 | `DatabaseReadinessHealthIndicator`、`DatabaseSchemaReadinessRunner` | 永久保留（基础设施探针，不属业务仓储） |
+
+已迁完：`admin` 学员查询/条件更新 → `AdminStudentMapper` + `mappers/admin/AdminStudentMapper.xml`（T14-2，PR #24）；两个模块共用的 UUID 映射已收口到 `com.ielts.platform.business.persistence.UuidTypeHandler`。
 
 ### D7.4 数据库
 
@@ -61,6 +62,7 @@ T14-1 只把 `identity` 的**用户表**（`users` + `user_profiles`）迁到 My
   - `audit_logs(target_user_id, created_at)` —— 支撑"按学员查审计"；
   - `audit_logs(created_at)` —— 支撑"按时间查审计"与清理任务；
   - 既有 `idx_users_status_created`、`idx_users_last_login` 若与上面重复，T14-3 收口时删除重复项（以 `EXPLAIN` 为准，不靠猜）。
+  - T14-3 实测结论：**无需改动**。`V11` 建的就是 `idx_users_status_created(status, created_at)` 与 `idx_users_last_login(last_login_at)`，与 `idx_users_role_created(role, created_at)`、`audit_logs` 三条索引互不重复；InnoDB 二级索引隐式附带主键 `id`，所以 `(status, created_at)` 实际等价于本节要求的 `(status, created_at, id)`。V11 已部署，按 D13 追加原则不回改历史迁移。
 - 时间列统一 `DATETIME(3)`（毫秒精度，`Instant` 直读），不使用 `TIMESTAMP`（2038 与时区隐式转换）。
 
 ### D7.5 迁移顺序与过渡期
@@ -78,7 +80,7 @@ T14-1 只把 `identity` 的**用户表**（`users` + `user_profiles`）迁到 My
 ## 3. 影响
 
 - T14-2 只需按 D7.1 / D7.2 / D7.5 落 `admin` 模块；导出不动，降低回归面。
-- T14-3 收口时按 D7.4 做索引去重，并补 `docs/04` 的索引说明。
+- T14-3 已按 D7.4 完成索引复核（无需增删）并补齐 `docs/04` 的索引说明；`UuidTypeHandler` 归位到 `persistence` 包。
 - 后续 M1-2 的练习结果入库直接沿用 D7.2 的"影响行数 + 唯一键"双保险，不再新造一致性约定。
 
 ## 4. 未采纳方案
