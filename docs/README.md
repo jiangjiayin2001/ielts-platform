@@ -71,3 +71,4 @@ docs/
 |---|---|
 | 2026-12-24 | `02-PRD.md` 并入 `01`；`10-TESTING-QUALITY.md`、`13-BRANCHING-AND-ENVIRONMENTS.md` 并入 `07`；`12-MULTI-AGENT-WORKFLOW.md` 迁至 `collab/05-协作流程手册.md`；9 份 M0 报告合并为 `milestones/M0-历史存档.md` |
 | 2026-12-24 | 产品范围删除教师/机构/多租户，角色收敛为 STUDENT + ADMIN，`04`、`06` 按新模型重写 |
+| 2026-12-24 | 根目录 `README.md` 重写（状态、能力、门禁、文档地图按现状重排）；删除过期的 `CODEX.md`（有效约束并入 `AGENTS.md`）与 `prompts/` 早期派单提示词；清理 `tmp/` 构建垃圾与 `milestones` 下的执行日志 |
