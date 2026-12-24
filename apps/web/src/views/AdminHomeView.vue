@@ -33,6 +33,12 @@ async function onLogout() {
           <strong class="entry-card__title">题库管理</strong>
           <span class="entry-card__desc">新建题目集、添加题目，管理学员练习内容。</span>
         </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.API_DOCS" data-testid="api-docs-entry">
+          <strong class="entry-card__title">接口文档</strong>
+          <span class="entry-card__desc"
+            >查看平台所有接口的参数与返回示例，可直接复制或下载契约文件。</span
+          >
+        </RouterLink>
       </nav>
 
       <div class="dashboard-meta">

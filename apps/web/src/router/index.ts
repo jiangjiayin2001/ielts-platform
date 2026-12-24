@@ -81,6 +81,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {
+    // 接口文档公开可读：契约里本来就写明了鉴权方式，前端不需要再拦。
+    path: ROUTES.API_DOCS,
+    name: 'api-docs',
+    component: () => import('../views/ApiDocsView.vue'),
+  },
+  {
     path: ROUTES.FORBIDDEN,
     name: 'forbidden',
     component: () => import('../views/ForbiddenView.vue'),

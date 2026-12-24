@@ -11,6 +11,8 @@ export const ROUTES = {
   ADMIN_STUDENTS: '/admin/students',
   ADMIN_PRACTICE: '/admin/practice',
   ADMIN_PRACTICE_DETAIL: '/admin/practice/:id',
+  /** 接口文档（Swagger UI），公开可读，内容来自 contracts/openapi/platform.yaml。 */
+  API_DOCS: '/docs',
   FORBIDDEN: '/403',
   NOT_FOUND: '/not-found',
 } as const

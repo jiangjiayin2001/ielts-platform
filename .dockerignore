@@ -3,6 +3,7 @@
 docs
 prompts
 contracts
+!contracts/openapi/platform.yaml
 scripts
 services
 .tool-versions
