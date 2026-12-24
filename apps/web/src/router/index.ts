@@ -14,6 +14,11 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   {
+    // 根路径不留白：直接交给登录页，已登录用户由 guestOnly 守卫转去角色首页。
+    path: ROUTES.ROOT,
+    redirect: ROUTES.LOGIN,
+  },
+  {
     path: ROUTES.LOGIN,
     name: 'login',
     component: () => import('../views/LoginView.vue'),

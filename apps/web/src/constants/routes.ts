@@ -1,5 +1,7 @@
 /** 前端路由路径唯一来源，禁止在组件或 store 中硬编码路径字面量。 */
 export const ROUTES = {
+  /** 站点根路径：只做跳转，登录态由 guestOnly 守卫再分发到对应角色首页。 */
+  ROOT: '/',
   LOGIN: '/login',
   REGISTER: '/register',
   STUDENT_HOME: '/app',
