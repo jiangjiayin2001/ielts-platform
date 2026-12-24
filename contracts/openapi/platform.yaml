@@ -738,7 +738,8 @@ components:
         SERVICE_UNAVAILABLE is reserved exclusively for the /api/v1/health 503
         response from M0 and must not be reused by new endpoints. NOT_FOUND and
         METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
-        are not used for business branching.
+        are not used for business branching. FORBIDDEN is a framework-level code
+        introduced by T04 for authenticated-but-unauthorized requests.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -751,6 +752,7 @@ components:
         - SERVICE_UNAVAILABLE
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
+        - FORBIDDEN
       examples:
         - VALIDATION_ERROR
 

@@ -31,10 +31,14 @@
 - 采纳：全部必须修复项已落地（R2.1 fix1.md 编号 1–6）。
 - **其中 A3 是真漏洞**：logout 未校验 refreshToken 归属 → 可拿别人的 token 登出。已修为"不属于当前身份 → 401，不透露存在性"。
 
-### C3 · 待问 · T04 安全链与 logout 的冲突（L5）
-- 问题：`/api/v1/auth/**` 若整体 permitAll，logout 就变成匿名可调；但 logout 又需要 Bearer 身份。
-- 待定候选：(a) 放行清单精确到 `/auth/login|register|refresh`，logout 要求认证；(b) 全部放行 + 在 logout 内部手工解析 Bearer；(c) 拆成 `/auth/public/**` 与 `/auth/secure/**`。
-- 状态：**未问**。T04 开工前必须问。
+### C3 · 2026-12-24 · T04 安全链与 logout 的冲突（L5）→ 已解决
+- 问：`/api/v1/auth/**` 若整体 permitAll，logout 变匿名可调；三候选 A（精确放行 login/register/refresh，logout 与 /me 认证）、B（全放行 + 手工解析）、C（拆 public/secure 路径）选哪个。
+- 答：**选 A**。
+  - 理由：最小权限；logout 与 /me 由 Spring Security 统一认证，避免手工解析身份；新增认证接口不会因通配放行而意外暴露。
+  - 最容易写错的一处：`POST /api/v1/auth/logout` **必须要求认证，不能进匿名白名单**；且 `requestMatchers` 要**同时匹配 HTTP 方法与路径**，不能按路径前缀放行整个 `/api/v1/auth/**`。
+  - access token 过期时的 logout：返回 **401 + `UNAUTHORIZED`**。refresh token 不能替代 access token 认证；若将来要"过期也能注销"，另行设计明确机制，不能暗中放宽契约。
+  - 网关配合：确保 `/api/v1/auth/**` 完整转发到业务 API；不得在网关统一拦截 `/auth/**`；不得因匿名接口而放行整段认证路径；最终授权以 Spring Security 为准。
+- 采纳：是 → 技术债 **L5 关闭**，T04 按 A 方案实施（见 `collab/01-决策台账.md` D11）。
 
 ---
 

@@ -182,7 +182,7 @@ docker compose exec -T mysql mysql -u root -p"$(Get-Content secrets/mysql_root_p
 
 **要求**
 
-- 无状态 SecurityFilterChain：放行 `/api/v1/health`、`/actuator/health/**`、`/api/v1/auth/**`，其余需认证。
+- 无状态 SecurityFilterChain：**精确放行** `GET /api/v1/health`、`/actuator/health/**`、`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`；其余（含 `POST /api/v1/auth/logout`、`GET /api/v1/me`）需认证。**禁止** `permitAll("/api/v1/auth/**")`（决策见 `collab/01-决策台账.md` D11）。
 - `OncePerRequestFilter` 解析 Bearer，校验签名/过期，写入 `SecurityContext`。
 - 401/403 输出统一 `ApiError`，不重定向、不返回 HTML。
 - `PasswordEncoder` = BCrypt(cost 12)。

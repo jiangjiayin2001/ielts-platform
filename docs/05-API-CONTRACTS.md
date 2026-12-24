@@ -74,6 +74,7 @@
 | 503 | `SERVICE_UNAVAILABLE` | 仅属于 M0 的 `/api/v1/health`，保持不变；新接口不得复用 |
 | 404 | `NOT_FOUND` | 框架级错误码，M1-1 追加：请求路径不存在 |
 | 405 | `METHOD_NOT_ALLOWED` | 框架级错误码，M1-1 追加：HTTP 方法不被该路径支持 |
+| 403 | `FORBIDDEN` | 框架级错误码，T04 引入：身份有效但无权限 |
 
 > 追加记录：`NOT_FOUND`、`METHOD_NOT_ALLOWED` 由 T03 引入，属框架级错误码，不参与业务分支判断。
 

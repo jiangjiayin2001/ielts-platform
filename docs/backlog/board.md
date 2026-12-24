@@ -35,7 +35,7 @@
 | L2 | 两份环境校验器未抽公共模块 | P3 | 后续重构 |
 | L3 | 校验规则需单一事实源 | P2 | M1 配置治理 |
 | L4 | 本机 Node 22.23.2 未升 24.19.0（门禁已绿，engine 仅告警） | P3 | 待用户确认 |
-| L5 | T04 安全过滤器放行清单 `/api/v1/auth/**` 与 logout 需 Bearer 冲突 | P1 | T04 开工前必须先解决 |
+| L5 | ~~T04 安全过滤器放行清单 `/api/v1/auth/**` 与 logout 需 Bearer 冲突~~ **已关闭** | — | 定案"精确放行"：register/login/refresh 匿名，logout 与 /me 必须认证（ChatGPT C3，见 `collab/01-决策台账.md` D11） |
 | L6 | 限流维度（IP / 账号 / 组合）未定 | P2 | T07 设计时定 |
 | L7 | `compose.yaml` 固定镜像 tag `m0-8`，改迁移不重建镜像则新迁移不生效（已写入 docs/07 §5.1） | P1 | 每次改迁移必做 |
 | L8 | 重建镜像命令的构建上下文是 `services/java`（不是子目录），易错 | P2 | 已在 docs/07 §5.1 固化 |
