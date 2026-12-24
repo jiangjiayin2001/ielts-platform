@@ -179,7 +179,10 @@ $setItems = @($sets.data.items)
 Write-Check '学员题库可读' ($setItems.Count -ge 1) "返回 $($setItems.Count) 套"
 
 if ($setItems.Count -ge 1) {
-    $setId = ($setItems | Where-Object { $_.questionCount -ge 1 } | Select-Object -First 1).id
+    # 优先挑能自动判分的技能（听力/阅读），否则写作/口语套题会让 scorePercent 为 null，
+    # 冒烟里就看不到具体的得分数字了。
+    $setId = ($setItems | Where-Object { $_.questionCount -ge 1 -and $_.skill -in @('READING', 'LISTENING') } | Select-Object -First 1).id
+    if ($null -eq $setId) { $setId = ($setItems | Where-Object { $_.questionCount -ge 1 } | Select-Object -First 1).id }
     if ($null -eq $setId) { $setId = $setItems[0].id }
 
     $session = Invoke-Json -Method Post -Path '/practice/sessions' -Headers $practiceHeaders -Body @{ questionSetId = $setId }
@@ -190,7 +193,8 @@ if ($setItems.Count -ge 1) {
     $answers = @($questions | ForEach-Object { @{ questionId = $_.id; answer = 'TRUE' } })
     $submit = Invoke-Json -Method Post -Path "/practice/sessions/$sessionId/submit" -Headers $practiceHeaders -Body @{ answers = $answers; elapsedSeconds = 42 }
     $total = $submit.data.result.totalQuestions
-    Write-Check '交卷成功' ($submit.data.result.status -eq 'SUBMITTED' -and $total -ge 1) "题数=$total 得分=$($submit.data.result.scorePercent)%"
+    $scoreText = if ($null -eq $submit.data.result.scorePercent) { '待评分' } else { "$($submit.data.result.scorePercent)%" }
+    Write-Check '交卷成功' ($submit.data.result.status -eq 'SUBMITTED' -and $total -ge 1) "题数=$total 得分=$scoreText"
 
     $result = Invoke-Json -Method Get -Path "/practice/sessions/$sessionId/result" -Headers $practiceHeaders
     Write-Check '交卷后可看结果与解析' (@($result.data.items).Count -eq $total) "逐题=$(@($result.data.items).Count)"
