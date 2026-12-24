@@ -1,8 +1,10 @@
 # ADR 0005 · 持久层：JdbcTemplate 还是 MyBatis-Plus
 
-- 状态：Accepted（2026-12-24）
+- 状态：~~Accepted~~ → **Superseded by [ADR 0006](0006-persistence-mybatis.md)**（2026-12-24，产品负责人决定改用原生 MyBatis）
 - 决策人：L1（技术总监）
 - 影响范围：`services/java/**` 全部数据访问
+
+> 本文保留作评审留痕：其中"不引入 MyBatis-Plus"的结论仍然有效（ADR 0006 继续不引入）；被取代的是"继续只用 JdbcTemplate"这一条。
 
 ## 一、结论
 

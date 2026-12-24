@@ -55,7 +55,7 @@
 | AI 服务 | Python + FastAPI | 3.12.16 / 0.165.x |
 | 数据库 | MySQL + Flyway | 8.4 |
 | 缓存 | Redis | 8.2 |
-| 持久层 | Spring `JdbcTemplate`（选型理由见 `docs/adr/0005-*`） | — |
+| 持久层 | MyBatis 原生（3.5.x + mybatis-spring 4.1.x，见 `docs/adr/0006-*`；JdbcTemplate 仅留作报表导出） | — |
 | 构建 | pnpm Workspace + Maven Wrapper | 11.25.0 / 3.9.4 |
 | 运行时 | Node.js / JDK | 24.19.0 / 21.0.4 |
 
@@ -165,7 +165,7 @@ uv --directory services/ai-service run pytest
 | 接口与错误码（冻结） | `docs/05-API-CONTRACTS.md` + `contracts/openapi/platform.yaml` |
 | 安全红线 | `docs/06-SECURITY.md` |
 | 本地环境、分支、门禁 | `docs/07-DEV-ENVIRONMENT.md` |
-| 为什么这么选 | `docs/adr/`（0001–0005） |
+| 为什么这么选 | `docs/adr/`（0001–0006） |
 | 现在做什么、谁在做 | `docs/backlog/board.md` + `collab/00-状态快照.md` |
 
 ## 十一、协作规则
