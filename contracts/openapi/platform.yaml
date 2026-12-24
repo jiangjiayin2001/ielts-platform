@@ -33,6 +33,11 @@ tags:
       Student practice. STUDENT role only: the learner id is always taken from the
       access token, so an ADMIN token is rejected with 403 and a session that belongs
       to another learner is reported as 404 PRACTICE_SESSION_NOT_FOUND.
+  - name: AdminPractice
+    description: >-
+      Question-bank management for administrators. ADMIN role only, enforced by the
+      security chain and again in the service layer; every write is audited. This batch
+      covers read and create only: there is no edit, publish or delete endpoint yet.
 
 paths:
   /api/v1/health:
@@ -1061,6 +1066,246 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/practice/question-sets:
+    get:
+      tags:
+        - AdminPractice
+      operationId: listAdminQuestionSets
+      summary: List question sets (administrator view)
+      description: >-
+        Returns question sets newest first in a single page bounded by `limit`
+        (default 20; larger values are clamped to 100 rather than rejected). `keyword`
+        is a case-insensitive substring match on the title, at most 100 characters; the
+        LIKE pattern is escaped server side, so `%` and `_` are literal. There is no
+        offset pagination in this batch.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of sets to return. Blank uses the default; values above 100 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: keyword
+          in: query
+          required: false
+          description: Optional title substring.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Question sets, newest first.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPracticeQuestionSetListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminPractice
+      operationId: createAdminQuestionSet
+      summary: Create an empty question set
+      description: >-
+        Creates a question set with no questions. `level` is mandatory and must be one
+        of A1, A2, B1, B2, C1, C2: there is no "unspecified" placeholder, because
+        learners would see it verbatim. `licenseStatus` defaults to UNRATED when blank.
+        Unknown request properties are rejected with 400 VALIDATION_ERROR.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminQuestionSetRequest'
+      responses:
+        '201':
+          description: Question set created.
+          headers:
+            Location:
+              description: Absolute path of the created question set.
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPracticeQuestionSetEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/practice/question-sets/{questionSetId}:
+    get:
+      tags:
+        - AdminPractice
+      operationId: getAdminQuestionSet
+      summary: Read a question set with its answers
+      description: >-
+        Unlike the learner endpoint, answers and explanations are included. Questions
+        are ordered by `seq` ascending.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: questionSetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Question set with its questions.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPracticeQuestionSetEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/practice/question-sets/{questionSetId}/questions:
+    post:
+      tags:
+        - AdminPractice
+      operationId: appendAdminQuestion
+      summary: Append one question to a question set
+      description: >-
+        Allocates the next `seq` under a row lock on the parent set, so concurrent
+        appends serialize; a residual unique-key race is reported as 409
+        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT instead of 500. `content`, `answer` and
+        `explanation` are JSON documents carried as strings, validated structurally
+        before persistence: `content` needs a non-empty `prompt` and, for
+        SINGLE_CHOICE, at least two non-empty `options`; `answer.value` must be one of
+        the options for SINGLE_CHOICE and TRUE/FALSE/NOT GIVEN for
+        TRUE_FALSE_NOT_GIVEN; `explanation` needs a `text` member.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: questionSetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminQuestionRequest'
+      responses:
+        '201':
+          description: Question appended.
+          headers:
+            Location:
+              description: Absolute path of the parent question set.
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPracticeQuestionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: The question set changed concurrently; retry after re-reading it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
+                  message: The question set changed concurrently. Refresh and try again.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 security: []
 
 components:
@@ -1400,6 +1645,9 @@ components:
         METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
         are not used for business branching. FORBIDDEN is a framework-level code
         introduced by T04 for authenticated-but-unauthorized requests.
+        ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND (404) and
+        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT (409) belong to administrator
+        question-bank management; field validation there reuses VALIDATION_ERROR.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -1421,6 +1669,8 @@ components:
         - PRACTICE_SESSION_ALREADY_SUBMITTED
         - PRACTICE_SESSION_NOT_SUBMITTED
         - PRACTICE_DATA_CORRUPT
+        - ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+        - ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
       examples:
         - VALIDATION_ERROR
 
@@ -1931,10 +2181,11 @@ components:
           type: integer
           minimum: 0
         scorePercent:
-          type: integer
-          minimum: 0
-          maximum: 100
-          nullable: true
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
           description: Rounded percentage of correct answers; null when totalQuestions is 0.
         elapsedSeconds:
           type: integer
@@ -2156,3 +2407,178 @@ components:
           type: integer
           minimum: 0
           maximum: 86400
+
+    AdminPracticeQuestionSetSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, skill, level, questionCount, licenseStatus, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+        questionCount:
+          type: integer
+          minimum: 0
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    AdminPracticeQuestionSetListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPracticeQuestionSetSummary'
+
+    AdminPracticeQuestionSetListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPracticeQuestionSetListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPracticeQuestion:
+      type: object
+      additionalProperties: false
+      description: >-
+        A question as seen by an administrator: `content`, `answer` and `explanation`
+        are the stored JSON documents, carried as strings exactly as submitted.
+      required: [id, seq, type, content, answer, explanation]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER]
+        content:
+          type: string
+        answer:
+          type: string
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    AdminPracticeQuestionSetDetail:
+      type: object
+      additionalProperties: false
+      required:
+        [id, title, skill, level, questionCount, licenseStatus, createdAt, questions]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+        questionCount:
+          type: integer
+          minimum: 0
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPracticeQuestion'
+
+    AdminPracticeQuestionSetData:
+      type: object
+      additionalProperties: false
+      required: [questionSet]
+      properties:
+        questionSet:
+          $ref: '#/components/schemas/AdminPracticeQuestionSetDetail'
+
+    AdminPracticeQuestionSetEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPracticeQuestionSetData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPracticeQuestionEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPracticeQuestion'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    CreateAdminQuestionSetRequest:
+      type: object
+      additionalProperties: false
+      required: [title, skill, level]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+          description: Mandatory; there is no "unspecified" value.
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+          default: UNRATED
+
+    CreateAdminQuestionRequest:
+      type: object
+      additionalProperties: false
+      required: [type, content, answer]
+      properties:
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER]
+        content:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document such as {"prompt":"...","options":["A","B"]}. Required keys
+            depend on `type`; malformed or structurally wrong documents return
+            400 VALIDATION_ERROR naming the field.
+        answer:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document such as {"value":"TRUE"}. For SINGLE_CHOICE the value must be
+            one of the options; for TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or
+            NOT GIVEN.
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional JSON document such as {"text":"..."}.

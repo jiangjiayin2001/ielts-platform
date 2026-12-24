@@ -128,6 +128,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REGISTER).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_LOGIN).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REFRESH).permitAll()
+                        // Administrator question-bank management: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_PRACTICE)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Equivalent to hasRole("ADMIN") without repeating the role name literal.
                         .requestMatchers(SecurityPaths.ADMIN_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
