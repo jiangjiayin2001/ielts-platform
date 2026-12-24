@@ -115,7 +115,7 @@
 4 自检    agent 跑自己范围内的检查命令，必须真实执行
 5 报告    agent 按 AGENTS.md 第 7 节格式输出（DONE / BLOCKED / NEEDS-DECISION）
 6 审查    Q1 独立审查（契约一致性、租户隔离、测试真实性、密钥泄漏）
-7 合并    L1 rebase → 跑 pnpm ci:check → 合并 → 更新看板 → 清理 worktree
+7 合并    L1 建 PR（网页/API）→ 跑 pnpm ci:check → 合并 PR → 本地 pull → 更新看板 → 清理 worktree
 ```
 
 硬规则：
