@@ -32,6 +32,9 @@
 | T15 | 练习切片：题库 + 作答 + 判分（后端） | W1 | T14-3 | DONE | 本次 | V12 四表（CHECK 约束/`DATETIME(3)`/`UNIQUE(session_id,question_id)`）；`practice` 包（domain·mapper+XML·repository·service·dto·api）；5 接口：题库列表/开练/交卷/看结果/重看；交卷为 `IN_PROGRESS→SUBMITTED` 条件 UPDATE，重复交卷 409；`user_id` 只来自 JWT，他人 session 404，ADMIN 403；`PracticeServiceTest` 7 例；Java 171 例 0 失败 |
 | T16 | 练习前端：练习中心页 + 个人空间入口 | W2 | T15 | DONE | 本次 | `/app/practice` 三态页（选题→答题→结果+解析），选项按 A/B/C 规范化回传，未答满禁止交卷；`api/practice.ts`、`constants/practice.ts`、5 个 `PRACTICE_*` 错误码中文映射；Web 12 文件 / 53 例通过 |
 | T17 | 练习 E2E 实测与演示数据 | D1 | T15, T16 | DONE | 本次 | `scripts/dev/seed-practice.sql`（2 套题 5 题，幂等，非迁移）；实测：登录 200 → 题库 200（中文标题）→ 开练 201 → 交卷 200（1/2，逐题对错与正确答案一致）→ 重复交卷 409 → 结果回读 200；匿名 401、ADMIN 403 |
+| T19 | 管理员题库管理（后端首批 + 契约） | W1 | T14-3 | DONE | 本次 | `/api/v1/admin/practice` 4 个操作（列表/新建/详情/追加题目）；level 必填 A1–C2、无哨兵值；`QuestionPayloadValidator` 入库前校验 JSON 结构；追加题目锁父行分配 seq、唯一键冲突 409；审计动作 `ADMIN_QUESTION_SET_CREATE`/`ADMIN_QUESTION_CREATE`；契约补 AdminPractice tag + 3 路径 + 10 schema；Java **219** 例 0 失败 |
+| T20 | 对外首页与全站文案去技术术语 | W2 | T06 | DONE | 本次 | `LandingView` 滚动叙事首页（纯 CSS/SVG、`IntersectionObserver` 淡入、进度条、`prefers-reduced-motion` 降级）；根路径改为首页；密码提示改「8–72 个字符（中文算 3 个）」；注册页时区/语言改中文下拉；账号页与后台详情的时区/语言按中文展示；未知错误不再展示 traceId；契约 `scorePercent` 非法 `nullable` 修正；Web 14 文件 / **64 例**通过 |
+| T21 | 管理员题库前端页（列表/新建/详情/追加题目） | W2 | T19 | TODO | — | 接口与契约已冻结，页面未做；管理员目前只能通过接口建题 |
 
 ## 下一迭代（排期待定）
 
@@ -53,6 +56,9 @@
 | L8 | 重建镜像的构建上下文是 `services/java`，易错（docs/07 §5.1） | P2 | 已固化 |
 | L9 | 12 个 Dependabot 分支未评估 | P3 | 维护窗口 |
 | L10 | Actions 免费并发 5，PR 的 CI 结论常未回读 | P2 | 合并前必查 |
+| L11 | 练习历史缺 `(user_id, status, submitted_at)` 索引 | P3 | 数据量小，filesort 风险留观 |
+| L12 | `@PreAuthorize` 抛出的 `AccessDeniedException` 无 `@RestControllerAdvice` 映射 | P2 | 过滤链若放松会兜底 500 |
+| L13 | 管理端 `getQuestionSet` 两条查询不在同一事务 | P3 | 极端情况下题数与题目列表可能不一致 |
 
 ## 变更记录
 
@@ -75,3 +81,6 @@
 | 2026-12-24 | **持久层改判（D21 / ADR 0006）**：改用原生 MyBatis（不引入 MyBatis-Plus），版本实测 `mybatis 3.5.19` + `mybatis-spring(-boot-starter) 4.1.0`；新增 T14-1/2/3 | L1 |
 | 2026-12-24 | T14-1/2/3 合并：PR #23/#24 及持久层收口 → `4ff8fee`（含 PR #28）；identity/admin 全走 MyBatis XML，`JdbcTemplate` 只余 refresh/audit/健康探针；Java 164 例 0 失败 | L1 |
 | 2026-12-24 | T15–T17 完成（分支 `feat/m1-2-practice-backend`）：V12 练习四表 + 5 接口 + 练习页 + 种子数据；Java **171** 例 0 失败、Web 12 文件 53 例通过；E2E 全链路实测通过（含重复交卷 409、ADMIN 403） | L1 |
+| 2026-12-25 | T19 管理员题库后端首批 + 契约：level 必填、JSON 结构校验、锁父行分 seq；Java 219 例 0 失败 | L1 |
+| 2026-12-25 | T20 对外首页与文案去术语：滚动叙事 LandingView、密码/时区提示改人话、未知错误不抛 traceId；Web 14 文件 64 例通过 | L1 |
+| 2026-12-25 | 文档收口：删 `milestones/README.md`（计划快照与现状矛盾）、collab 02/04 并入 05 附录；`docs/04` 冻结口径更新为 V1–V12 | L1 |
