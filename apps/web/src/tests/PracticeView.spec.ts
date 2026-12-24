@@ -1,0 +1,313 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+import type { PracticeResultData, PracticeSessionData, QuestionSetSummary } from '../api/practice'
+import { ERROR_CODES } from '../constants/errorCodes'
+import { ROUTES } from '../constants/routes'
+import PracticeView from '../views/PracticeView.vue'
+import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
+
+const SET_ID = 'set-reading-1'
+const SESSION_ID = 'session-1'
+
+function makeQuestionSet(overrides: Partial<QuestionSetSummary> = {}): QuestionSetSummary {
+  return {
+    id: SET_ID,
+    title: '阅读真题精练 A',
+    skill: 'READING',
+    level: 'B1',
+    questionCount: 2,
+    ...overrides,
+  }
+}
+
+function makeSessionData(overrides: Partial<PracticeSessionData> = {}): PracticeSessionData {
+  return {
+    session: {
+      id: SESSION_ID,
+      questionSetId: SET_ID,
+      status: 'IN_PROGRESS',
+      startedAt: '2026-12-24T08:00:00Z',
+      submittedAt: null,
+      totalQuestions: 2,
+      correctCount: null,
+      elapsedSeconds: null,
+      scorePercent: null,
+    },
+    questions: [
+      {
+        id: 'q1',
+        seq: 1,
+        type: 'SINGLE_CHOICE',
+        prompt: '选择最符合文意的选项',
+        options: ['Alpha', 'Beta', 'Gamma'],
+      },
+      {
+        id: 'q2',
+        seq: 2,
+        type: 'SHORT_ANSWER',
+        prompt: '填写文章中的关键词',
+        options: [],
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function makeResultData(overrides: Partial<PracticeResultData> = {}): PracticeResultData {
+  return {
+    result: {
+      sessionId: SESSION_ID,
+      status: 'SUBMITTED',
+      submittedAt: '2026-12-24T08:10:00Z',
+      totalQuestions: 2,
+      correctCount: 1,
+      scorePercent: 50,
+      elapsedSeconds: 600,
+    },
+    items: [
+      {
+        questionId: 'q1',
+        seq: 1,
+        prompt: '选择最符合文意的选项',
+        givenAnswer: 'B',
+        correctAnswer: 'B',
+        correct: true,
+        explanation: '第二段明确提到该观点',
+      },
+      {
+        questionId: 'q2',
+        seq: 2,
+        prompt: '填写文章中的关键词',
+        givenAnswer: 'anxiety',
+        correctAnswer: 'stress',
+        correct: false,
+        explanation: '原文使用 stress 而非 anxiety',
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function listResponse(items: QuestionSetSummary[] = [makeQuestionSet()]): Response {
+  return mockResponse({ body: successEnvelope({ items }) })
+}
+
+async function mountPractice() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: ROUTES.STUDENT_HOME, component: { template: '<div>home</div>' } },
+      { path: ROUTES.STUDENT_PRACTICE, component: PracticeView },
+    ],
+  })
+  await router.push(ROUTES.STUDENT_PRACTICE)
+  await router.isReady()
+  const wrapper = mount(PracticeView, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+type PracticeWrapper = Awaited<ReturnType<typeof mountPractice>>['wrapper']
+
+async function enterAnswering(wrapper: PracticeWrapper) {
+  await wrapper.get('[data-testid="practice-start"]').trigger('click')
+  await flushPromises()
+}
+
+async function answerAll(wrapper: PracticeWrapper) {
+  const questions = wrapper.findAll('[data-testid="practice-question"]')
+  await questions[0].findAll('.practice__option')[1].trigger('click')
+  await questions[1].get('input').setValue('  anxiety  ')
+  await flushPromises()
+}
+
+describe('学员练习页', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('挂载后加载题库并渲染技能/等级/题数，题数为 0 的练习禁止开始', async () => {
+    const fetchMock = stubFetch(async () =>
+      listResponse([
+        makeQuestionSet(),
+        makeQuestionSet({ id: 'set-empty', title: '空题组', questionCount: 0 }),
+      ]),
+    )
+    const { wrapper } = await mountPractice()
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/practice/question-sets')
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('GET')
+    expect(wrapper.get('.practice__back').attributes('href')).toBe(ROUTES.STUDENT_HOME)
+    expect(wrapper.get('h1').text()).toBe('练习中心')
+
+    const sets = wrapper.findAll('[data-testid="practice-set"]')
+    expect(sets).toHaveLength(2)
+    expect(sets[0].text()).toContain('阅读真题精练 A')
+    expect(sets[0].text()).toContain('阅读 · B1 · 2 题')
+    expect(sets[0].get('[data-testid="practice-start"]').attributes('disabled')).toBeUndefined()
+    expect(sets[1].get('[data-testid="practice-start"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('题库为空时显示空状态，加载失败时只显示错误码中文文案', async () => {
+    stubFetch(async () => listResponse([]))
+    const { wrapper } = await mountPractice()
+    expect(wrapper.get('[data-testid="practice-empty"]').text()).toBe('暂无可用练习，请稍后再来')
+
+    stubFetch(async () =>
+      mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) }),
+    )
+    const { wrapper: errorWrapper } = await mountPractice()
+    const error = errorWrapper.get('[data-testid="practice-error"]')
+    expect(error.text()).toBe('服务暂时不可用，请稍后重试')
+    expect(error.attributes('role')).toBe('alert')
+    expect(errorWrapper.text()).not.toContain('Sensitive English backend message')
+  })
+
+  it('开始练习后按 A/B/C 规范化选项、校验全部作答并按规范格式交卷', async () => {
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(makeResultData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+
+    await enterAnswering(wrapper)
+    const startCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(startCall?.[0]).toContain('/api/v1/practice/sessions')
+    expect(JSON.parse(String(startCall?.[1]?.body))).toEqual({ questionSetId: SET_ID })
+
+    expect(wrapper.find('[data-testid="practice-answering"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="practice-set-list"]').exists()).toBe(false)
+    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 0 / 2')
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('请先完成全部题目再提交')
+    expect(wrapper.text()).toContain('单选题')
+    expect(wrapper.text()).toContain('简答题')
+
+    const questions = wrapper.findAll('[data-testid="practice-question"]')
+    expect(questions).toHaveLength(2)
+    const beta = questions[0].findAll('.practice__option')[1]
+    await beta.trigger('click')
+    expect(beta.classes()).toContain('practice__option--selected')
+    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 1 / 2')
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+
+    await questions[1].get('input').setValue('   ')
+    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 1 / 2')
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+
+    await questions[1].get('input').setValue('  anxiety  ')
+    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 2 / 2')
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    const submitCall = fetchMock.mock.calls.find(([, init]) =>
+      String(init?.body ?? '').includes('elapsedSeconds'),
+    )
+    const submitBody = JSON.parse(String(submitCall?.[1]?.body))
+    expect(submitBody.answers).toEqual([
+      { questionId: 'q1', answer: 'B' },
+      { questionId: 'q2', answer: 'anxiety' },
+    ])
+    expect(submitBody.elapsedSeconds).toBeGreaterThanOrEqual(1)
+    expect(wrapper.find('[data-testid="practice-result"]').exists()).toBe(true)
+  })
+
+  it('结果页展示得分、逐题判定与错题解析，再练一组会清空状态并重新加载题库', async () => {
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(makeResultData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+    await answerAll(wrapper)
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="practice-score"]').text()).toBe('1 / 2')
+    expect(wrapper.text()).toContain('正确率 50%')
+    const items = wrapper.findAll('[data-testid="practice-result-item"]')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('正确')
+    expect(items[0].text()).toContain('你的答案：B')
+    expect(items[0].text()).not.toContain('正确答案：')
+    expect(items[0].text()).toContain('第二段明确提到该观点')
+    expect(items[1].text()).toContain('错误')
+    expect(items[1].text()).toContain('正确答案：stress')
+    expect(items[1].text()).toContain('原文使用 stress 而非 anxiety')
+
+    const beforeReload = fetchMock.mock.calls.length
+    await wrapper.get('[data-testid="practice-again"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock.mock.calls.length).toBe(beforeReload + 1)
+    expect(String(fetchMock.mock.calls[beforeReload][0])).toContain(
+      '/api/v1/practice/question-sets',
+    )
+    expect(wrapper.find('[data-testid="practice-set-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="practice-result"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="practice-error"]').exists()).toBe(false)
+  })
+
+  it('开练与交卷失败时显示对应练习错误码中文提示，且不跳出当前状态', async () => {
+    let failStart = true
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return failStart
+          ? mockResponse({
+              status: 404,
+              body: errorEnvelope(ERROR_CODES.PRACTICE_QUESTION_SET_NOT_FOUND),
+            })
+          : mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({
+          status: 409,
+          body: errorEnvelope(ERROR_CODES.PRACTICE_SESSION_ALREADY_SUBMITTED),
+        })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+
+    await enterAnswering(wrapper)
+    expect(wrapper.get('[data-testid="practice-error"]').text()).toBe('该练习组不存在或已下架')
+    expect(wrapper.find('[data-testid="practice-set-list"]').exists()).toBe(true)
+
+    failStart = false
+    await enterAnswering(wrapper)
+    expect(wrapper.find('[data-testid="practice-error"]').exists()).toBe(false)
+    const startCalls = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === 'POST' && !String(init.body).includes('elapsedSeconds'),
+    )
+    expect(startCalls).toHaveLength(2)
+
+    await answerAll(wrapper)
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="practice-error"]').text()).toBe(
+      '这套题已经提交过，不能重复提交',
+    )
+    expect(wrapper.find('[data-testid="practice-answering"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Sensitive English backend message')
+  })
+})
