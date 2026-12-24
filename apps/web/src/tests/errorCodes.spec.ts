@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+
+import type { ApiErrorCode } from '../api/types'
+import {
+  ERROR_CODES,
+  ERROR_MESSAGES,
+  formatErrorMessage,
+  mapFieldErrors,
+} from '../constants/errorCodes'
+
+const CONTRACT_ERROR_CODES: ApiErrorCode[] = [
+  'VALIDATION_ERROR',
+  'EMAIL_ALREADY_EXISTS',
+  'INVALID_CREDENTIALS',
+  'UNAUTHORIZED',
+  'TOKEN_EXPIRED',
+  'TOKEN_REVOKED',
+  'RATE_LIMITED',
+  'INTERNAL_ERROR',
+  'SERVICE_UNAVAILABLE',
+  'NOT_FOUND',
+  'METHOD_NOT_ALLOWED',
+  'FORBIDDEN',
+]
+
+describe('errorCodes 中文映射', () => {
+  it('覆盖契约中的全部错误码，且均为中文文案', () => {
+    for (const code of CONTRACT_ERROR_CODES) {
+      expect(ERROR_MESSAGES[code]).toBeTruthy()
+      expect(ERROR_MESSAGES[code]).toMatch(/[\u4e00-\u9fa5]/)
+      if (code !== 'RATE_LIMITED') {
+        expect(ERROR_MESSAGES[code]).not.toContain('{seconds}')
+      }
+    }
+  })
+
+  it('按业务要求映射登录与注册错误码', () => {
+    expect(formatErrorMessage(ERROR_CODES.INVALID_CREDENTIALS)).toBe('邮箱或密码不正确')
+    expect(formatErrorMessage(ERROR_CODES.EMAIL_ALREADY_EXISTS)).toBe('该邮箱已注册，去登录')
+    expect(formatErrorMessage(ERROR_CODES.NETWORK_ERROR)).toBe('网络连接异常，请检查网络后重试')
+  })
+
+  it('RATE_LIMITED 使用 Retry-After 秒数生成提示', () => {
+    expect(formatErrorMessage(ERROR_CODES.RATE_LIMITED, { retryAfterSeconds: 45 })).toBe(
+      '尝试过于频繁，请 45 秒后重试',
+    )
+    expect(formatErrorMessage(ERROR_CODES.RATE_LIMITED)).toBe('尝试过于频繁，请 60 秒后重试')
+  })
+
+  it('未知错误码回落到通用文案并附带 traceId', () => {
+    expect(formatErrorMessage('SOME_NEW_BACKEND_CODE', { traceId: 'trace-abc-123' })).toContain(
+      'traceId: trace-abc-123',
+    )
+    expect(formatErrorMessage(undefined)).toBe(ERROR_MESSAGES.UNKNOWN_ERROR)
+  })
+
+  it('VALIDATION_ERROR details 映射到字段级中文提示，不使用后端英文原因', () => {
+    const mapped = mapFieldErrors([
+      { field: 'password', reason: 'Must be between 8 and 72 bytes.' },
+      { field: 'email', reason: 'Invalid email format.' },
+    ])
+    expect(mapped.password).toBe('密码需为 8–72 字节（UTF-8）')
+    expect(mapped.email).toBe('请输入有效的邮箱地址')
+    expect(JSON.stringify(mapped)).not.toContain('Must be between')
+  })
+})

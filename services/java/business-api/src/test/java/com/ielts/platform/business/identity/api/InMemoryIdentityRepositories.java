@@ -1,0 +1,170 @@
+package com.ielts.platform.business.identity.api;
+
+import com.ielts.platform.business.identity.domain.AuditEntry;
+import com.ielts.platform.business.identity.domain.RefreshTokenRecord;
+import com.ielts.platform.business.identity.domain.UserAccount;
+import com.ielts.platform.business.identity.repository.AuditLogRepository;
+import com.ielts.platform.business.identity.repository.IdentityUserRepository;
+import com.ielts.platform.business.identity.repository.RefreshTokenRepository;
+import com.ielts.platform.business.identity.security.UserRole;
+import org.springframework.dao.DuplicateKeyException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Test doubles that emulate the V10 unique constraints and single-use refresh rotation
+ * without requiring a running MySQL instance.
+ */
+final class InMemoryIdentityRepositories {
+
+    private InMemoryIdentityRepositories() {
+    }
+
+    static final class FakeIdentityUserRepository implements IdentityUserRepository {
+        private final ConcurrentHashMap<String, UserAccount> byEmail = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<UUID, UserAccount> byId = new ConcurrentHashMap<>();
+
+        @Override
+        public Optional<UserAccount> findByEmail(String normalizedEmail) {
+            return Optional.ofNullable(byEmail.get(normalizedEmail));
+        }
+
+        @Override
+        public Optional<UserAccount> findById(UUID userId) {
+            return Optional.ofNullable(byId.get(userId));
+        }
+
+        @Override
+        public UserAccount insert(UserAccount account) {
+            synchronized (byEmail) {
+                if (byEmail.containsKey(account.email())) {
+                    throw new DuplicateKeyException("Unique index uk_users_email");
+                }
+                byEmail.put(account.email(), account);
+                byId.put(account.id(), account);
+            }
+            return account;
+        }
+
+        void updateRole(UUID userId, UserRole role) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                throw new IllegalArgumentException("User not found");
+            }
+            UserAccount updated = new UserAccount(
+                    current.id(), current.email(), current.passwordHash(), role, current.status(),
+                    current.displayName(), current.timezone(), current.locale(), current.createdAt());
+            byId.put(userId, updated);
+            byEmail.put(current.email(), updated);
+        }
+
+        UserAccount requireByEmail(String email) {
+            UserAccount account = byEmail.get(email);
+            if (account == null) {
+                throw new AssertionError("Expected user not found: " + email);
+            }
+            return account;
+        }
+
+        void clear() {
+            byEmail.clear();
+            byId.clear();
+        }
+    }
+
+    static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
+        private final ConcurrentHashMap<String, RefreshTokenRecord> byHash = new ConcurrentHashMap<>();
+
+        @Override
+        public RefreshTokenRecord insert(RefreshTokenRecord token) {
+            if (byHash.putIfAbsent(token.tokenHash(), token) != null) {
+                throw new DuplicateKeyException("Unique index uk_refresh_tokens_token_hash");
+            }
+            return token;
+        }
+
+        @Override
+        public Optional<RefreshTokenRecord> findByTokenHash(String tokenHash) {
+            return Optional.ofNullable(byHash.get(tokenHash));
+        }
+
+        @Override
+        public int consume(UUID tokenId, String tokenHash, UUID replacementId, Instant now) {
+            synchronized (byHash) {
+                RefreshTokenRecord current = byHash.get(tokenHash);
+                if (current == null || !current.id().equals(tokenId)
+                        || current.revokedAt() != null || !current.expiresAt().isAfter(now)) {
+                    return 0;
+                }
+                byHash.put(tokenHash, new RefreshTokenRecord(
+                        current.id(), current.userId(), current.tokenHash(), current.familyId(),
+                        current.expiresAt(), now, replacementId, current.createdAt()));
+                return 1;
+            }
+        }
+
+        @Override
+        public int revokeFamily(UUID familyId, Instant now) {
+            int revoked = 0;
+            synchronized (byHash) {
+                for (var entry : byHash.entrySet()) {
+                    RefreshTokenRecord token = entry.getValue();
+                    if (token.familyId().equals(familyId) && token.revokedAt() == null) {
+                        entry.setValue(new RefreshTokenRecord(
+                                token.id(), token.userId(), token.tokenHash(), token.familyId(),
+                                token.expiresAt(), now, token.replacedBy(), token.createdAt()));
+                        revoked++;
+                    }
+                }
+            }
+            return revoked;
+        }
+
+        void expireToken(String tokenHash, Instant newExpiresAt) {
+            RefreshTokenRecord current = byHash.get(tokenHash);
+            if (current == null) {
+                throw new AssertionError("Refresh token not found");
+            }
+            byHash.put(tokenHash, new RefreshTokenRecord(
+                    current.id(), current.userId(), current.tokenHash(), current.familyId(),
+                    newExpiresAt, current.revokedAt(), current.replacedBy(), current.createdAt()));
+        }
+
+        List<RefreshTokenRecord> byFamily(UUID familyId) {
+            List<RefreshTokenRecord> result = new ArrayList<>();
+            for (RefreshTokenRecord token : byHash.values()) {
+                if (token.familyId().equals(familyId)) {
+                    result.add(token);
+                }
+            }
+            return result;
+        }
+
+        void clear() {
+            byHash.clear();
+        }
+    }
+
+    static final class FakeAuditLogRepository implements AuditLogRepository {
+        private final List<AuditEntry> entries = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void record(AuditEntry entry) {
+            entries.add(entry);
+        }
+
+        List<AuditEntry> entries() {
+            return List.copyOf(entries);
+        }
+
+        void clear() {
+            entries.clear();
+        }
+    }
+}

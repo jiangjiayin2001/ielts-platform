@@ -232,11 +232,12 @@ class JwtSecurityFilterChainTest {
 
         MvcResult result = mockMvc.perform(post("/api/v1/auth/logout")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                .andExpect(status().isNotFound())
+                .andExpect(status().isBadRequest())
                 .andReturn();
 
-        // T07 will add the endpoint; until then authentication succeeds and routing returns 404.
-        assertErrorEnvelope(result, "NOT_FOUND");
+        // T07 added the endpoint: authentication succeeds and the missing request body is rejected
+        // by request validation rather than by the security filter chain.
+        assertErrorEnvelope(result, "VALIDATION_ERROR");
     }
 
     @Test
