@@ -5,6 +5,7 @@
 
 .EXAMPLE
   .\scripts\dev\worktree.ps1 -Action new -Task m1-1-t04
+  .\scripts\dev\worktree.ps1 -Action new -Task m0-hotfix-1 -Kind hotfix
   .\scripts\dev\worktree.ps1 -Action list
   .\scripts\dev\worktree.ps1 -Action remove -Task m1-1-t04
 #>
@@ -16,12 +17,27 @@ param(
 
     [string]$Task,
 
-    [string]$Base = 'master',
+    [ValidateSet('feature', 'hotfix', 'release')]
+    [string]$Kind = 'feature',
+
+    [string]$Base,
 
     [string]$Root = 'E:\ielts-platform-worktrees'
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($Base)) {
+    if ($Kind -eq 'hotfix') {
+        $Base = 'main'
+    }
+    elseif ($Kind -eq 'release') {
+        $Base = 'develop'
+    }
+    else {
+        $Base = 'develop'
+    }
+}
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
@@ -54,7 +70,7 @@ switch ($Action) {
     'new' {
         Assert-TaskId $Task
 
-        $branch = "task/$Task"
+        $branch = "$Kind/$Task"
         $path = Join-Path $Root $Task
 
         if (Test-Path -LiteralPath $path) {
@@ -85,7 +101,7 @@ switch ($Action) {
     'remove' {
         Assert-TaskId $Task
 
-        $branch = "task/$Task"
+        $branch = "$Kind/$Task"
         $path = Join-Path $Root $Task
 
         if (Test-Path -LiteralPath $path) {

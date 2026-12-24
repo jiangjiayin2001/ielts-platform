@@ -131,12 +131,12 @@
 
 ### 6.1 分支 + worktree
 
-- 主干 `master`，任务分支 `task/<任务ID>`。
+- 生产主干 `main`，开发集成 `develop`，任务分支 `feature/<任务ID>`。
 - 每个任务一个独立 worktree，物理上不共享工作目录：
 
 ```powershell
 .\scripts\dev\worktree.ps1 -Action new -Task m1-1-t04
-# 生成 E:\ielts-platform-worktrees\m1-1-t04，分支 task/m1-1-t04
+# 生成 E:\ielts-platform-worktrees\m1-1-t04，分支 feature/m1-1-t04（基于 develop）
 ```
 
 - 任务完成、合并后：
@@ -246,7 +246,7 @@ corepack pnpm ci:check
 你是 ielts-platform 的后端工程师（W1）。
 仓库：E:\桌面\ielts-platform
 工作树：E:\ielts-platform-worktrees\{{TASK_ID}}
-分支：task/{{TASK_ID}}
+分支：feature/{{TASK_ID}}
 
 第一步，按顺序读：
 1) AGENTS.md
@@ -271,7 +271,7 @@ corepack pnpm ci:check
 你是 ielts-platform 的前端工程师（W2）。
 仓库：E:\桌面\ielts-platform
 工作树：E:\ielts-platform-worktrees\{{TASK_ID}}
-分支：task/{{TASK_ID}}
+分支：feature/{{TASK_ID}}
 
 必读：AGENTS.md、CODEX.md、任务卡 {{TASK_ID}}、contracts/openapi/platform.yaml。
 
@@ -289,7 +289,7 @@ corepack pnpm ci:check
 
 ```text
 你是独立审查者（Q1），不写生产代码。
-审查对象：分支 task/{{TASK_ID}}，基线 master。
+审查对象：分支 feature/{{TASK_ID}}，基线 develop。
 
 审查清单：
 1) 是否严格符合任务卡验收标准，有无超范围改动

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  ielts-platform 合并门禁。任何分支合并到 master 前必须通过。
+  ielts-platform 合并门禁。任何分支合并到 develop / main 前必须通过。
 
 .EXAMPLE
   .\scripts\dev\gate.ps1

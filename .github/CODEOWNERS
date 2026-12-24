@@ -1,0 +1,7 @@
+# 默认代码所有者。团队扩展后按目录细分：
+# /apps/web/            @frontend-owner
+# /services/java/       @backend-owner
+# /services/ai-service/ @ai-owner
+# /infra/               @devops-owner
+
+* @jiangjiayin2001

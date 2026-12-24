@@ -1,8 +1,22 @@
 # AI IELTS Learning Platform
 
+[![CI](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml)
+
 面向个人学习者、教师与培训机构的多租户 AI IELTS 学习平台。
 
 当前版本处于 **M0 工程底座收尾阶段（M0-4.5～M0-8 已实施，待正式验收）**。Web、Gateway、Business API、AI Service、MySQL、Redis 与一次性 `db-migrate` Job 已可通过 Docker Compose 运行；Flyway 迁移管线、Redis 基础设施、结构化日志/Prometheus 与 Kind + Helm 本地部署验证均已落地。登录、IELTS 业务、消息队列和真实 AI 调用尚未实现。
+
+## 分支与环境
+
+| 分支 | 用途 |
+|---|---|
+| `main` | 生产分支，只接受 `release/*` 与 `hotfix/*`，打 `vX.Y.Z` 标签发布 |
+| `develop` | 默认分支，日常集成，所有 `feature/*` 合入这里 |
+| `feature/<task-id>` | 单个开发任务 |
+| `release/vX.Y.Z` | 发布验收分支，只修 bug |
+| `hotfix/<task-id>` | 线上紧急修复 |
+
+环境对应：本地开发 → `test`（预发）→ `production`。分支保护、发布流程、环境配置详见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
 
 ## 当前工程
 
@@ -505,6 +519,7 @@ Gateway 或 Business API 未启动时，Vite 代理请求会失败或返回 503�
 - `docs/10-TESTING-QUALITY.md`：测试与质量
 - `docs/11-ROADMAP.md`：实施路线
 - `docs/12-MULTI-AGENT-WORKFLOW.md`：多智能体协作开发流程
+- `docs/13-BRANCHING-AND-ENVIRONMENTS.md`：分支模型、环境与发布规范
 - `docs/backlog/board.md`：任务看板
 - `AGENTS.md`：AI agent 协作与写权限规则
 - `docs/adr/`：架构决策记录

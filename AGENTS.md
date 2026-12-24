@@ -53,8 +53,11 @@ M1 阶段后端保持单车道：`pom.xml`、`application.yml`、Flyway 版本�
 
 ## 3. 分支与 worktree
 
-- 主干：`master`（唯一可合并目标）。
-- 任务分支：`task/<任务ID>`，例如 `task/m1-1-t04`。
+- 生产主干：`main`（受保护，只接受来自 `release/*` 或 `hotfix/*` 的 PR）。
+- 开发集成分支：`develop`（默认分支，所有 `feature/*` 合入这里）。
+- 任务分支：`feature/<任务ID>`，例如 `feature/m1-1-t04`；线上问题用 `hotfix/<任务ID>`。
+- 发布分支：`release/vX.Y.Z`，从 `develop` 切出，验收通过后合入 `main` 并打标签。
+- 完整模型见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
 - 每个写代码的任务使用独立 worktree：
 
 ```powershell
@@ -62,7 +65,7 @@ M1 阶段后端保持单车道：`pom.xml`、`application.yml`、Flyway 版本�
 ```
 
 - 一个任务 = 一个分支 = 一个 worktree = 一个 agent。
-- 合并前必须先 rebase 到最新 `master`。
+- 合并前必须先 rebase 到目标分支最新（`develop` 或 `main`）。
 - 禁止 `git push --force`、`git reset --hard` 到他人分支。
 
 ---
