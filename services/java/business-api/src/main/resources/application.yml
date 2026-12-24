@@ -80,3 +80,9 @@ app:
       max: 100
     export:
       max-rows: 5000
+
+mybatis:
+  mapper-locations: classpath:mappers/**/*.xml
+  type-aliases-package: com.ielts.platform.business
+  configuration:
+    map-underscore-to-camel-case: true

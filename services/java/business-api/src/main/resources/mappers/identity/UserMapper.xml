@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.identity.mapper.UserMapper">
+
+    <!--
+      V10 users + user_profiles joined view used by login, /me and refresh.
+      Columns are always listed explicitly (no wildcard projection); identifiers and timestamps are bound
+      via the UUID / Instant type handlers so no JDBC driver inference is relied upon.
+    -->
+    <sql id="Base_Column_List">
+        u.id, u.email, u.password_hash, u.role, u.status,
+        p.display_name, p.`timezone`, p.locale, u.created_at
+    </sql>
+
+    <resultMap id="UserResultMap" type="com.ielts.platform.business.identity.domain.UserAccount" autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.identity.mapper.UuidTypeHandler"/>
+            <arg column="email" javaType="java.lang.String" jdbcType="VARCHAR" name="email"/>
+            <arg column="password_hash" javaType="java.lang.String" jdbcType="VARCHAR" name="passwordHash"/>
+            <arg column="role" javaType="com.ielts.platform.business.identity.security.UserRole" jdbcType="VARCHAR" name="role"/>
+            <arg column="status" javaType="java.lang.String" jdbcType="VARCHAR" name="status"/>
+            <arg column="display_name" javaType="java.lang.String" jdbcType="VARCHAR" name="displayName"/>
+            <arg column="timezone" javaType="java.lang.String" jdbcType="VARCHAR" name="timezone"/>
+            <arg column="locale" javaType="java.lang.String" jdbcType="VARCHAR" name="locale"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectById" resultMap="UserResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.id = #{id, jdbcType=CHAR}
+    </select>
+
+    <select id="selectByEmail" resultMap="UserResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.email = #{email, jdbcType=VARCHAR}
+    </select>
+
+    <!-- Registration: users first, then user_profiles, in the repository's single transaction. -->
+    <insert id="insert" parameterType="com.ielts.platform.business.identity.domain.UserAccount">
+        INSERT INTO users (id, email, password_hash, role, status, created_at, updated_at)
+        VALUES (
+            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.identity.mapper.UuidTypeHandler},
+            #{email, jdbcType=VARCHAR},
+            #{passwordHash, jdbcType=VARCHAR},
+            #{role, jdbcType=VARCHAR},
+            #{status, jdbcType=VARCHAR},
+            #{createdAt, jdbcType=TIMESTAMP},
+            #{createdAt, jdbcType=TIMESTAMP}
+        )
+    </insert>
+
+    <insert id="insertProfile" parameterType="com.ielts.platform.business.identity.domain.UserAccount">
+        INSERT INTO user_profiles (user_id, display_name, `timezone`, locale, created_at, updated_at)
+        VALUES (
+            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.identity.mapper.UuidTypeHandler},
+            #{displayName, jdbcType=VARCHAR},
+            #{timezone, jdbcType=VARCHAR},
+            #{locale, jdbcType=VARCHAR},
+            #{createdAt, jdbcType=TIMESTAMP},
+            #{createdAt, jdbcType=TIMESTAMP}
+        )
+    </insert>
+
+    <update id="updateLastLoginAt">
+        UPDATE users
+        SET last_login_at = #{lastLoginAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <!--
+      ADR 0004 conditional UPDATE: the expected (stored) status is part of the WHERE clause and
+      the affected row count is returned to the caller (0 rows -> 404 / idempotent 200 / 409 is
+      decided in the service layer). Never rewritten as select-then-update.
+    -->
+    <update id="updateStatus">
+        UPDATE users
+        SET status = #{targetStatus, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND status = #{expectedStatus, jdbcType=VARCHAR}
+    </update>
+
+</mapper>
