@@ -64,6 +64,7 @@ public class AdminPracticeService {
     private static final int MAX_TITLE_LENGTH = 120;
     private static final int MAX_TRACE_ID_LENGTH = 32;
     private static final int MAX_ID_LENGTH = 36;
+    private static final int MAX_AUDIO_URL_LENGTH = 512;
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 
@@ -121,12 +122,14 @@ public class AdminPracticeService {
         PracticeSkill skill = requireSkill(request);
         AdminQuestionSetLevel level = requireLevel(request);
         AdminPracticeLicenseStatus licenseStatus = normalizeLicenseStatus(request);
+        String audioUrl = normalizeAudioUrl(request);
 
         AdminQuestionSetRow row = new AdminQuestionSetRow(
                 UUID.randomUUID(),
                 title,
                 skill,
                 level.name(),
+                audioUrl,
                 licenseStatus,
                 0,
                 Instant.now().truncatedTo(ChronoUnit.MILLIS));
@@ -266,15 +269,25 @@ public class AdminPracticeService {
         }
     }
 
+    private static String normalizeAudioUrl(CreateQuestionSetRequest request) {
+        String audioUrl = trimToNull(request == null ? null : request.audioUrl());
+        if (audioUrl != null && audioUrl.length() > MAX_AUDIO_URL_LENGTH) {
+            throw AuthException.validation("audioUrl", "Must be at most 512 characters.");
+        }
+        return audioUrl;
+    }
+
     private static QuestionType requireQuestionType(CreateQuestionRequest request) {
         String raw = trimToNull(request == null ? null : request.type());
         if (raw == null) {
-            throw AuthException.validation("type", "Must be SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN or SHORT_ANSWER.");
+            throw AuthException.validation("type",
+                    "Must be SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY or SPEAKING_PROMPT.");
         }
         try {
             return QuestionType.valueOf(raw);
         } catch (IllegalArgumentException ex) {
-            throw AuthException.validation("type", "Must be SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN or SHORT_ANSWER.");
+            throw AuthException.validation("type",
+                    "Must be SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY or SPEAKING_PROMPT.");
         }
     }
 
@@ -309,6 +322,7 @@ public class AdminPracticeService {
                 row.title(),
                 row.skill().name(),
                 row.level(),
+                row.audioUrl(),
                 row.questionCount(),
                 row.licenseStatus().name(),
                 formatUtc(row.createdAt()));
@@ -320,6 +334,7 @@ public class AdminPracticeService {
                 row.title(),
                 row.skill().name(),
                 row.level(),
+                row.audioUrl(),
                 row.questionCount(),
                 row.licenseStatus().name(),
                 formatUtc(row.createdAt()),

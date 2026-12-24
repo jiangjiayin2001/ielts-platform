@@ -75,6 +75,7 @@ function makeResultData(overrides: Partial<PracticeResultData> = {}): PracticeRe
         givenAnswer: 'B',
         correctAnswer: 'B',
         correct: true,
+        gradable: true,
         explanation: '第二段明确提到该观点',
       },
       {
@@ -84,6 +85,7 @@ function makeResultData(overrides: Partial<PracticeResultData> = {}): PracticeRe
         givenAnswer: 'anxiety',
         correctAnswer: 'stress',
         correct: false,
+        gradable: true,
         explanation: '原文使用 stress 而非 anxiety',
       },
     ],
@@ -341,6 +343,7 @@ describe('学员练习页', () => {
           givenAnswer: 'A',
           correctAnswer: 'NOT GIVEN',
           correct: false,
+          gradable: true,
           explanation: '原文并未提及',
         },
       ],
@@ -410,5 +413,184 @@ describe('学员练习页', () => {
     )
     await wrapper.get('[data-testid="exam-sheet-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="exam-sheet"]').exists()).toBe(false)
+  })
+
+  it('听力题集在做题页渲染音频播放器，没有音频地址时不渲染', async () => {
+    const listeningSet = makeQuestionSet({
+      id: 'set-listening-1',
+      title: '自制样题 · 听力 Section 1',
+      skill: 'LISTENING',
+      audioUrl: '/audio/listening-library-enquiry.wav',
+    })
+    const listeningSession = makeSessionData({
+      session: { ...makeSessionData().session, questionSetId: listeningSet.id },
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(listeningSession) })
+      }
+      return listResponse([listeningSet])
+    })
+    const { wrapper } = await mountPractice()
+
+    expect(wrapper.find('[data-testid="practice-skill"]').text()).toContain('听力')
+    await enterAnswering(wrapper)
+
+    const audio = wrapper.get('[data-testid="exam-audio"]')
+    expect(audio.attributes('src')).toBe('/audio/listening-library-enquiry.wav')
+    expect(audio.attributes('controls')).toBeDefined()
+  })
+
+  it('没有音频地址的普通题集不渲染音频播放器', async () => {
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.find('[data-testid="exam-audio"]').exists()).toBe(false)
+  })
+
+  it('写作题显示大文本框、实时字数与最少词数提示，未达下限只提示不拦截', async () => {
+    const essaySession = makeSessionData({
+      questions: [
+        {
+          id: 'q-essay',
+          seq: 1,
+          type: 'ESSAY',
+          prompt: 'Some people think libraries are unnecessary. To what extent do you agree?',
+          options: [],
+          minWords: 50,
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(essaySession) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const answer = wrapper.get('[data-testid="essay-input"]')
+    expect(answer.attributes('placeholder')).toContain('作文')
+    expect(wrapper.get('[data-testid="essay-wordcount"]').text()).toContain('已写 0 词')
+    expect(wrapper.get('[data-testid="essay-wordcount"]').text()).toContain('至少 50 词')
+
+    await answer.setValue('Libraries still matter for many people')
+    expect(wrapper.get('[data-testid="essay-wordcount"]').text()).toContain('已写 6 词')
+    expect(wrapper.get('[data-testid="essay-below-min"]').text()).toContain('还没到 50 词')
+    // 未达下限时交卷按钮仍然可用，只做提示。
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('口语题显示 Part 标签、要点列表、不录音提示与 Part 2 准备计时', async () => {
+    const speakingSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-speak',
+          seq: 1,
+          type: 'SPEAKING_PROMPT',
+          prompt: 'Describe a short trip you enjoyed.',
+          options: [],
+          part: 'PART2',
+          bulletPoints: ['where you went', 'who you went with'],
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(speakingSession) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.get('[data-testid="speaking-part"]').text()).toContain('Part 2')
+    expect(wrapper.findAll('[data-testid="speaking-bullets"] li')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="speaking-no-recording"]').text()).toContain('不录音')
+    expect(wrapper.get('[data-testid="speaking-timers"]').text()).toContain('准备 1 分钟')
+
+    await wrapper.get('[data-testid="speaking-timer-60"]').trigger('click')
+    expect(wrapper.get('[data-testid="speaking-countdown"]').text()).toContain('准备 1 分钟')
+    expect(wrapper.get('[data-testid="speaking-countdown"]').text()).toContain('01:00')
+  })
+
+  it('结果页对不可判分题显示待评分徽标，顶部统计标明可判分题数', async () => {
+    const mixedResult = makeResultData({
+      result: {
+        sessionId: SESSION_ID,
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-24T08:10:00Z',
+        totalQuestions: 3,
+        correctCount: 1,
+        scorePercent: 50,
+        elapsedSeconds: 600,
+      },
+      items: [
+        {
+          questionId: 'q1',
+          seq: 1,
+          prompt: '选择最符合文意的选项',
+          givenAnswer: 'B',
+          correctAnswer: 'B',
+          correct: true,
+          gradable: true,
+          explanation: '第二段明确提到该观点',
+        },
+        {
+          questionId: 'q2',
+          seq: 2,
+          prompt: '填写文章中的关键词',
+          givenAnswer: 'anxiety',
+          correctAnswer: 'stress',
+          correct: false,
+          gradable: true,
+          explanation: '原文使用 stress 而非 anxiety',
+        },
+        {
+          questionId: 'q3',
+          seq: 3,
+          prompt: 'Write about libraries.',
+          givenAnswer: 'My essay about libraries',
+          correctAnswer: null,
+          correct: null,
+          gradable: false,
+          explanation: '写作题不自动评分',
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(mixedResult) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+    await answerAll(wrapper)
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="result-gradable"]').text()).toBe('可判分 2 / 3 题')
+    expect(wrapper.get('[data-testid="practice-score"]').text()).toBe('1 / 2')
+    const items = wrapper.findAll('[data-testid="practice-result-item"]')
+    expect(items).toHaveLength(3)
+    expect(items[2].classes()).toContain('exam-result__item--pending')
+    expect(items[2].get('[data-testid="pending-badge"]').text()).toBe('待评分')
+    expect(items[2].text()).toContain('你的答案：My essay about libraries')
   })
 })

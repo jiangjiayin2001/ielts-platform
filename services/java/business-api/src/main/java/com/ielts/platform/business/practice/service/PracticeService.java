@@ -71,7 +71,8 @@ public class PracticeService {
     private static final int DEFAULT_HISTORY_LIMIT = 20;
     private static final int MAX_HISTORY_LIMIT = 50;
     private static final int MAX_ID_LENGTH = 36;
-    private static final int MAX_SHORT_ANSWER_LENGTH = 500;
+    // 作文可能达到数百词，答案上限按字符放宽；简答/单选/判断不受影响。
+    private static final int MAX_ANSWER_LENGTH = 5000;
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final DateTimeFormatter UTC_SECONDS =
@@ -143,10 +144,12 @@ public class PracticeService {
     }
 
     private static PracticeHistoryItemDto toHistoryItem(PracticeHistoryRow row) {
+        // 分母只用可判分题：写作/口语这类不自动判分的题不能算“答错”，全不可判分时给 null，
+        // 前端据此显示“待评分”而不是 0%。
         Integer scorePercent = null;
-        if (row.totalQuestions() > 0) {
+        if (row.gradableCount() > 0) {
             int correct = row.correctCount() == null ? 0 : row.correctCount();
-            scorePercent = (int) Math.round(correct * 100.0 / row.totalQuestions());
+            scorePercent = (int) Math.round(correct * 100.0 / row.gradableCount());
         }
         return new PracticeHistoryItemDto(
                 row.sessionId().toString(),
@@ -227,8 +230,9 @@ public class PracticeService {
         int correctCount = 0;
         for (QuestionRow question : questions) {
             String given = submitted.get(question.id());
-            boolean correct = isCorrect(question, given);
-            if (correct) {
+            boolean gradable = question.type().gradable();
+            Boolean correct = gradable ? isCorrect(question, given) : null;
+            if (Boolean.TRUE.equals(correct)) {
                 correctCount++;
             }
             answerRows.add(new PracticeAnswerRow(
@@ -278,16 +282,22 @@ public class PracticeService {
         Map<UUID, String> submitted = new LinkedHashMap<>();
         for (PracticeAnswerSubmission answer : request.answers()) {
             UUID questionId = requireUuid(answer.questionId(), "answers.questionId");
-            if (!questionsById.containsKey(questionId)) {
+            QuestionRow question = questionsById.get(questionId);
+            if (question == null) {
                 // Answers to questions outside this set are rejected, not silently dropped.
                 throw AuthException.validation("answers.questionId", "Must belong to this question set.");
             }
-            String value = normalizeAnswer(answer.answer());
-            if (value == null) {
+            // Graded answers are canonicalised (trim + upper case) for comparison; essay / speaking
+            // answers are stored as the learner wrote them, only trimming outer whitespace.
+            String raw = answer.answer();
+            String value = question.type().gradable()
+                    ? normalizeAnswer(raw)
+                    : (raw == null ? null : raw.strip());
+            if (value == null || value.isEmpty()) {
                 throw AuthException.validation("answers.answer", "Must not be blank.");
             }
-            if (value.length() > MAX_SHORT_ANSWER_LENGTH) {
-                throw AuthException.validation("answers.answer", "Must be at most 500 characters.");
+            if (value.length() > MAX_ANSWER_LENGTH) {
+                throw AuthException.validation("answers.answer", "Must be at most 5000 characters.");
             }
             if (submitted.put(questionId, value) != null) {
                 throw AuthException.validation("answers.questionId", "Must appear only once.");
@@ -364,22 +374,35 @@ public class PracticeService {
         }
 
         List<PracticeResultItemDto> items = new ArrayList<>(questions.size());
+        int gradableCount = 0;
         for (QuestionRow question : questions) {
             PracticeAnswerRow answer = answersByQuestion.get(question.id());
+            boolean gradable = question.type().gradable();
+            if (gradable) {
+                gradableCount++;
+            }
             QuestionAnswer expected = readAnswer(question);
+            Boolean correct = gradable
+                    ? Boolean.valueOf(answer != null && Boolean.TRUE.equals(answer.correct()))
+                    : null;
+            String correctAnswer = gradable && expected != null ? expected.value() : null;
             items.add(new PracticeResultItemDto(
                     question.id().toString(),
                     question.seq(),
                     readContent(question).prompt(),
                     answer == null ? null : readAnswerValue(answer.answerJson()),
-                    expected == null ? null : expected.value(),
-                    answer != null && answer.correct(),
+                    correctAnswer,
+                    correct,
+                    gradable,
                     readExplanation(question)));
         }
 
         int total = session.totalQuestions();
         int correct = session.correctCount() == null ? 0 : session.correctCount();
-        int percent = total <= 0 ? 0 : (int) Math.round(correct * 100.0 / total);
+        // scorePercent 只用可判分题数做分母；全是写作/口语等不可判分题时给 null，避免除零。
+        Integer percent = gradableCount <= 0
+                ? null
+                : Integer.valueOf((int) Math.round(correct * 100.0 / gradableCount));
         PracticeResultDto result = new PracticeResultDto(
                 session.id().toString(),
                 session.status().toDatabase(),
@@ -490,6 +513,7 @@ public class PracticeService {
                 row.title(),
                 row.skill().name(),
                 row.level(),
+                row.audioUrl(),
                 row.questionCount());
     }
 
@@ -502,7 +526,10 @@ public class PracticeService {
                     question.seq(),
                     question.type().name(),
                     content.prompt(),
-                    content.options()));
+                    content.options(),
+                    content.minWords(),
+                    content.part(),
+                    content.bulletPoints()));
         }
         return items;
     }

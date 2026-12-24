@@ -8,10 +8,15 @@ import type {
   AdminPracticeQuestion,
   AdminPracticeQuestionSetDetail,
   AdminPracticeQuestionType,
+  AdminSpeakingPart,
   AdminTrueFalseValue,
 } from '../../api/types'
 import AppButton from '../../components/AppButton.vue'
 import {
+  ADMIN_BULLET_POINT_MAX_COUNT,
+  ADMIN_BULLET_POINT_MAX_LENGTH,
+  ADMIN_ESSAY_MIN_WORDS_MAX,
+  ADMIN_ESSAY_MIN_WORDS_MIN,
   ADMIN_EXPLANATION_MAX_LENGTH,
   ADMIN_OPTION_LABELS,
   ADMIN_OPTION_MAX_COUNT,
@@ -21,6 +26,8 @@ import {
   ADMIN_QUESTION_TYPES,
   ADMIN_QUESTION_TYPE_LABELS,
   ADMIN_SHORT_ANSWER_MAX_LENGTH,
+  ADMIN_SPEAKING_PARTS,
+  ADMIN_SPEAKING_PART_LABELS,
   ADMIN_TRUE_FALSE_LABELS,
   ADMIN_TRUE_FALSE_OPTIONS,
   adminLicenseStatusLabel,
@@ -49,6 +56,9 @@ const options = ref<string[]>(['', ''])
 const correctOption = ref('')
 const trueFalseAnswer = ref<AdminTrueFalseValue | ''>('')
 const shortAnswer = ref('')
+const essayMinWords = ref('')
+const speakingPart = ref<AdminSpeakingPart | ''>('')
+const bulletPoints = ref<string[]>([])
 const explanation = ref('')
 const formErrors = reactive<Record<string, string>>({})
 const formAlert = ref('')
@@ -135,9 +145,21 @@ function resetForm(): void {
   correctOption.value = ''
   trueFalseAnswer.value = ''
   shortAnswer.value = ''
+  essayMinWords.value = ''
+  speakingPart.value = ''
+  bulletPoints.value = []
   explanation.value = ''
   for (const key of Object.keys(formErrors)) delete formErrors[key]
   formAlert.value = ''
+}
+
+function addBulletPoint(): void {
+  if (bulletPoints.value.length >= ADMIN_BULLET_POINT_MAX_COUNT) return
+  bulletPoints.value = [...bulletPoints.value, '']
+}
+
+function removeBulletPoint(index: number): void {
+  bulletPoints.value = bulletPoints.value.filter((_, current) => current !== index)
 }
 
 function addOption(): void {
@@ -176,6 +198,27 @@ function validateForm(): boolean {
     }
   } else if (questionType.value === 'TRUE_FALSE_NOT_GIVEN') {
     if (!trueFalseAnswer.value) formErrors.answer = ADMIN_PRACTICE_TEXT.trueFalseRequired
+  } else if (questionType.value === 'ESSAY') {
+    const rawMinWords = essayMinWords.value.trim()
+    if (rawMinWords !== '') {
+      const parsed = Number(rawMinWords)
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < ADMIN_ESSAY_MIN_WORDS_MIN ||
+        parsed > ADMIN_ESSAY_MIN_WORDS_MAX
+      ) {
+        formErrors.minWords = ADMIN_PRACTICE_TEXT.essayMinWordsInvalid
+      }
+    }
+  } else if (questionType.value === 'SPEAKING_PROMPT') {
+    const trimmedBullets = bulletPoints.value.map((point) => point.trim())
+    if (trimmedBullets.length > ADMIN_BULLET_POINT_MAX_COUNT) {
+      formErrors.bulletPoints = ADMIN_PRACTICE_TEXT.bulletPointsTooMany
+    } else if (
+      trimmedBullets.some((point) => point === '' || point.length > ADMIN_BULLET_POINT_MAX_LENGTH)
+    ) {
+      formErrors.bulletPoints = ADMIN_PRACTICE_TEXT.bulletPointsInvalid
+    }
   } else {
     const trimmedAnswer = shortAnswer.value.trim()
     if (!trimmedAnswer) {
@@ -207,6 +250,9 @@ async function onSubmit(): Promise<void> {
       trueFalseAnswer: trueFalseAnswer.value,
       shortAnswer: shortAnswer.value,
       explanation: explanation.value,
+      minWords: essayMinWords.value,
+      speakingPart: speakingPart.value,
+      bulletPoints: bulletPoints.value,
     })
     const created = await appendQuestion(questionSetId.value, body)
     const nextQuestions = [...current.questions, created]
@@ -232,6 +278,8 @@ async function onSubmit(): Promise<void> {
         for (const [field, message] of Object.entries(details)) {
           if (field === 'content.prompt') formErrors.prompt = message
           else if (field === 'content.options') formErrors.options = message
+          else if (field === 'content.minWords') formErrors.minWords = message
+          else if (field === 'content.bulletPoints') formErrors.bulletPoints = message
           else if (field === 'answer.value') formErrors.answer = message
           else if (field === 'explanation.text') formErrors.explanation = message
         }
@@ -336,6 +384,10 @@ async function onSubmit(): Promise<void> {
           <div class="detail-row">
             <dt>题目数</dt>
             <dd data-testid="detail-questionCount">{{ questionSet.questionCount }} 题</dd>
+          </div>
+          <div v-if="questionSet.audioUrl" class="detail-row">
+            <dt>听力音频</dt>
+            <dd data-testid="detail-audioUrl">{{ questionSet.audioUrl }}</dd>
           </div>
           <div class="detail-row">
             <dt>创建时间</dt>
@@ -541,6 +593,127 @@ async function onSubmit(): Promise<void> {
                 <span>{{ ADMIN_TRUE_FALSE_LABELS[value] }}</span>
               </label>
             </div>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
+            v-else-if="questionType === 'ESSAY'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.minWords) }"
+            data-testid="essay-fields"
+          >
+            <label class="app-field__label" for="essay-min-words">
+              {{ ADMIN_PRACTICE_TEXT.essayMinWordsLabel }}
+            </label>
+            <input
+              id="essay-min-words"
+              v-model="essayMinWords"
+              class="app-field__input"
+              type="number"
+              name="minWords"
+              min="50"
+              max="1000"
+              :aria-invalid="Boolean(formErrors.minWords)"
+              :placeholder="ADMIN_PRACTICE_TEXT.essayMinWordsPlaceholder"
+              data-testid="essay-min-words"
+            />
+            <p class="app-field__hint">{{ ADMIN_PRACTICE_TEXT.essayAnswerHint }}</p>
+            <p
+              v-if="formErrors.minWords"
+              class="app-field__error"
+              role="alert"
+              data-testid="min-words-error"
+            >
+              {{ formErrors.minWords }}
+            </p>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
+            v-else-if="questionType === 'SPEAKING_PROMPT'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.bulletPoints) }"
+            data-testid="speaking-fields"
+          >
+            <label class="app-field__label" for="speaking-part">
+              {{ ADMIN_PRACTICE_TEXT.speakingPartLabel }}
+            </label>
+            <select
+              id="speaking-part"
+              v-model="speakingPart"
+              class="app-field__input"
+              name="part"
+              data-testid="speaking-part"
+            >
+              <option value="">{{ ADMIN_PRACTICE_TEXT.speakingPartNone }}</option>
+              <option v-for="part in ADMIN_SPEAKING_PARTS" :key="part" :value="part">
+                {{ ADMIN_SPEAKING_PART_LABELS[part] }}
+              </option>
+            </select>
+            <span class="app-field__label">{{ ADMIN_PRACTICE_TEXT.bulletPointsLabel }}</span>
+            <div
+              v-for="(_point, index) in bulletPoints"
+              :key="index"
+              class="bullet-row"
+              data-testid="bullet-point-row"
+            >
+              <input
+                v-model="bulletPoints[index]"
+                class="app-field__input"
+                type="text"
+                :name="`bullet-${index}`"
+                :maxlength="ADMIN_BULLET_POINT_MAX_LENGTH"
+                :placeholder="ADMIN_PRACTICE_TEXT.bulletPointsPlaceholder"
+                :data-testid="`bullet-point-input-${index}`"
+              />
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :data-testid="`remove-bullet-${index}`"
+                @click="removeBulletPoint(index)"
+              >
+                {{ ADMIN_PRACTICE_TEXT.bulletPointsRemove }}
+              </AppButton>
+            </div>
+            <div class="option-actions">
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :disabled="bulletPoints.length >= ADMIN_BULLET_POINT_MAX_COUNT"
+                data-testid="add-bullet"
+                @click="addBulletPoint"
+              >
+                {{ ADMIN_PRACTICE_TEXT.bulletPointsAdd }}
+              </AppButton>
+              <span class="option-actions__hint">
+                {{ bulletPoints.length }} / {{ ADMIN_BULLET_POINT_MAX_COUNT }}
+              </span>
+            </div>
+            <p class="app-field__hint">{{ ADMIN_PRACTICE_TEXT.speakingAnswerHint }}</p>
+            <p
+              v-if="formErrors.bulletPoints"
+              class="app-field__error"
+              role="alert"
+              data-testid="bullet-points-error"
+            >
+              {{ formErrors.bulletPoints }}
+            </p>
             <p
               v-if="formErrors.answer"
               class="app-field__error"
@@ -798,6 +971,7 @@ async function onSubmit(): Promise<void> {
   flex: 1 1 18rem;
   color: var(--color-text);
   line-height: 1.55;
+  white-space: pre-line;
 }
 
 .question-row__prompt--corrupt {
@@ -860,6 +1034,17 @@ async function onSubmit(): Promise<void> {
   gap: 0.35rem;
   align-items: center;
   font-size: 0.94rem;
+}
+
+.bullet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.bullet-row .app-field__input {
+  flex: 1 1 14rem;
 }
 
 .form-actions {

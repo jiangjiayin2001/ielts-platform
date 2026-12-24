@@ -1,20 +1,31 @@
 import { request } from './http'
 
 /** 练习相关类型，字段与 contracts/openapi/platform.yaml 的 Practice tag 一一对应。 */
+export type PracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
+
+export type PracticeQuestionType =
+  'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER' | 'ESSAY' | 'SPEAKING_PROMPT'
+
+export type SpeakingPart = 'PART1' | 'PART2' | 'PART3'
+
 export interface QuestionSetSummary {
   id: string
   title: string
-  skill: 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
+  skill: PracticeSkill
   level: string
+  audioUrl?: string | null
   questionCount: number
 }
 
 export interface PracticeQuestion {
   id: string
   seq: number
-  type: 'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER'
+  type: PracticeQuestionType
   prompt: string
   options: string[]
+  minWords?: number | null
+  part?: SpeakingPart | null
+  bulletPoints?: string[]
 }
 
 export interface PracticeSession {
@@ -39,8 +50,9 @@ export interface PracticeResultItem {
   seq: number
   prompt: string
   givenAnswer: string | null
-  correctAnswer: string
-  correct: boolean
+  correctAnswer: string | null
+  correct: boolean | null
+  gradable: boolean
   explanation: string | null
 }
 
@@ -51,7 +63,7 @@ export interface PracticeResultData {
     submittedAt: string
     totalQuestions: number
     correctCount: number
-    scorePercent: number
+    scorePercent: number | null
     elapsedSeconds: number | null
   }
   items: PracticeResultItem[]

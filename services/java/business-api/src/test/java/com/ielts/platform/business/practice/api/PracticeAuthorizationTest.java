@@ -304,7 +304,7 @@ class PracticeAuthorizationTest {
                     .limit(limit)
                     .map(s -> new PracticeHistoryRow(
                             s.id(), "已下架题集", s.submittedAt(), s.totalQuestions(),
-                            s.correctCount(), s.elapsedSeconds()))
+                            s.totalQuestions(), s.correctCount(), s.elapsedSeconds()))
                     .toList();
         }
 

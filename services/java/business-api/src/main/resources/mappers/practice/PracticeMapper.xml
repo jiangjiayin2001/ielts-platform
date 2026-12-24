@@ -19,6 +19,7 @@
             <arg column="skill" javaType="com.ielts.platform.business.practice.domain.PracticeSkill"
                  jdbcType="VARCHAR" name="skill"/>
             <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="audio_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUrl"/>
             <arg column="question_count" javaType="_int" jdbcType="INTEGER" name="questionCount"/>
         </constructor>
     </resultMap>
@@ -68,6 +69,7 @@
             <arg column="question_set_title" javaType="java.lang.String" jdbcType="VARCHAR" name="questionSetTitle"/>
             <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
             <arg column="total_questions" javaType="_int" jdbcType="INTEGER" name="totalQuestions"/>
+            <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
             <arg column="correct_count" javaType="java.lang.Integer" jdbcType="INTEGER" name="correctCount"/>
             <arg column="elapsed_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="elapsedSeconds"/>
         </constructor>
@@ -84,7 +86,7 @@
             <arg column="question_id" javaType="java.util.UUID" jdbcType="CHAR" name="questionId"
                  typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="answer_json" javaType="java.lang.String" jdbcType="VARCHAR" name="answerJson"/>
-            <arg column="is_correct" javaType="_boolean" jdbcType="BOOLEAN" name="correct"/>
+            <arg column="is_correct" javaType="java.lang.Boolean" jdbcType="BOOLEAN" name="correct"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
         </constructor>
     </resultMap>
@@ -94,6 +96,7 @@
                qs.title,
                qs.skill,
                qs.level,
+               qs.audio_url,
                (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count
         FROM question_sets qs
         ORDER BY qs.created_at DESC, qs.id ASC
@@ -104,6 +107,7 @@
                qs.title,
                qs.skill,
                qs.level,
+               qs.audio_url,
                (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count
         FROM question_sets qs
         WHERE qs.id = #{id, jdbcType=CHAR}
@@ -171,6 +175,10 @@
                COALESCE(NULLIF(qs.title, ''), #{missingTitle, jdbcType=VARCHAR}) AS question_set_title,
                s.submitted_at,
                s.total_questions,
+               (SELECT COUNT(*)
+                  FROM practice_answers a
+                 WHERE a.session_id = s.id
+                   AND a.is_correct IS NOT NULL) AS gradable_count,
                s.correct_count,
                s.elapsed_seconds
         FROM practice_sessions s

@@ -9,7 +9,7 @@
       query is bounded by LIMIT, and questions are always ordered by seq ASC.
     -->
     <sql id="QuestionSet_Columns">
-        qs.id, qs.title, qs.skill, qs.level, qs.license_status, qs.created_at
+        qs.id, qs.title, qs.skill, qs.level, qs.audio_url, qs.license_status, qs.created_at
     </sql>
 
     <sql id="QuestionSet_Count">
@@ -26,6 +26,7 @@
             <arg column="skill" javaType="com.ielts.platform.business.practice.domain.PracticeSkill"
                  jdbcType="VARCHAR" name="skill"/>
             <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="audio_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUrl"/>
             <arg column="license_status"
                  javaType="com.ielts.platform.business.admin.practice.domain.AdminPracticeLicenseStatus"
                  jdbcType="VARCHAR" name="licenseStatus"/>
@@ -98,12 +99,13 @@
 
     <insert id="insertQuestionSet">
         INSERT INTO question_sets
-            (id, title, skill, level, content_version, license_status, created_at)
+            (id, title, skill, level, audio_url, content_version, license_status, created_at)
         VALUES
             (#{id, jdbcType=CHAR},
              #{title, jdbcType=VARCHAR},
              #{skill, jdbcType=VARCHAR},
              #{level, jdbcType=VARCHAR},
+             #{audioUrl, jdbcType=VARCHAR},
              #{contentVersion, jdbcType=INTEGER},
              #{licenseStatus, jdbcType=VARCHAR},
              #{createdAt, jdbcType=TIMESTAMP})

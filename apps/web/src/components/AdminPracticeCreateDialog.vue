@@ -8,6 +8,7 @@ import type {
   CreateAdminQuestionSetRequest,
 } from '../api/types'
 import {
+  ADMIN_AUDIO_URL_MAX_LENGTH,
   ADMIN_LEVELS,
   ADMIN_LEVEL_LABELS,
   ADMIN_LICENSE_STATUSES,
@@ -42,11 +43,13 @@ const titleId = useId()
 const skillId = useId()
 const levelId = useId()
 const statusId = useId()
+const audioUrlId = useId()
 
 const title = ref('')
 const skill = ref<AdminPracticeSkill | ''>('')
 const level = ref<AdminPracticeLevel | ''>('')
 const licenseStatus = ref<AdminPracticeLicenseStatus>('UNRATED')
+const audioUrl = ref('')
 const localErrors = reactive<Record<string, string>>({})
 
 const titleError = computed(() => localErrors.title ?? props.fieldErrors.title ?? '')
@@ -55,6 +58,7 @@ const levelError = computed(() => localErrors.level ?? props.fieldErrors.level ?
 const statusError = computed(
   () => localErrors.licenseStatus ?? props.fieldErrors.licenseStatus ?? '',
 )
+const audioUrlError = computed(() => localErrors.audioUrl ?? props.fieldErrors.audioUrl ?? '')
 
 watch(
   () => props.open,
@@ -64,10 +68,12 @@ watch(
     skill.value = ''
     level.value = ''
     licenseStatus.value = 'UNRATED'
+    audioUrl.value = ''
     delete localErrors.title
     delete localErrors.skill
     delete localErrors.level
     delete localErrors.licenseStatus
+    delete localErrors.audioUrl
   },
 )
 
@@ -80,6 +86,7 @@ function onSubmit(): void {
   delete localErrors.title
   delete localErrors.skill
   delete localErrors.level
+  delete localErrors.audioUrl
 
   const trimmedTitle = title.value.trim()
   if (!trimmedTitle) {
@@ -89,8 +96,14 @@ function onSubmit(): void {
   }
   if (!skill.value) localErrors.skill = ADMIN_PRACTICE_TEXT.skillRequired
   if (!level.value) localErrors.level = ADMIN_PRACTICE_TEXT.levelRequired
+  const trimmedAudioUrl = audioUrl.value.trim()
+  if (trimmedAudioUrl.length > ADMIN_AUDIO_URL_MAX_LENGTH) {
+    localErrors.audioUrl = ADMIN_PRACTICE_TEXT.audioUrlTooLong
+  }
 
-  if (localErrors.title || localErrors.skill || localErrors.level) return
+  if (localErrors.title || localErrors.skill || localErrors.level || localErrors.audioUrl) {
+    return
+  }
   if (!trimmedTitle || !skill.value || !level.value) return
 
   const payload: CreateAdminQuestionSetRequest = {
@@ -101,6 +114,9 @@ function onSubmit(): void {
   // 未标注是接口默认值，不额外发送，提交内容只包含管理员明确填写的信息。
   if (licenseStatus.value !== 'UNRATED') {
     payload.licenseStatus = licenseStatus.value
+  }
+  if (skill.value === 'LISTENING' && trimmedAudioUrl) {
+    payload.audioUrl = trimmedAudioUrl
   }
   emit('submit', payload)
 }
@@ -179,6 +195,37 @@ function onSubmit(): void {
         </select>
         <p v-if="levelError" class="app-field__error" role="alert" data-testid="create-level-error">
           {{ levelError }}
+        </p>
+      </div>
+
+      <div
+        v-if="skill === 'LISTENING'"
+        class="dialog-field"
+        :class="{ 'app-field--invalid': Boolean(audioUrlError) }"
+      >
+        <label class="app-field__label" :for="audioUrlId">
+          {{ ADMIN_PRACTICE_TEXT.audioUrlLabel }}
+        </label>
+        <input
+          :id="audioUrlId"
+          v-model="audioUrl"
+          class="app-field__input"
+          type="text"
+          name="audioUrl"
+          :maxlength="ADMIN_AUDIO_URL_MAX_LENGTH"
+          :aria-invalid="Boolean(audioUrlError)"
+          :placeholder="ADMIN_PRACTICE_TEXT.audioUrlPlaceholder"
+          data-testid="create-set-audio-url"
+          @input="clearError('audioUrl')"
+        />
+        <p class="app-field__hint">{{ ADMIN_PRACTICE_TEXT.audioUrlHint }}</p>
+        <p
+          v-if="audioUrlError"
+          class="app-field__error"
+          role="alert"
+          data-testid="create-audio-url-error"
+        >
+          {{ audioUrlError }}
         </p>
       </div>
 

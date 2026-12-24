@@ -53,11 +53,19 @@ describe('学员首页仪表盘', () => {
     expect(labels).toEqual(['词汇', '阅读', '口语'])
 
     const overview = wrapper.get('[data-testid="overview-card"]')
-    expect(overview.text()).toContain('更多学习功能正在准备中')
+    expect(overview.text()).not.toContain('更多学习功能正在准备中')
     expect(overview.text()).not.toMatch(/\d/)
     expect(overview.find('progress').exists()).toBe(false)
     expect(overview.find('meter').exists()).toBe(false)
     expect(overview.find('[role="progressbar"]').exists()).toBe(false)
+  })
+
+  it('概览卡片给一个可用的练习入口，不是死按钮', async () => {
+    const { wrapper } = await mountHome()
+
+    const link = wrapper.get('[data-testid="overview-practice-link"]')
+    expect(link.text()).toBe('去练习中心开始一套')
+    expect(link.attributes('href')).toBe(ROUTES.STUDENT_PRACTICE)
   })
 
   it('页内只保留个人学习空间标题，不重复站点名', async () => {

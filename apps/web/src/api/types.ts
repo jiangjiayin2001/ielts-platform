@@ -150,14 +150,17 @@ export interface StudentStatusUpdateRequest {
 export type AdminPracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
 export type AdminPracticeLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
 export type AdminPracticeLicenseStatus = 'LICENSED' | 'INTERNAL' | 'UNRATED'
-export type AdminPracticeQuestionType = 'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER'
+export type AdminPracticeQuestionType =
+  'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER' | 'ESSAY' | 'SPEAKING_PROMPT'
 export type AdminTrueFalseValue = 'TRUE' | 'FALSE' | 'NOT GIVEN'
+export type AdminSpeakingPart = 'PART1' | 'PART2' | 'PART3'
 
 export interface AdminPracticeQuestionSetSummary {
   id: string
   title: string
   skill: AdminPracticeSkill
   level: AdminPracticeLevel
+  audioUrl?: string | null
   questionCount: number
   licenseStatus: AdminPracticeLicenseStatus
   createdAt: string
@@ -185,6 +188,7 @@ export interface CreateAdminQuestionSetRequest {
   skill: AdminPracticeSkill
   level: AdminPracticeLevel
   licenseStatus?: AdminPracticeLicenseStatus
+  audioUrl?: string | null
 }
 
 export interface CreateAdminQuestionRequest {

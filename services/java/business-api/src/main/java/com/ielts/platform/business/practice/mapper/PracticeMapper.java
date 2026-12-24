@@ -71,6 +71,6 @@ public interface PracticeMapper {
             @Param("sessionId") String sessionId,
             @Param("questionId") String questionId,
             @Param("answerJson") String answerJson,
-            @Param("isCorrect") boolean isCorrect,
+            @Param("isCorrect") Boolean isCorrect,
             @Param("createdAt") Instant createdAt);
 }

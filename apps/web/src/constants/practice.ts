@@ -8,10 +8,56 @@ export const PRACTICE_SKILL_LABELS: Record<string, string> = {
   SPEAKING: '口语',
 }
 
+/** 练习列表的技能图标（纯文本符号，避免引入图标依赖）。 */
+export const PRACTICE_SKILL_ICONS: Record<string, string> = {
+  LISTENING: '🎧',
+  READING: '📖',
+  WRITING: '✍️',
+  SPEAKING: '🗣️',
+}
+
 export const PRACTICE_QUESTION_TYPE_LABELS: Record<string, string> = {
   SINGLE_CHOICE: '单选题',
   TRUE_FALSE_NOT_GIVEN: '判断题',
   SHORT_ANSWER: '简答题',
+  ESSAY: '写作题',
+  SPEAKING_PROMPT: '口语题',
+}
+
+/** 口语 Part 标签（零基础用户也能看懂的中英对照）。 */
+export const PRACTICE_SPEAKING_PART_LABELS: Record<string, string> = {
+  PART1: 'Part 1（日常问答）',
+  PART2: 'Part 2（话题陈述）',
+  PART3: 'Part 3（深入讨论）',
+}
+
+/** 口语 Part 2 的纯前端练习计时按钮（不录音、不影响交卷）。 */
+export const PRACTICE_SPEAKING_TIMERS = [
+  { label: '准备 1 分钟', seconds: 60 },
+  { label: '说 2 分钟', seconds: 120 },
+] as const
+
+export const PRACTICE_TEXT = {
+  speakingNoRecordingHint: '不录音：请对着手机录音或自言自语练习',
+  speakingAnswerLabel: '记下你的回答要点（不会录音）',
+  speakingAnswerPlaceholder: '写下你打算说的要点，方便自己复习',
+  essayAnswerLabel: '你的作文',
+  essayAnswerPlaceholder: '在这里写你的作文，建议用英文分段书写',
+  essayWords: (count: number) => `已写 ${count} 词`,
+  essayMinWords: (min: number) => `至少 ${min} 词`,
+  essayBelowMin: (min: number, count: number) =>
+    `还没到 ${min} 词（当前 ${count} 词），可以继续写，也可以直接交卷`,
+  essayShortHint: '作文不会自动判分，交卷后显示为待评分',
+  pendingReview: '待评分',
+  gradableSummary: (gradable: number, total: number) => `可判分 ${gradable} / ${total} 题`,
+  noAutoScore: '不自动评分',
+  elapsedTimer: (text: string) => `已用 ${text}`,
+} as const
+
+/** 统计英文词数：按空白分词，空文本为 0。 */
+export function countEnglishWords(text: string): number {
+  const trimmed = text.trim()
+  return trimmed ? trimmed.split(/\s+/).length : 0
 }
 
 /** 做题页判断题按钮的中文小字；主文案保留机考英文原文。 */

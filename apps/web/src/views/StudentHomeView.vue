@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { roleLabel } from '../constants/roles'
+import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
 
@@ -70,7 +72,14 @@ onMounted(() => {
           <strong class="metric-value" data-testid="metric-value">{{ EMPTY_PLACEHOLDER }}</strong>
         </div>
       </div>
-      <p class="home-hint">更多学习功能正在准备中</p>
+      <p class="home-hint">词汇、阅读、口语的进步曲线还没接入，先看练习记录里的成绩更准</p>
+      <RouterLink
+        class="home-action"
+        :to="ROUTES.STUDENT_PRACTICE"
+        data-testid="overview-practice-link"
+      >
+        去练习中心开始一套
+      </RouterLink>
     </section>
   </main>
 </template>
@@ -138,5 +147,22 @@ onMounted(() => {
   margin: 0;
   color: var(--color-text-subtle);
   font-size: 0.88rem;
+}
+
+.home-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  padding: 0.65rem 1rem;
+  color: var(--color-on-accent, #fff);
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--color-accent, #4f46e5);
+  border-radius: var(--radius-md);
+}
+
+.home-action:hover {
+  background: var(--color-accent-strong, #4338ca);
 }
 </style>

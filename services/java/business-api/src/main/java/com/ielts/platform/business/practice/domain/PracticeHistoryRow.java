@@ -7,12 +7,15 @@ import java.util.UUID;
  * One submitted attempt joined with its question-set title for practice history.
  * {@code questionSetTitle} carries the placeholder string when the set is missing or untitled;
  * {@code correctCount} / {@code elapsedSeconds} / {@code submittedAt} mirror the nullable columns.
+ * {@code gradableCount} counts the answers of this attempt that were graded (is_correct is not
+ * null); it is the divisor of the percentage, and zero for writing / speaking only attempts.
  */
 public record PracticeHistoryRow(
         UUID sessionId,
         String questionSetTitle,
         Instant submittedAt,
         int totalQuestions,
+        int gradableCount,
         Integer correctCount,
         Integer elapsedSeconds
 ) {

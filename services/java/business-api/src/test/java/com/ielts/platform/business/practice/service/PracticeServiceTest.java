@@ -59,6 +59,7 @@ class PracticeServiceTest {
     private static final UUID QUESTION_SET_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID QUESTION_ONE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final UUID QUESTION_TWO_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    private static final UUID QUESTION_THREE_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
 
     private PracticeRepository repository;
     private QuestionSetCache questionSetCache;
@@ -138,7 +139,7 @@ class PracticeServiceTest {
     @DisplayName("listQuestionSets serves cached rows without querying the repository")
     void listQuestionSetsUsesCacheOnHit() {
         when(questionSetCache.get()).thenReturn(Optional.of(List.of(
-                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", 3))));
+                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", null, 3))));
 
         QuestionSetListDataDto data = service.listQuestionSets();
 
@@ -154,7 +155,7 @@ class PracticeServiceTest {
     @DisplayName("listQuestionSets queries once and caches the result after a cache miss")
     void listQuestionSetsCachesDatabaseResultOnMiss() {
         List<QuestionSetRow> rows = List.of(
-                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", 3));
+                new QuestionSetRow(QUESTION_SET_ID, "Reading set 1", PracticeSkill.READING, "B1", null, 3));
         when(questionSetCache.get()).thenReturn(Optional.empty());
         when(repository.findQuestionSets()).thenReturn(rows);
 
@@ -244,7 +245,7 @@ class PracticeServiceTest {
     void startSessionUsesAuthenticatedLearner() {
         when(repository.findQuestionSet(QUESTION_SET_ID)).thenReturn(Optional.of(
                 new com.ielts.platform.business.practice.domain.QuestionSetRow(
-                        QUESTION_SET_ID, "Reading set 1", com.ielts.platform.business.practice.domain.PracticeSkill.READING, "B1", 1)));
+                        QUESTION_SET_ID, "Reading set 1", com.ielts.platform.business.practice.domain.PracticeSkill.READING, "B1", null, 1)));
         when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}")));
 
         service.startSession(new com.ielts.platform.business.practice.dto.StartPracticeRequest(QUESTION_SET_ID.toString()));
@@ -298,12 +299,70 @@ class PracticeServiceTest {
     }
 
     @Test
+    @DisplayName("essay answers are not graded, keep their text and only gradable questions count")
+    void submitWithEssayUsesGradableDenominator() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID))
+                .thenReturn(Optional.of(inProgressSession(3)));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}"),
+                question(QUESTION_TWO_ID, 2, "{\"value\":\"A\"}"),
+                essayQuestion(QUESTION_THREE_ID, 3)));
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any()))
+                .thenReturn(1);
+
+        PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(),
+                new SubmitPracticeRequest(List.of(
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "B"),
+                        new PracticeAnswerSubmission(QUESTION_TWO_ID.toString(), "B"),
+                        new PracticeAnswerSubmission(QUESTION_THREE_ID.toString(),
+                                "  Libraries still matter.  ")),
+                        600));
+
+        assertThat(result.result().totalQuestions()).isEqualTo(3);
+        assertThat(result.result().correctCount()).isEqualTo(1);
+        // 分母是可判分题数 2，不是总题数 3。
+        assertThat(result.result().scorePercent()).isEqualTo(50);
+        assertThat(result.items())
+                .extracting(PracticeResultItemDto::gradable)
+                .containsExactly(true, true, false);
+        PracticeResultItemDto essayItem = result.items().get(2);
+        assertThat(essayItem.correct()).isNull();
+        assertThat(essayItem.correctAnswer()).isNull();
+        assertThat(essayItem.givenAnswer()).isEqualTo("Libraries still matter.");
+        assertThat(gradedAnswers()).containsExactly(Boolean.TRUE, Boolean.FALSE, null);
+    }
+
+    @Test
+    @DisplayName("an essay-only attempt returns null scorePercent instead of dividing by zero")
+    void essayOnlyAttemptHasNullScorePercent() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID))
+                .thenReturn(Optional.of(inProgressSession(1)));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                essayQuestion(QUESTION_THREE_ID, 1)));
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any()))
+                .thenReturn(1);
+
+        PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(),
+                new SubmitPracticeRequest(List.of(
+                        new PracticeAnswerSubmission(QUESTION_THREE_ID.toString(), "My essay.")), 60));
+
+        assertThat(result.result().correctCount()).isZero();
+        assertThat(result.result().scorePercent()).isNull();
+        assertThat(result.result().totalQuestions()).isEqualTo(1);
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.gradable()).isFalse();
+            assertThat(item.correct()).isNull();
+        });
+        assertThat(gradedAnswers()).containsExactly((Boolean) null);
+    }
+
+    @Test
     @DisplayName("history delegates the submitted-only filter to the repository and never queries IN_PROGRESS")
     void historyExcludesInProgressSessionsViaSubmittedFilter() {
         when(repository.findSubmittedHistory(
                 eq(STUDENT_ID), eq(PracticeSessionStatus.SUBMITTED.toDatabase()), eq(20)))
                 .thenReturn(List.of(new PracticeHistoryRow(
-                        SESSION_ID, "Reading set 1", Instant.parse("2026-12-24T08:05:00Z"), 2, 1, 60)));
+                        SESSION_ID, "Reading set 1", Instant.parse("2026-12-24T08:05:00Z"), 2, 2, 1, 60)));
 
         PracticeHistoryDataDto history = service.getHistory(null);
 
@@ -326,9 +385,21 @@ class PracticeServiceTest {
     }
 
     private static PracticeSessionRow inProgressSession() {
+        return inProgressSession(2);
+    }
+
+    private static PracticeSessionRow inProgressSession(int totalQuestions) {
         return new PracticeSessionRow(
                 SESSION_ID, STUDENT_ID, QUESTION_SET_ID, PracticeSessionStatus.IN_PROGRESS,
-                2, null, null, Instant.parse("2026-12-24T08:00:00Z"), null);
+                totalQuestions, null, null, Instant.parse("2026-12-24T08:00:00Z"), null);
+    }
+
+    private static QuestionRow essayQuestion(UUID id, int seq) {
+        return new QuestionRow(
+                id, seq, QuestionType.ESSAY,
+                "{\"prompt\":\"Write about libraries.\",\"minWords\":250}",
+                "{}",
+                "{\"text\":\"This essay is not graded automatically.\"}");
     }
 
     private static PracticeSessionRow submittedSession() {

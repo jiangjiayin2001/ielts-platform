@@ -28,7 +28,17 @@ export const ADMIN_QUESTION_TYPES: readonly AdminPracticeQuestionType[] = [
   'SINGLE_CHOICE',
   'TRUE_FALSE_NOT_GIVEN',
   'SHORT_ANSWER',
+  'ESSAY',
+  'SPEAKING_PROMPT',
 ]
+
+export const ADMIN_SPEAKING_PARTS = ['PART1', 'PART2', 'PART3'] as const
+
+export const ADMIN_SPEAKING_PART_LABELS: Record<string, string> = {
+  PART1: 'Part 1（日常问答）',
+  PART2: 'Part 2（话题陈述）',
+  PART3: 'Part 3（深入讨论）',
+}
 
 export const ADMIN_SKILL_LABELS: Record<AdminPracticeSkill, string> = {
   LISTENING: '听力',
@@ -56,6 +66,8 @@ export const ADMIN_QUESTION_TYPE_LABELS: Record<AdminPracticeQuestionType, strin
   SINGLE_CHOICE: '单选题',
   TRUE_FALSE_NOT_GIVEN: '判断题',
   SHORT_ANSWER: '简答题',
+  ESSAY: '写作题',
+  SPEAKING_PROMPT: '口语题',
 }
 
 export const ADMIN_TRUE_FALSE_OPTIONS: readonly AdminTrueFalseValue[] = [
@@ -82,6 +94,11 @@ export const ADMIN_PRACTICE_KEYWORD_MAX_LENGTH = 100
 export const ADMIN_QUESTION_PROMPT_MAX_LENGTH = 2000
 export const ADMIN_SHORT_ANSWER_MAX_LENGTH = 500
 export const ADMIN_EXPLANATION_MAX_LENGTH = 2000
+export const ADMIN_AUDIO_URL_MAX_LENGTH = 512
+export const ADMIN_ESSAY_MIN_WORDS_MIN = 50
+export const ADMIN_ESSAY_MIN_WORDS_MAX = 1000
+export const ADMIN_BULLET_POINT_MAX_COUNT = 5
+export const ADMIN_BULLET_POINT_MAX_LENGTH = 200
 
 export const ADMIN_PRACTICE_TEXT = {
   pageTitle: '题库管理',
@@ -127,6 +144,23 @@ export const ADMIN_PRACTICE_TEXT = {
   shortAnswerRequired: '请填写正确答案',
   shortAnswerTooLong: '正确答案不能超过 500 字',
   explanationTooLong: '解析不能超过 2000 个字',
+  audioUrlLabel: '听力音频地址（可选）',
+  audioUrlPlaceholder: '例如 /audio/listening-sample.wav',
+  audioUrlTooLong: '音频地址不能超过 512 个字符',
+  audioUrlHint: '只填仓库内自制音频的相对地址，不在这里上传音频文件',
+  essayMinWordsLabel: '最少词数（可选）',
+  essayMinWordsPlaceholder: '例如 250（留空表示不提示）',
+  essayMinWordsInvalid: '最少词数需为 50 到 1000 之间的整数',
+  essayAnswerHint: '写作题不自动判分，学员交卷后标记为待评分',
+  speakingPartLabel: '口语部分',
+  speakingPartNone: '不指定',
+  bulletPointsLabel: '回答要点（可选，最多 5 条）',
+  bulletPointsAdd: '添加一条要点',
+  bulletPointsRemove: '删除',
+  bulletPointsPlaceholder: '例如：where you went',
+  bulletPointsTooMany: '回答要点最多 5 条',
+  bulletPointsInvalid: '回答要点不能为空，且每条不超过 200 个字',
+  speakingAnswerHint: '口语题不录音、不自动判分，学员交卷后标记为待评分',
   corruptFormHint: '这套题里有内容异常的题目，暂时不能添加新题，请联系管理员处理。',
   unknownLabel: '未知',
 } as const

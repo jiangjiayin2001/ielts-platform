@@ -6,6 +6,7 @@ public record AdminQuestionSetSummaryDto(
         String title,
         String skill,
         String level,
+        String audioUrl,
         int questionCount,
         String licenseStatus,
         String createdAt

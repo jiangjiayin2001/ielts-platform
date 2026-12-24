@@ -7,6 +7,7 @@ import {
   practiceApi,
   type PracticeQuestion,
   type PracticeResultData,
+  type PracticeResultItem,
   type PracticeSessionData,
   type QuestionSetSummary,
   type SubmitAnswer,
@@ -14,13 +15,18 @@ import {
 import {
   PRACTICE_JUDGEMENT_LABELS,
   PRACTICE_OPTION_LABELS,
+  PRACTICE_SKILL_ICONS,
+  PRACTICE_SPEAKING_PART_LABELS,
+  PRACTICE_SPEAKING_TIMERS,
+  PRACTICE_TEXT,
   PRACTICE_VIEW_STATE,
+  countEnglishWords,
   formatPracticeAnswer,
   questionTypeLabel,
   skillLabel,
   type PracticeViewState,
 } from '../constants/practice'
-import { formatElapsedSeconds } from '../utils/format'
+import { EMPTY_PLACEHOLDER, formatElapsedSeconds } from '../utils/format'
 
 const viewState = ref<PracticeViewState>(PRACTICE_VIEW_STATE.LIST)
 const questionSets = ref<QuestionSetSummary[]>([])
@@ -35,7 +41,13 @@ const currentIndex = ref(0)
 const elapsedSeconds = ref(0)
 const answerSheetOpen = ref(false)
 
+// 口语 Part 2 的纯前端计时（不录音、不影响交卷）。
+const speakTimerQuestionId = ref('')
+const speakTimerLabel = ref('')
+const speakTimerRemaining = ref(0)
+
 let timerId: ReturnType<typeof setInterval> | null = null
+let speakTimerId: ReturnType<typeof setInterval> | null = null
 
 const answeredCount = computed(() =>
   session.value
@@ -45,15 +57,19 @@ const answeredCount = computed(() =>
 const totalQuestions = computed(() => session.value?.questions.length ?? 0)
 const unansweredCount = computed(() => Math.max(0, totalQuestions.value - answeredCount.value))
 const canSubmit = computed(() => totalQuestions.value > 0 && unansweredCount.value === 0)
-const activeSetTitle = computed(() => {
-  const match = questionSets.value.find((set) => set.id === session.value?.session.questionSetId)
-  return match?.title ?? '正在练习'
-})
+const activeSet = computed(
+  () => questionSets.value.find((set) => set.id === session.value?.session.questionSetId) ?? null,
+)
+const activeSetTitle = computed(() => activeSet.value?.title ?? '正在练习')
+const activeSetAudioUrl = computed(() => activeSet.value?.audioUrl ?? '')
 const questionsById = computed(() => {
   const map = new Map<string, PracticeQuestion>()
   for (const question of session.value?.questions ?? []) map.set(question.id, question)
   return map
 })
+const gradableCount = computed(
+  () => result.value?.items.filter((item) => item.gradable).length ?? 0,
+)
 
 function displayAnswer(answer: string | null, questionId: string): string {
   return formatPracticeAnswer(answer, questionsById.value.get(questionId))
@@ -67,8 +83,25 @@ function judgementLabel(option: string): string {
   return PRACTICE_JUDGEMENT_LABELS[option] ?? option
 }
 
+function speakingPartLabel(part: string): string {
+  return PRACTICE_SPEAKING_PART_LABELS[part] ?? part
+}
+
 function isAnswered(questionId: string): boolean {
   return (answers.value[questionId] ?? '').trim() !== ''
+}
+
+function essayWordCount(questionId: string): number {
+  return countEnglishWords(answers.value[questionId] ?? '')
+}
+
+function resultItemClass(item: PracticeResultItem): string {
+  if (!item.gradable) return 'exam-result__item--pending'
+  return item.correct ? 'exam-result__item--correct' : 'exam-result__item--wrong'
+}
+
+function scorePercentText(value: number | null): string {
+  return value === null ? PRACTICE_TEXT.noAutoScore : `正确率 ${value}%`
 }
 
 function stopTimer(): void {
@@ -86,11 +119,43 @@ function startTimer(): void {
   }, 1000)
 }
 
+function stopSpeakingTimer(): void {
+  if (speakTimerId !== null) {
+    clearInterval(speakTimerId)
+    speakTimerId = null
+  }
+}
+
+function startSpeakingTimer(questionId: string, label: string, seconds: number): void {
+  stopSpeakingTimer()
+  speakTimerQuestionId.value = questionId
+  speakTimerLabel.value = label
+  speakTimerRemaining.value = seconds
+  speakTimerId = setInterval(() => {
+    speakTimerRemaining.value -= 1
+    if (speakTimerRemaining.value <= 0) {
+      speakTimerRemaining.value = 0
+      stopSpeakingTimer()
+    }
+  }, 1000)
+}
+
 watch(viewState, (state) => {
-  if (state !== PRACTICE_VIEW_STATE.ANSWERING) stopTimer()
+  if (state !== PRACTICE_VIEW_STATE.ANSWERING) {
+    stopTimer()
+    stopSpeakingTimer()
+  }
 })
 
-onUnmounted(stopTimer)
+watch(currentIndex, () => {
+  stopSpeakingTimer()
+  speakTimerRemaining.value = 0
+})
+
+onUnmounted(() => {
+  stopTimer()
+  stopSpeakingTimer()
+})
 
 function resolveErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
@@ -119,6 +184,7 @@ async function startPractice(questionSetId: string) {
     startedAtMs.value = Date.now()
     currentIndex.value = 0
     answerSheetOpen.value = false
+    stopSpeakingTimer()
     viewState.value = PRACTICE_VIEW_STATE.ANSWERING
     startTimer()
   } catch (error) {
@@ -165,6 +231,7 @@ async function submitPractice() {
     result.value = await practiceApi.submitSession(session.value.session.id, payload, elapsed)
     elapsedSeconds.value = elapsed
     stopTimer()
+    stopSpeakingTimer()
     viewState.value = PRACTICE_VIEW_STATE.RESULT
   } catch (error) {
     errorMessage.value = resolveErrorMessage(error)
@@ -175,6 +242,7 @@ async function submitPractice() {
 
 function backToList() {
   stopTimer()
+  stopSpeakingTimer()
   viewState.value = PRACTICE_VIEW_STATE.LIST
   session.value = null
   result.value = null
@@ -216,7 +284,11 @@ onMounted(loadQuestionSets)
           <div>
             <strong>{{ set.title }}</strong>
             <p class="practice__meta">
-              {{ skillLabel(set.skill) }} · 难度 {{ set.level }} · {{ set.questionCount }} 题
+              <span class="practice__skill" data-testid="practice-skill"
+                ><span aria-hidden="true">{{ PRACTICE_SKILL_ICONS[set.skill] ?? '' }}</span>
+                {{ skillLabel(set.skill) }}</span
+              >
+              · 难度 {{ set.level }} · {{ set.questionCount }} 题
             </p>
           </div>
           <AppButton
@@ -242,7 +314,7 @@ onMounted(loadQuestionSets)
           <h1 id="exam-title" class="exam__title" data-testid="exam-title">{{ activeSetTitle }}</h1>
           <div class="exam__status-right">
             <span class="exam__timer" data-testid="exam-timer">
-              已用 {{ formatElapsedSeconds(elapsedSeconds) }}
+              {{ PRACTICE_TEXT.elapsedTimer(formatElapsedSeconds(elapsedSeconds)) }}
             </span>
             <span class="exam__progress" data-testid="exam-progress">
               已答 {{ answeredCount }} / {{ totalQuestions }}
@@ -250,6 +322,18 @@ onMounted(loadQuestionSets)
           </div>
         </div>
       </header>
+
+      <div v-if="activeSetAudioUrl" class="exam__audio" data-testid="exam-audio-wrap">
+        <audio
+          class="exam__audio-player"
+          :src="activeSetAudioUrl"
+          controls
+          preload="metadata"
+          data-testid="exam-audio"
+        >
+          当前浏览器不支持音频播放，请更换浏览器。
+        </audio>
+      </div>
 
       <ol class="exam__questions">
         <li
@@ -267,7 +351,101 @@ onMounted(loadQuestionSets)
             <p class="exam__prompt">{{ question.prompt }}</p>
           </div>
           <div class="exam__answer">
-            <div v-if="question.options.length > 0" class="practice__options">
+            <div
+              v-if="question.type === 'ESSAY'"
+              class="practice__essay"
+              data-testid="essay-answer"
+            >
+              <label class="practice__field-label" :for="`essay-${question.id}`">
+                {{ PRACTICE_TEXT.essayAnswerLabel }}
+              </label>
+              <textarea
+                :id="`essay-${question.id}`"
+                class="practice__textarea practice__textarea--essay"
+                :value="answers[question.id] ?? ''"
+                maxlength="5000"
+                :placeholder="PRACTICE_TEXT.essayAnswerPlaceholder"
+                data-testid="essay-input"
+                @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
+              />
+              <div class="practice__wordcount" data-testid="essay-wordcount">
+                <span>{{ PRACTICE_TEXT.essayWords(essayWordCount(question.id)) }}</span>
+                <span v-if="question.minWords" class="practice__wordcount-min">
+                  {{ PRACTICE_TEXT.essayMinWords(question.minWords) }}
+                </span>
+              </div>
+              <p
+                v-if="question.minWords && essayWordCount(question.id) < question.minWords"
+                class="practice__hint"
+                data-testid="essay-below-min"
+              >
+                {{ PRACTICE_TEXT.essayBelowMin(question.minWords, essayWordCount(question.id)) }}
+              </p>
+              <p class="practice__hint" data-testid="essay-no-auto-score">
+                {{ PRACTICE_TEXT.essayShortHint }}
+              </p>
+            </div>
+
+            <div
+              v-else-if="question.type === 'SPEAKING_PROMPT'"
+              class="practice__speaking"
+              data-testid="speaking-answer"
+            >
+              <p v-if="question.part" class="practice__speaking-part" data-testid="speaking-part">
+                {{ speakingPartLabel(question.part) }}
+              </p>
+              <ul
+                v-if="(question.bulletPoints ?? []).length > 0"
+                class="practice__bullets"
+                data-testid="speaking-bullets"
+              >
+                <li v-for="(point, pointIndex) in question.bulletPoints ?? []" :key="pointIndex">
+                  {{ point }}
+                </li>
+              </ul>
+              <p class="practice__hint" data-testid="speaking-no-recording">
+                {{ PRACTICE_TEXT.speakingNoRecordingHint }}
+              </p>
+              <div
+                v-if="question.part === 'PART2'"
+                class="practice__speaking-timers"
+                data-testid="speaking-timers"
+              >
+                <AppButton
+                  v-for="timer in PRACTICE_SPEAKING_TIMERS"
+                  :key="timer.seconds"
+                  type="button"
+                  variant="secondary"
+                  class="exam__action-btn"
+                  :data-testid="`speaking-timer-${timer.seconds}`"
+                  @click="startSpeakingTimer(question.id, timer.label, timer.seconds)"
+                >
+                  {{ timer.label }}
+                </AppButton>
+              </div>
+              <p
+                v-if="speakTimerQuestionId === question.id && speakTimerRemaining > 0"
+                class="practice__speaking-countdown"
+                role="timer"
+                data-testid="speaking-countdown"
+              >
+                {{ speakTimerLabel }}：{{ formatElapsedSeconds(speakTimerRemaining) }}
+              </p>
+              <label class="practice__field-label" :for="`speaking-${question.id}`">
+                {{ PRACTICE_TEXT.speakingAnswerLabel }}
+              </label>
+              <textarea
+                :id="`speaking-${question.id}`"
+                class="practice__textarea"
+                :value="answers[question.id] ?? ''"
+                maxlength="5000"
+                :placeholder="PRACTICE_TEXT.speakingAnswerPlaceholder"
+                data-testid="speaking-input"
+                @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
+              />
+            </div>
+
+            <div v-else-if="question.options.length > 0" class="practice__options">
               <button
                 v-for="(option, optionIndex) in question.options"
                 :key="option"
@@ -296,6 +474,7 @@ onMounted(loadQuestionSets)
                 </span>
               </button>
             </div>
+
             <input
               v-else
               class="practice__input"
@@ -395,12 +574,23 @@ onMounted(loadQuestionSets)
         </div>
         <div class="exam-result__score">
           <strong data-testid="practice-score">
-            {{ result.result.correctCount }} / {{ result.result.totalQuestions }}
+            <!-- 写作/口语这类不可判分的题不算“答对 0 题”，直接给占位符，避免学员误以为全错。 -->
+            {{
+              gradableCount > 0
+                ? `${result.result.correctCount} / ${gradableCount}`
+                : EMPTY_PLACEHOLDER
+            }}
           </strong>
-          <span class="practice__meta">正确率 {{ result.result.scorePercent }}%</span>
+          <span class="practice__meta" data-testid="result-percent">
+            {{ scorePercentText(result.result.scorePercent) }}
+          </span>
+          <span class="practice__meta" data-testid="result-gradable">
+            {{ PRACTICE_TEXT.gradableSummary(gradableCount, result.result.totalQuestions) }}
+          </span>
         </div>
       </div>
       <div
+        v-if="result.result.scorePercent !== null"
         class="exam-result__bar"
         role="progressbar"
         aria-label="正确率"
@@ -416,13 +606,21 @@ onMounted(loadQuestionSets)
           v-for="item in result.items"
           :key="item.questionId"
           class="exam-result__item"
-          :class="item.correct ? 'exam-result__item--correct' : 'exam-result__item--wrong'"
+          :class="resultItemClass(item)"
           data-testid="practice-result-item"
         >
           <div class="exam-result__item-head">
             <span class="practice__badge">{{ item.seq }}</span>
             <p class="exam-result__prompt">{{ item.prompt }}</p>
             <span
+              v-if="!item.gradable"
+              class="practice__verdict practice__verdict--pending"
+              data-testid="pending-badge"
+            >
+              {{ PRACTICE_TEXT.pendingReview }}
+            </span>
+            <span
+              v-else
               class="practice__verdict"
               :class="item.correct ? 'practice__verdict--correct' : 'practice__verdict--wrong'"
             >
@@ -433,7 +631,11 @@ onMounted(loadQuestionSets)
             你的答案：{{ displayAnswer(item.givenAnswer, item.questionId) || '未作答' }}
           </p>
           <p class="exam-result__answer">
-            正确答案：{{ displayAnswer(item.correctAnswer, item.questionId) }}
+            正确答案：{{
+              item.gradable
+                ? displayAnswer(item.correctAnswer, item.questionId)
+                : '待评分（不自动判分）'
+            }}
           </p>
           <p v-if="item.explanation" class="exam-result__explanation">{{ item.explanation }}</p>
         </li>
@@ -502,6 +704,10 @@ onMounted(loadQuestionSets)
   font-size: 0.88rem;
 }
 
+.practice__skill {
+  font-weight: 600;
+}
+
 .practice__hint {
   margin: 0;
   color: var(--color-text-subtle);
@@ -529,6 +735,11 @@ onMounted(loadQuestionSets)
   font-weight: 700;
   border: 1px solid var(--color-border-strong);
   border-radius: 999px;
+}
+
+.exam {
+  display: grid;
+  gap: 1rem;
 }
 
 .exam__status {
@@ -570,6 +781,18 @@ onMounted(loadQuestionSets)
 
 .exam__progress {
   font-weight: 700;
+}
+
+.exam__audio {
+  padding: 0.75rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.exam__audio-player {
+  width: 100%;
 }
 
 .exam__questions {
@@ -614,6 +837,8 @@ onMounted(loadQuestionSets)
   color: var(--color-text);
   font-size: 1.0625rem;
   line-height: 1.8;
+  /* 阅读长文题干内含 \n\n 与单换行，保留原始换行。 */
+  white-space: pre-line;
 }
 
 .practice__options {
@@ -705,6 +930,85 @@ onMounted(loadQuestionSets)
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   color: var(--color-text);
+}
+
+.practice__essay,
+.practice__speaking {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.practice__field-label {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.practice__textarea {
+  width: 100%;
+  min-height: 10rem;
+  padding: 0.75rem 0.9rem;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.7;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.practice__textarea--essay {
+  min-height: 320px;
+}
+
+.practice__wordcount {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.practice__wordcount-min {
+  color: var(--color-text-subtle);
+}
+
+.practice__speaking-part {
+  margin: 0;
+  padding: 0.25rem 0.65rem;
+  justify-self: start;
+  color: var(--color-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+}
+
+.practice__bullets {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--color-text);
+  line-height: 1.7;
+}
+
+.practice__speaking-timers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.practice__speaking-countdown {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-sm);
 }
 
 .exam__actions {
@@ -810,6 +1114,7 @@ onMounted(loadQuestionSets)
 .exam-result__score {
   display: flex;
   gap: 0.85rem;
+  flex-wrap: wrap;
   align-items: baseline;
 }
 
@@ -860,6 +1165,10 @@ onMounted(loadQuestionSets)
   border-left-color: var(--color-danger);
 }
 
+.exam-result__item--pending {
+  border-left-color: var(--color-border-strong);
+}
+
 .exam-result__item-head {
   display: flex;
   gap: 0.65rem;
@@ -871,6 +1180,7 @@ onMounted(loadQuestionSets)
   margin: 0;
   font-size: 1.0625rem;
   line-height: 1.75;
+  white-space: pre-line;
 }
 
 .exam-result__answer {
@@ -887,6 +1197,7 @@ onMounted(loadQuestionSets)
   border-radius: var(--radius-sm);
   font-size: 0.9rem;
   line-height: 1.65;
+  white-space: pre-line;
 }
 
 .practice__actions {
@@ -917,6 +1228,11 @@ onMounted(loadQuestionSets)
 .practice__verdict--wrong {
   color: var(--color-danger);
   background: var(--color-danger-soft);
+}
+
+.practice__verdict--pending {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
 }
 
 @media (min-width: 900px) {

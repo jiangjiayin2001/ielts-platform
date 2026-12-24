@@ -42,6 +42,7 @@ public interface AdminPracticeMapper {
             @Param("title") String title,
             @Param("skill") String skill,
             @Param("level") String level,
+            @Param("audioUrl") String audioUrl,
             @Param("contentVersion") int contentVersion,
             @Param("licenseStatus") String licenseStatus,
             @Param("createdAt") Instant createdAt

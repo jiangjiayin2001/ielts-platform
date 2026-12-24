@@ -205,6 +205,21 @@ class AdminPracticeServiceTest {
     }
 
     @Test
+    @DisplayName("creating a listening question set persists the optional audioUrl verbatim")
+    void createQuestionSetPersistsAudioUrl() {
+        ArgumentCaptor<AdminQuestionSetRow> captor = ArgumentCaptor.forClass(AdminQuestionSetRow.class);
+
+        AdminQuestionSetDataDto created = service.createQuestionSet(
+                new CreateQuestionSetRequest("Listening set 1", "LISTENING", "B1", null,
+                        "  /audio/listening-sample.wav  "),
+                CLIENT_IP);
+
+        verify(repository).createQuestionSet(captor.capture());
+        assertThat(captor.getValue().audioUrl()).isEqualTo("/audio/listening-sample.wav");
+        assertThat(created.questionSet().audioUrl()).isEqualTo("/audio/listening-sample.wav");
+    }
+
+    @Test
     @DisplayName("creating a question set evicts the student cache exactly once")
     void evictsStudentCacheAfterCreateQuestionSet() {
         service.createQuestionSet(
@@ -429,7 +444,29 @@ class AdminPracticeServiceTest {
                 Arguments.of("explanation not an object",
                         new CreateQuestionRequest("SHORT_ANSWER", "{\"prompt\":\"Q\"}",
                                 "{\"value\":\"A\"}", "\"because\""),
-                        "explanation"));
+                        "explanation"),
+                Arguments.of("ESSAY minWords below 50",
+                        new CreateQuestionRequest("ESSAY",
+                                "{\"prompt\":\"Write.\",\"minWords\":49}", "{}", null),
+                        "content.minWords"),
+                Arguments.of("ESSAY with options",
+                        new CreateQuestionRequest("ESSAY",
+                                "{\"prompt\":\"Write.\",\"options\":[\"A\",\"B\"]}", "{}", null),
+                        "content.options"),
+                Arguments.of("ESSAY with an answer value",
+                        new CreateQuestionRequest("ESSAY", "{\"prompt\":\"Write.\"}",
+                                "{\"value\":\"A\"}", null),
+                        "answer.value"),
+                Arguments.of("SPEAKING_PROMPT with illegal part",
+                        new CreateQuestionRequest("SPEAKING_PROMPT",
+                                "{\"prompt\":\"Talk.\",\"part\":\"PART4\"}", "{}", null),
+                        "content.part"),
+                Arguments.of("SPEAKING_PROMPT with more than 5 bulletPoints",
+                        new CreateQuestionRequest("SPEAKING_PROMPT",
+                                "{\"prompt\":\"Talk.\",\"bulletPoints\":"
+                                        + "[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}",
+                                "{}", null),
+                        "content.bulletPoints"));
     }
 
     private static Stream<Arguments> validQuestionPayloads() {
@@ -449,7 +486,16 @@ class AdminPracticeServiceTest {
                                 "{\"value\":\"FALSE\"}", EXPLANATION_JSON)),
                 Arguments.of("SHORT_ANSWER without options or explanation",
                         new CreateQuestionRequest("SHORT_ANSWER", "{\"prompt\":\"Name a city\"}",
-                                "{\"value\":\"London\"}", null)));
+                                "{\"value\":\"London\"}", null)),
+                Arguments.of("ESSAY with prompt and minWords",
+                        new CreateQuestionRequest("ESSAY",
+                                "{\"prompt\":\"Write an essay.\",\"minWords\":250}",
+                                "{}", null)),
+                Arguments.of("SPEAKING_PROMPT with part and bulletPoints",
+                        new CreateQuestionRequest("SPEAKING_PROMPT",
+                                "{\"prompt\":\"Describe a trip.\",\"part\":\"PART2\","
+                                        + "\"bulletPoints\":[\"where\",\"why\"]}",
+                                "{}", null)));
     }
 
     private static CreateQuestionRequest validQuestionRequest() {
@@ -462,6 +508,7 @@ class AdminPracticeServiceTest {
                 "Reading set 1",
                 PracticeSkill.READING,
                 "B1",
+                null,
                 AdminPracticeLicenseStatus.INTERNAL,
                 3,
                 Instant.parse("2026-12-24T08:00:00Z"));

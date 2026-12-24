@@ -13,10 +13,10 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V13）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V14）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
 | M1-1 身份与管理员学员管理 | 收尾 | 认证、令牌、限流、管理员学员管理 API + 后台页面已完成；剩 T09 越权测试矩阵 |
-| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表 + V13 索引、6 个练习接口、学员练习页（选题→答题→交卷→看分+解析）、管理员题库管理页、接口文档页 `/docs`、E2E/冒烟 30 项已实测 |
-| M1-3 起（AI 评分、听力/写作） | 未开始 | 见 `docs/11-ROADMAP.md` |
+| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表 + V13 索引 + V14 四技能、6 个练习接口、学员练习页（菜单栏 + 雅思机考版式：选题→答题→交卷→看分+解析）、管理员题库管理页、接口文档页 `/docs`、听力音频播放、E2E/冒烟 30 项已实测 |
+| M1-3 起（AI 评分、录音、写作批改） | 未开始 | 见 `docs/11-ROADMAP.md` |
 
 任务级状态**只看** [`docs/backlog/board.md`](docs/backlog/board.md)，本页不复述。
 
@@ -34,17 +34,19 @@
 - CSV 导出（带 BOM，行数上限 5000）、审计日志、仪表盘统计
 
 **学员练习**
-- 题库：`question_sets` + `questions`（判断题 / 单选题 / 简答题，内容存 JSON）
+- 题库：`question_sets` + `questions`，支持五种题型——判断题 / 单选题 / 简答题（自动判分）+ 写作题 / 口语题（不自动判分，交卷后标「待评分」）
 - 接口：列题库、开练、交卷、看结果、重看某次作答，共 5 个，全部只走学员令牌
+- 四技能：听力（音频播放器 + 自制音频 `/audio/…wav`）、阅读（长文按 `pre-line` 保留换行）、写作（字数统计 + 最少词数提示）、口语（Part 1/2/3 + 回答要点 + 纯前端准备/作答计时）
+- 判分口径：分母只用可判分题；一条可判分题都没有时 `scorePercent` 为 `null`，历史与结果页显示「待评分」而不是 0%
 - 并发安全：交卷是 `IN_PROGRESS → SUBMITTED` 条件 UPDATE，重复交卷 `409 PRACTICE_SESSION_ALREADY_SUBMITTED`
 - 越权：`user_id` 只来自 JWT，他人 session 一律 `404`；ADMIN 令牌访问练习接口 `403`
-- 演示数据：`scripts/dev/seed-practice.sql`（2 套题 5 道题，幂等）
+- 演示数据：`scripts/dev/seed-practice.sql`（2 套题 5 道题）、`scripts/dev/seed-practice-skills.sql`（四技能各 1 套，幂等）
 
 **平台底线**
 - 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
 - 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
 - `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`
-- Flyway 迁移只增不改，`V1`–`V11` 已冻结；V12 新增练习四表，V13 补练习历史复合索引
+- Flyway 迁移只增不改，`V1`–`V11` 已冻结；V12 新增练习四表，V13 补练习历史复合索引，V14 放开题型到五型并给 `question_sets` 加 `audio_url`
 
 ## 三、尚未实现
 
@@ -147,7 +149,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-25 实测）：Java `business-api` **232** 例通过；Web **17 文件 / 79** 例通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
+当前基线（2026-12-25 实测）：Java `business-api` **243** 例通过；Web **18 文件 / 100** 例通过；契约 `redocly lint` 通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

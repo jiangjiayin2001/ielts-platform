@@ -57,6 +57,7 @@ public class MyBatisAdminPracticeRepository implements AdminPracticeRepository {
                 questionSet.title(),
                 questionSet.skill().name(),
                 questionSet.level(),
+                questionSet.audioUrl(),
                 INITIAL_CONTENT_VERSION,
                 questionSet.licenseStatus().name(),
                 questionSet.createdAt());
