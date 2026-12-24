@@ -11,7 +11,7 @@
 |---|---|---|---|---|---|
 | 本地开发 | `development` | 日常编码、单元测试 | 本地 Docker Volume，可随时重建 | 开发者本机 `docker compose up` | `http://localhost:5173` |
 | 测试 / 预发 | `test`（staging） | 集成验证、验收、演示 | 独立 MySQL/Redis，**禁止使用生产数据** | `release/*` 分支或手动触发 | 内网域名 / 临时公网（待配置） |
-| 生产 | `production` | 真实用户 | 生产 RDS/Redis，最小权限账号 | `main` 上的 `vX.Y.Z` 标签，人工审批 | 正式域名 + TLS |
+| 生产 | `production` | 真实用户 | 生产 RDS/Redis，最小权限账号 | `main` 上的 `vX.Y.Z` 标签，人工审批（审批规则需 GitHub Pro） | 正式域名 + TLS |
 
 关键认知：
 
@@ -197,14 +197,16 @@ $env:GITHUB_TOKEN = "<有 repo 权限的 token>"
 
 - 远端 `origin`，`main` / `develop` 推送
 - 默认分支 `develop`
-- GitHub Environments：`test`、`production`（production 已设置人工审批）
+- GitHub Environments：`test`、`production`（已创建；production 人工审批需 Pro）
 - 标签 `v0.1.0`
 - 本地 `pre-push` 钩子（`core.hooksPath=.githooks`）
 
 受 GitHub Free 限制、暂未完成：
 
 - 服务端分支保护 / Rulesets（需 GitHub Pro 或公开仓库）
-- 升级后执行 `.\scripts\github\apply-branch-protection.ps1` 即可补齐
+- 环境审批规则（production 的 Required reviewers 同样需 Pro；环境本身已创建）
+- 升级后执行 `.\scripts\github\apply-branch-protection.ps1` 补齐分支保护；环境审批在
+  Settings → Environments → production 添加 Required reviewers。
 
 待人工确认（涉及账号安全或付费资源）：
 
