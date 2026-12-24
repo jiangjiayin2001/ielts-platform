@@ -92,7 +92,12 @@ public class AdminPracticeService {
         return new AdminQuestionSetListDataDto(items);
     }
 
+    /**
+     * A read-only transaction keeps the question-set row and its questions in the same snapshot,
+     * so the count and the question list cannot disagree under concurrent question appends.
+     */
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
     public AdminQuestionSetDataDto getQuestionSet(String rawQuestionSetId, String clientIp) {
         requireAdmin();
         UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");

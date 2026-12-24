@@ -161,10 +161,10 @@
     </select>
 
     <!--
-      History is bounded by LIMIT only (no OFFSET), avoiding deep-pagination scans on the
-      (user_id, started_at) index. Ownership and status are bound parameters; the LEFT JOIN keeps
-      attempts whose question set is gone, and NULL submitted_at sorts last with started_at DESC
-      as the fallback ordering key.
+      History is bounded by LIMIT only (no OFFSET), avoiding deep-pagination scans, and the
+      ORDER BY aligns with the index idx_practice_sessions_user_status_submitted (equality columns
+      first, then descending sort columns) so MySQL avoids a filesort. Ownership and status are
+      bound parameters; the LEFT JOIN keeps attempts whose question set is gone.
     -->
     <select id="selectSubmittedHistory" resultMap="PracticeHistoryResultMap">
         SELECT s.id,
@@ -177,10 +177,7 @@
         LEFT JOIN question_sets qs ON qs.id = s.question_set_id
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.status = #{status, jdbcType=VARCHAR}
-        ORDER BY CASE WHEN s.submitted_at IS NULL THEN 1 ELSE 0 END ASC,
-                 s.submitted_at DESC,
-                 s.started_at DESC,
-                 s.id ASC
+        ORDER BY s.submitted_at DESC, s.id DESC
         LIMIT #{limit, jdbcType=INTEGER}
     </select>
 

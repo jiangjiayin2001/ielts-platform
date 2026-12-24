@@ -4,11 +4,13 @@ import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.security.RoleAuthority;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.domain.PracticeException;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionRow;
 import com.ielts.platform.business.practice.domain.QuestionType;
 import com.ielts.platform.business.practice.dto.PracticeAnswerSubmission;
+import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
 import com.ielts.platform.business.practice.dto.SubmitPracticeRequest;
 import com.ielts.platform.business.practice.repository.PracticeRepository;
@@ -217,6 +219,23 @@ class PracticeServiceTest {
 
         assertThat(result.result().correctCount()).isEqualTo(1);
         assertThat(gradedAnswers()).containsExactly(true, false);
+    }
+
+    @Test
+    @DisplayName("history delegates the submitted-only filter to the repository and never queries IN_PROGRESS")
+    void historyExcludesInProgressSessionsViaSubmittedFilter() {
+        when(repository.findSubmittedHistory(
+                eq(STUDENT_ID), eq(PracticeSessionStatus.SUBMITTED.toDatabase()), eq(20)))
+                .thenReturn(List.of(new PracticeHistoryRow(
+                        SESSION_ID, "Reading set 1", Instant.parse("2026-12-24T08:05:00Z"), 2, 1, 60)));
+
+        PracticeHistoryDataDto history = service.getHistory(null);
+
+        assertThat(history.items()).hasSize(1);
+        assertThat(history.items().get(0).sessionId()).isEqualTo(SESSION_ID.toString());
+        verify(repository).findSubmittedHistory(STUDENT_ID, PracticeSessionStatus.SUBMITTED.toDatabase(), 20);
+        verify(repository, never()).findSubmittedHistory(
+                eq(STUDENT_ID), eq(PracticeSessionStatus.IN_PROGRESS.toDatabase()), anyInt());
     }
 
     /** 取写入库的每行判分结果；result.items 的 correct 来自持久层，单测里仓储是 mock 所以看这个。 */

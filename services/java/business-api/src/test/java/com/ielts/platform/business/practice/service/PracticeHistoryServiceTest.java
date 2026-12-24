@@ -131,6 +131,36 @@ class PracticeHistoryServiceTest {
         verify(repository, times(7)).findSubmittedHistory(eq(STUDENT_ID), anyString(), anyInt());
     }
 
+    @Test
+    @DisplayName("default limit is 20 and an over-limit request of 500 is clamped to 50")
+    void defaultLimitAndOverLimitClamp() {
+        service.getHistory(null);
+        service.getHistory("500");
+
+        ArgumentCaptor<Integer> limitCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(repository, times(2)).findSubmittedHistory(eq(STUDENT_ID), anyString(), limitCaptor.capture());
+        assertThat(limitCaptor.getAllValues()).containsExactly(20, 50);
+    }
+
+    @Test
+    @DisplayName("history preserves repository order and scorePercent is null rather than zero for an empty set")
+    void historyPreservesOrderAndNullScorePercent() {
+        UUID latestSessionId = UUID.fromString("66666666-6666-4666-8666-666666666666");
+        UUID olderSessionId = UUID.fromString("77777777-7777-4777-8777-777777777777");
+        when(repository.findSubmittedHistory(eq(STUDENT_ID), anyString(), eq(20))).thenReturn(List.of(
+                new PracticeHistoryRow(latestSessionId, "Empty set", Instant.parse("2026-12-24T09:00:00Z"),
+                        0, 0, 10),
+                row(olderSessionId, "Reading set 2", 4, 2, 60)));
+
+        PracticeHistoryDataDto history = service.getHistory(null);
+
+        assertThat(history.items())
+                .extracting(item -> item.sessionId())
+                .containsExactly(latestSessionId.toString(), olderSessionId.toString());
+        assertThat(history.items().get(0).scorePercent()).isNull();
+        assertThat(history.items().get(1).scorePercent()).isEqualTo(50);
+    }
+
     private static PracticeHistoryRow row(UUID sessionId, String title, int total, Integer correct, Integer elapsed) {
         return new PracticeHistoryRow(
                 sessionId, title, Instant.parse("2026-12-24T08:05:00Z"), total, correct, elapsed);
