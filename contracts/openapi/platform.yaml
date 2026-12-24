@@ -26,6 +26,8 @@ tags:
     description: Registration, login, token rotation and revocation.
   - name: Me
     description: Current authenticated user and personal space.
+  - name: Admin
+    description: Administrative student management. ADMIN role only; every call is audited.
 
 paths:
   /api/v1/health:
@@ -420,6 +422,287 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/students:
+    get:
+      tags:
+        - Admin
+      operationId: listStudents
+      summary: List student accounts (paged, searchable)
+      description: >-
+        ADMIN only. Returns student accounts with masked email addresses; raw
+        email, password hashes and tokens are never returned. Pagination is
+        bounded by server configuration: page size defaults to 20 and is capped
+        at 100. Every call is audited.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: page
+          in: query
+          required: false
+          description: Zero-based page index.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: Page size; values above the server cap are clamped down.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: query
+          in: query
+          required: false
+          description: Case-insensitive match on masked email or display name.
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/StudentStatus'
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Whitelisted sort keys only: createdAt, lastLoginAt, displayName.
+            A leading '-' means descending.
+          schema:
+            type: string
+            enum:
+              - createdAt
+              - -createdAt
+              - lastLoginAt
+              - -lastLoginAt
+              - displayName
+              - -displayName
+            default: -createdAt
+      responses:
+        '200':
+          description: A page of student accounts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentListEnvelope'
+              example:
+                data:
+                  items:
+                    - id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                      emailMasked: l***r@example.com
+                      displayName: 小明
+                      status: ACTIVE
+                      role: STUDENT
+                      createdAt: '2026-12-24T08:00:00Z'
+                      lastLoginAt: '2026-12-24T09:30:00Z'
+                  page:
+                    page: 0
+                    size: 20
+                    totalElements: 1
+                    totalPages: 1
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/students/export:
+    get:
+      tags:
+        - Admin
+      operationId: exportStudents
+      summary: Export the current student filter result as CSV
+      description: >-
+        ADMIN only. Streams a UTF-8 CSV (with BOM) of masked student rows using
+        the same filters as the list endpoint. The row count is bounded by
+        server configuration (default 5000); exceeding the bound fails with
+        EXPORT_TOO_LARGE instead of truncating silently. Exports are audited.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/StudentStatus'
+      responses:
+        '200':
+          description: CSV export.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Content-Disposition:
+              description: Attachment filename with a UTC timestamp.
+              schema:
+                type: string
+                example: attachment; filename="students-20261224T093000Z.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/students/{studentId}:
+    get:
+      tags:
+        - Admin
+      operationId: getStudent
+      summary: Get one student account (masked)
+      description: >-
+        ADMIN only. Returns the masked account plus profile fields and the
+        number of live refresh token families. No token value, password hash or
+        raw email is ever returned. Learning records are not part of M1-1 and
+        must not be invented by clients.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Student detail.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No student with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                STUDENT_NOT_FOUND:
+                  summary: Unknown student id
+                  value:
+                    error:
+                      code: STUDENT_NOT_FOUND
+                      message: The student does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/students/{studentId}/status:
+    patch:
+      tags:
+        - Admin
+      operationId: updateStudentStatus
+      summary: Enable or suspend a student account
+      description: >-
+        ADMIN only. ACTIVE <-> SUSPENDED only: a suspended account cannot log in
+        and cannot refresh tokens (responding INVALID_CREDENTIALS on login and
+        TOKEN_REVOKED on refresh), and existing refresh families are revoked
+        immediately. reason is required when suspending and is written to the
+        audit log. Administrators cannot suspend themselves.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudentStatusUpdateRequest'
+      responses:
+        '200':
+          description: Updated student.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No student with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                STUDENT_NOT_FOUND:
+                  summary: Unknown student id
+                  value:
+                    error:
+                      code: STUDENT_NOT_FOUND
+                      message: The student does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 security: []
 
 components:
@@ -583,6 +866,28 @@ components:
                   message: Too many requests. Please try again later.
                   details: []
                   traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    Forbidden:
+      description: Authenticated but not allowed (missing ROLE_ADMIN or self-targeting a forbidden action).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            FORBIDDEN:
+              summary: Caller lacks ROLE_ADMIN
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: You do not have permission to perform this action.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
     InternalError:
       description: Unexpected server error; no internal details are disclosed.
       headers:
@@ -729,7 +1034,8 @@ components:
       description: >-
         Stable machine-readable error code. VALIDATION_ERROR, EMAIL_ALREADY_EXISTS,
         INVALID_CREDENTIALS, UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_REVOKED,
-        RATE_LIMITED and INTERNAL_ERROR are the fixed M1-1 set;
+        RATE_LIMITED and INTERNAL_ERROR are the fixed M1-1 set; STUDENT_NOT_FOUND
+        and EXPORT_TOO_LARGE are the admin-management codes (T11);
         SERVICE_UNAVAILABLE is reserved exclusively for the /api/v1/health 503
         response from M0 and must not be reused by new endpoints. NOT_FOUND and
         METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
@@ -748,6 +1054,8 @@ components:
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
         - FORBIDDEN
+        - STUDENT_NOT_FOUND
+        - EXPORT_TOO_LARGE
       examples:
         - VALIDATION_ERROR
 
@@ -1009,3 +1317,176 @@ components:
           $ref: '#/components/schemas/MeResponse'
         meta:
           $ref: '#/components/schemas/ApiMeta'
+    StudentStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - SUSPENDED
+      description: >-
+        Account lifecycle state managed by administrators. SUSPENDED is never a third
+        state: accounts are either usable or suspended, there is no soft-delete
+        in M1-1.
+      examples:
+        - ACTIVE
+
+    MaskedEmail:
+      type: string
+      pattern: '^[^@\s]{1,64}\*{3}[^@\s]{0,64}@[^@\s]{1,255}$'
+      description: >-
+        Masked email: the local part keeps its first character, then three
+        asterisks, then the domain. Raw addresses are never returned to admins.
+      examples:
+        - l***r@example.com
+
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    StudentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - emailMasked
+        - displayName
+        - status
+        - role
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        emailMasked:
+          $ref: '#/components/schemas/MaskedEmail'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        status:
+          $ref: '#/components/schemas/StudentStatus'
+        role:
+          $ref: '#/components/schemas/UserRole'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        lastLoginAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    StudentDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - emailMasked
+        - displayName
+        - status
+        - role
+        - timezone
+        - locale
+        - createdAt
+        - activeSessionCount
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        emailMasked:
+          $ref: '#/components/schemas/MaskedEmail'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        status:
+          $ref: '#/components/schemas/StudentStatus'
+        role:
+          $ref: '#/components/schemas/UserRole'
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+        locale:
+          $ref: '#/components/schemas/Locale'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        lastLoginAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        activeSessionCount:
+          type: integer
+          minimum: 0
+          description: Number of refresh-token families that are still live.
+
+    StudentListData:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StudentSummary'
+        page:
+          $ref: '#/components/schemas/PageMeta'
+
+    StudentListEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/StudentListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    StudentData:
+      type: object
+      additionalProperties: false
+      required:
+        - student
+      properties:
+        student:
+          $ref: '#/components/schemas/StudentDetail'
+
+    StudentEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/StudentData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    StudentStatusUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/StudentStatus'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Required when status is SUSPENDED; stored in the audit log.
