@@ -21,4 +21,11 @@ public interface RefreshTokenRepository {
 
     /** Revokes every still-active token in the family; returns the number of revoked rows. */
     int revokeFamily(UUID familyId, Instant now);
+
+    /**
+     * Revokes every still-active token of every family owned by the user; returns the number of
+     * revoked rows. Used when an administrator suspends the account (D17): all sessions end
+     * immediately so subsequent refreshes fail with TOKEN_REVOKED.
+     */
+    int revokeAllForUser(UUID userId, Instant now);
 }

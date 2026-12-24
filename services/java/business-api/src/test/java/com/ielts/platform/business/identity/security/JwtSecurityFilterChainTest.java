@@ -58,7 +58,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class JwtSecurityFilterChainTest {
 
     private static final UUID USER_ID = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-    private static final String ADMIN_STUDENTS_PATH = "/api/v1/admin/students";
+    // Probe path under /api/v1/admin/** distinct from the real /api/v1/admin/students controller.
+    private static final String ADMIN_STUDENTS_PATH = "/api/v1/admin/probe/students";
 
     @Autowired
     private MockMvc mockMvc;
@@ -548,7 +549,7 @@ class JwtSecurityFilterChainTest {
     @RequestMapping("/api/v1/admin")
     static class AdminProbeController {
 
-        @GetMapping("/students")
+        @GetMapping("/probe/students")
         ApiResponse<Map<String, Object>> students() {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("userId", CurrentUser.requireUserId().toString());

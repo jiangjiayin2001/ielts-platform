@@ -64,6 +64,10 @@ export interface RequestOptions {
   auth?: boolean
   /** 401 时是否跳过自动刷新（用于 refresh/login/register 自身） */
   skipAuthRefresh?: boolean
+  /** 二进制响应（如 CSV 导出）跳过 JSON 解析 */
+  responseType?: 'blob'
+  /** 成功响应回调，用于读取 Content-Disposition 等响应头 */
+  onResponse?: (response: Response) => void
 }
 
 function createRequestId(): string {
@@ -158,18 +162,17 @@ async function performRequest<T>(
     options.signal?.removeEventListener('abort', onExternalAbort)
   }
 
-  let payload: unknown
-  try {
-    const text = await response.text()
-    payload = text ? JSON.parse(text) : undefined
-  } catch {
-    payload = undefined
-  }
-
   const traceId = response.headers.get('X-Trace-Id') ?? undefined
   const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'))
 
   if (!response.ok) {
+    let payload: unknown
+    try {
+      const text = await response.text()
+      payload = text ? JSON.parse(text) : undefined
+    } catch {
+      payload = undefined
+    }
     const body = isErrorEnvelope(payload) ? payload.error : undefined
     const code = isClientErrorCode(body?.code) ? body.code : fallbackCodeForStatus(response.status)
     throw new ApiClientError({
@@ -179,6 +182,20 @@ async function performRequest<T>(
       traceId: body?.traceId ?? traceId,
       retryAfterSeconds,
     })
+  }
+
+  options.onResponse?.(response)
+
+  if (options.responseType === 'blob') {
+    return { data: (await response.blob()) as T, meta: { traceId: traceId ?? '' } }
+  }
+
+  let payload: unknown
+  try {
+    const text = await response.text()
+    payload = text ? JSON.parse(text) : undefined
+  } catch {
+    payload = undefined
   }
 
   if (response.status === 204 || payload === undefined) {

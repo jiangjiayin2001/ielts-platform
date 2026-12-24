@@ -14,6 +14,8 @@ export type ApiErrorCode =
   | 'NOT_FOUND'
   | 'METHOD_NOT_ALLOWED'
   | 'FORBIDDEN'
+  | 'STUDENT_NOT_FOUND'
+  | 'EXPORT_TOO_LARGE'
 
 export interface ApiMeta {
   traceId: string
@@ -89,4 +91,47 @@ export interface RefreshRequest {
 
 export interface LogoutRequest {
   refreshToken: string
+}
+
+/** 管理员学员管理；字段与 contracts/openapi/platform.yaml 的 Admin tag 逐项对齐。 */
+export type StudentStatus = 'ACTIVE' | 'SUSPENDED'
+
+export interface StudentSummary {
+  id: string
+  emailMasked: string
+  displayName: string
+  status: StudentStatus
+  role: UserRole
+  createdAt: string
+  lastLoginAt?: string
+}
+
+export interface StudentDetail {
+  id: string
+  emailMasked: string
+  displayName: string
+  status: StudentStatus
+  role: UserRole
+  timezone: string
+  locale: Locale
+  createdAt: string
+  lastLoginAt?: string
+  activeSessionCount: number
+}
+
+export interface PageMeta {
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export interface StudentListData {
+  items: StudentSummary[]
+  page: PageMeta
+}
+
+export interface StudentStatusUpdateRequest {
+  status: StudentStatus
+  reason?: string
 }

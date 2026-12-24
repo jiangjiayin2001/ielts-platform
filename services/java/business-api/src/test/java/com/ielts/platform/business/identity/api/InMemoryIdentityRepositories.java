@@ -18,17 +18,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Test doubles that emulate the V10 unique constraints and single-use refresh rotation
- * without requiring a running MySQL instance.
+ * Test doubles that emulate the V10/V11 unique constraints, single-use refresh rotation and
+ * last-login tracking without requiring a running MySQL instance.
  */
-final class InMemoryIdentityRepositories {
+public final class InMemoryIdentityRepositories {
 
     private InMemoryIdentityRepositories() {
     }
 
-    static final class FakeIdentityUserRepository implements IdentityUserRepository {
+    public static final class FakeIdentityUserRepository implements IdentityUserRepository {
         private final ConcurrentHashMap<String, UserAccount> byEmail = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<UUID, UserAccount> byId = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<UUID, Instant> lastLogins = new ConcurrentHashMap<>();
 
         @Override
         public Optional<UserAccount> findByEmail(String normalizedEmail) {
@@ -52,7 +53,15 @@ final class InMemoryIdentityRepositories {
             return account;
         }
 
-        void updateRole(UUID userId, UserRole role) {
+        @Override
+        public void updateLastLogin(UUID userId, Instant loggedInAt) {
+            if (!byId.containsKey(userId)) {
+                throw new IllegalStateException("Cannot update last login for an unknown user");
+            }
+            lastLogins.put(userId, loggedInAt);
+        }
+
+        public void updateRole(UUID userId, UserRole role) {
             UserAccount current = byId.get(userId);
             if (current == null) {
                 throw new IllegalArgumentException("User not found");
@@ -64,7 +73,7 @@ final class InMemoryIdentityRepositories {
             byEmail.put(current.email(), updated);
         }
 
-        UserAccount requireByEmail(String email) {
+        public UserAccount requireByEmail(String email) {
             UserAccount account = byEmail.get(email);
             if (account == null) {
                 throw new AssertionError("Expected user not found: " + email);
@@ -72,14 +81,21 @@ final class InMemoryIdentityRepositories {
             return account;
         }
 
-        void clear() {
+        /** Returns the last recorded login instant for the user, or {@code null} when never updated. */
+        public Instant lastLoginAtOf(UUID userId) {
+            return lastLogins.get(userId);
+        }
+
+        public void clear() {
             byEmail.clear();
             byId.clear();
+            lastLogins.clear();
         }
     }
 
-    static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
+    public static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
         private final ConcurrentHashMap<String, RefreshTokenRecord> byHash = new ConcurrentHashMap<>();
+        private final List<UUID> revokeAllForUserCalls = new CopyOnWriteArrayList<>();
 
         @Override
         public RefreshTokenRecord insert(RefreshTokenRecord token) {
@@ -126,7 +142,38 @@ final class InMemoryIdentityRepositories {
             return revoked;
         }
 
-        void expireToken(String tokenHash, Instant newExpiresAt) {
+        @Override
+        public int revokeAllForUser(UUID userId, Instant now) {
+            revokeAllForUserCalls.add(userId);
+            int revoked = 0;
+            synchronized (byHash) {
+                for (var entry : byHash.entrySet()) {
+                    RefreshTokenRecord token = entry.getValue();
+                    if (token.userId().equals(userId) && token.revokedAt() == null) {
+                        entry.setValue(new RefreshTokenRecord(
+                                token.id(), token.userId(), token.tokenHash(), token.familyId(),
+                                token.expiresAt(), now, token.replacedBy(), token.createdAt()));
+                        revoked++;
+                    }
+                }
+            }
+            return revoked;
+        }
+
+        public List<UUID> revokeAllForUserCalls() {
+            return List.copyOf(revokeAllForUserCalls);
+        }
+
+        /** Number of refresh-token families of the user that still have a live (unrevoked) token. */
+        public long liveFamilyCount(UUID userId) {
+            return byHash.values().stream()
+                    .filter(token -> token.userId().equals(userId) && token.revokedAt() == null)
+                    .map(RefreshTokenRecord::familyId)
+                    .distinct()
+                    .count();
+        }
+
+        public void expireToken(String tokenHash, Instant newExpiresAt) {
             RefreshTokenRecord current = byHash.get(tokenHash);
             if (current == null) {
                 throw new AssertionError("Refresh token not found");
@@ -136,7 +183,7 @@ final class InMemoryIdentityRepositories {
                     newExpiresAt, current.revokedAt(), current.replacedBy(), current.createdAt()));
         }
 
-        List<RefreshTokenRecord> byFamily(UUID familyId) {
+        public List<RefreshTokenRecord> byFamily(UUID familyId) {
             List<RefreshTokenRecord> result = new ArrayList<>();
             for (RefreshTokenRecord token : byHash.values()) {
                 if (token.familyId().equals(familyId)) {
@@ -146,12 +193,13 @@ final class InMemoryIdentityRepositories {
             return result;
         }
 
-        void clear() {
+        public void clear() {
             byHash.clear();
+            revokeAllForUserCalls.clear();
         }
     }
 
-    static final class FakeAuditLogRepository implements AuditLogRepository {
+    public static final class FakeAuditLogRepository implements AuditLogRepository {
         private final List<AuditEntry> entries = new CopyOnWriteArrayList<>();
 
         @Override
@@ -159,11 +207,11 @@ final class InMemoryIdentityRepositories {
             entries.add(entry);
         }
 
-        List<AuditEntry> entries() {
+        public List<AuditEntry> entries() {
             return List.copyOf(entries);
         }
 
-        void clear() {
+        public void clear() {
             entries.clear();
         }
     }

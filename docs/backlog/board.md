@@ -18,11 +18,11 @@
 | T05 | 前端基建（路由/状态/请求层） | W2 | T01, T04 | DONE | develop | PR #18 → `56e8362`；原生 fetch 封装（单飞刷新）、router+pinia、错误码中文映射；web 25 例 |
 | T06 | 登录页与注册页 | W2 | T05 | DONE | develop | PR #18；注册/登录/学员首页/管理员首页/403/404；不展示后端 message |
 | T07 | 认证接口实现 | W1 | T04 | DONE | develop | PR #18；business 99 例；注册硬编码 STUDENT、轮换+整族撤销+复用检测、登出归属校验、no-store、IP+邮箱限流 |
-| T08 | 学员仪表盘 | W2 | T06, T07 | IN_PROGRESS | — | 先空状态，不造假数据 |
+| T08 | 学员仪表盘 | W2 | T06, T07 | DONE | #19 | 三块卡片，学习指标占位「M2 上线」，无假数据（R8 交付，待合 PR #19） |
 | T09 | 契约与越权测试 | Q1 | T06, T07 | TODO | — | 覆盖矩阵：401/403/409/429/轮换/复用 |
 | T10 | E2E 冒烟与文档 | D1 | T07, T08 | TODO | — | smoke-auth.ps1 |
-| T11 | 管理员后台 API（学员管理） | W1 | T07 | IN_PROGRESS | — | `GET /api/v1/admin/students`、`/{id}`、`/{id}/learning-records`、`POST /students/export`；最小 RBAC + 审计 + 脱敏 + 分页限额（D14） |
-| T12 | 管理员后台前端（学员管理页） | W2 | T11, T05 | IN_PROGRESS | — | 列表/详情/禁用启用/导出；仅 ADMIN 可见入口；无教师/机构模块 |
+| T11 | 管理员后台 API（学员管理） | W1 | T07 | DONE | #19 | 4 接口 + V11；脱敏/审计/分页与导出上限走配置；端到端实测停用即撤全族、刷新 401、登录不泄露（R8 交付，待合 PR #19） |
+| T12 | 管理员后台前端（学员管理页） | W2 | T11, T05 | DONE | #19 | 列表（搜索/筛选/排序/分页/URL 同步）+ 详情 + 停用/启用（必填原因）+ 导出；仅 ADMIN 入口（R8 交付，待合 PR #19） |
 
 ## 下一迭代（排期待定）
 
@@ -59,3 +59,4 @@
 | 2026-12-24 | T04 完成：R5 交付 + R5.1 去租户修订；`mvnw verify` exit 0，L1 复核通过 | L1 |
 | 2026-12-24 | T05/T06/T07 完成：PR #18 → 56e8362；mvnw verify 99 例 + web check 25 例 + ci:check 全绿；L6 关闭 | L1 |
 | 2026-12-24 | R8 派单：W1 做 T11（管理员学员管理 API）、W2 做 T12（管理员前端）+ T08（学员仪表盘空状态） | L1 |
+| 2026-12-24 | R8 交付：T11（4 接口 + V11）+ T12（管理页）+ T08（仪表盘占位）；顺手修 db-migrate 缺 PasswordEncoder 导致迁移后进程非 0 退出的真 bug；citation reason 落 udit_logs.note | L1 |

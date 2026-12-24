@@ -7,7 +7,7 @@ import { useAuthStore } from '../stores/auth'
 declare module 'vue-router' {
   interface RouteMeta {
     requiresAuth?: boolean
-    requiredRole?: UserRole
+    requiresRole?: UserRole
     guestOnly?: boolean
   }
 }
@@ -35,7 +35,19 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.ADMIN_HOME,
     name: 'admin-home',
     component: () => import('../views/AdminHomeView.vue'),
-    meta: { requiresAuth: true, requiredRole: ROLE_ADMIN },
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_STUDENTS,
+    name: 'admin-students',
+    component: () => import('../views/admin/StudentListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: `${ROUTES.ADMIN_STUDENTS}/:id`,
+    name: 'admin-student-detail',
+    component: () => import('../views/admin/StudentDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {
     path: ROUTES.FORBIDDEN,
@@ -76,7 +88,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     }
 
     // 前端角色拦截仅用于体验，真正的权限边界在后端（/api/v1/admin/** 要求 ADMIN）。
-    if (to.meta.requiredRole && auth.role !== to.meta.requiredRole) {
+    if (to.meta.requiresRole && auth.role !== to.meta.requiresRole) {
       return { path: ROUTES.FORBIDDEN }
     }
 

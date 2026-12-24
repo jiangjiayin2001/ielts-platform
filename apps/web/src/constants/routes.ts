@@ -4,9 +4,14 @@ export const ROUTES = {
   REGISTER: '/register',
   STUDENT_HOME: '/app',
   ADMIN_HOME: '/admin',
-  FORBIDDEN: '/forbidden',
+  ADMIN_STUDENTS: '/admin/students',
+  FORBIDDEN: '/403',
   NOT_FOUND: '/not-found',
 } as const
+
+export function adminStudentDetailPath(studentId: string): string {
+  return `${ROUTES.ADMIN_STUDENTS}/${encodeURIComponent(studentId)}`
+}
 
 export const AUTH_ROUTES = [ROUTES.LOGIN, ROUTES.REGISTER] as const
 

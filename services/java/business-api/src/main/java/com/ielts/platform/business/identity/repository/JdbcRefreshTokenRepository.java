@@ -85,4 +85,13 @@ public class JdbcRefreshTokenRepository implements RefreshTokenRepository {
                 familyId.toString()
         );
     }
+
+    @Override
+    public int revokeAllForUser(UUID userId, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+                Timestamp.from(now),
+                userId.toString()
+        );
+    }
 }

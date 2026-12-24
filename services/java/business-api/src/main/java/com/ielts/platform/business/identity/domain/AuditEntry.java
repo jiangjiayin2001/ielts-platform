@@ -13,6 +13,7 @@ public record AuditEntry(
         String result,
         String ipAddress,
         String traceId,
+        String note,
         Instant createdAt
 ) {
     public static final String RESULT_SUCCESS = "SUCCESS";

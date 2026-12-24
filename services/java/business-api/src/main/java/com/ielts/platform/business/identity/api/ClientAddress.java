@@ -3,14 +3,14 @@ package com.ielts.platform.business.identity.api;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** Resolves a bounded client IP string for rate limiting and audit entries. */
-final class ClientAddress {
+public final class ClientAddress {
 
     private static final int MAX_LENGTH = 45;
 
     private ClientAddress() {
     }
 
-    static String resolve(HttpServletRequest request) {
+    public static String resolve(HttpServletRequest request) {
         String forwarded = firstHeaderValue(request.getHeader("X-Forwarded-For"));
         if (forwarded != null) {
             return truncate(forwarded);

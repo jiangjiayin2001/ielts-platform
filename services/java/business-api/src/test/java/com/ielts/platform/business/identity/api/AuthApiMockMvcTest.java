@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -220,6 +221,27 @@ class AuthApiMockMvcTest {
                 .isNotEqualTo(registered.read("$.data.refreshToken"));
         assertNoStore(result);
         assertNoSecrets(result.getResponse().getContentAsString(), PASSWORD);
+    }
+
+    @Test
+    void loginRecordsLastLoginAtOnlyOnSuccessfulLogin() throws Exception {
+        DocumentContext registered = assertSuccessEnvelope(
+                performPost("/api/v1/auth/register", registerBody(EMAIL, PASSWORD), CLIENT_IP)
+                        .andExpect(status().isCreated()).andReturn());
+        UUID userId = UUID.fromString(registered.read("$.data.user.id"));
+        assertThat(fakeUsers.lastLoginAtOf(userId)).as("register must not set last_login_at").isNull();
+
+        performPost("/api/v1/auth/login",
+                "{\"email\":\"" + EMAIL + "\",\"password\":\"WrongPass123!\"}", CLIENT_IP)
+                .andExpect(status().isUnauthorized());
+        assertThat(fakeUsers.lastLoginAtOf(userId)).as("failed login must not set last_login_at").isNull();
+
+        Instant beforeLogin = Instant.now().minusSeconds(1);
+        performPost("/api/v1/auth/login",
+                "{\"email\":\"" + EMAIL + "\",\"password\":\"" + PASSWORD + "\"}", CLIENT_IP)
+                .andExpect(status().isOk());
+        Instant recorded = fakeUsers.lastLoginAtOf(userId);
+        assertThat(recorded).isNotNull().isAfterOrEqualTo(beforeLogin).isBeforeOrEqualTo(Instant.now());
     }
 
     @Test
