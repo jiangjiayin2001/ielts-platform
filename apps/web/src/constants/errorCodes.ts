@@ -17,6 +17,8 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   NOT_FOUND: '请求的资源不存在',
   METHOD_NOT_ALLOWED: '不支持该请求方式',
   FORBIDDEN: '无权限访问该资源',
+  STUDENT_NOT_FOUND: '该学员不存在或已被移除',
+  EXPORT_TOO_LARGE: '数据量过大，请先缩小筛选范围',
   NETWORK_ERROR: '网络连接异常，请检查网络后重试',
   UNKNOWN_ERROR: '操作失败，请稍后重试',
 }
@@ -44,6 +46,8 @@ export const ERROR_CODES = {
   NOT_FOUND: 'NOT_FOUND',
   METHOD_NOT_ALLOWED: 'METHOD_NOT_ALLOWED',
   FORBIDDEN: 'FORBIDDEN',
+  STUDENT_NOT_FOUND: 'STUDENT_NOT_FOUND',
+  EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
   NETWORK_ERROR: 'NETWORK_ERROR',
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
 } as const satisfies Record<ClientErrorCode, ClientErrorCode>

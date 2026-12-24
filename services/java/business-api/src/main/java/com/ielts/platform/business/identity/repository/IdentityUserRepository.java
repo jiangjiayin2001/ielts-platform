@@ -2,6 +2,7 @@ package com.ielts.platform.business.identity.repository;
 
 import com.ielts.platform.business.identity.domain.UserAccount;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,4 +19,10 @@ public interface IdentityUserRepository {
      * @throws org.springframework.dao.DuplicateKeyException when the unique email index conflicts
      */
     UserAccount insert(UserAccount account);
+
+    /**
+     * Records the last successful login as a single UPDATE on {@code users.last_login_at}
+     * (V11). Failed logins must never call this method.
+     */
+    void updateLastLogin(UUID userId, Instant loggedInAt);
 }

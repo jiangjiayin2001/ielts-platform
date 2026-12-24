@@ -19,7 +19,8 @@ public class JdbcAuditLogRepository implements AuditLogRepository {
     public void record(AuditEntry entry) {
         jdbcTemplate.update(
                 "INSERT INTO audit_logs (id, actor_user_id, actor_role, action, target_user_id, "
-                        + "result, ip_address, trace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "result, ip_address, trace_id, note, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entry.id().toString(),
                 entry.actorUserId() == null ? null : entry.actorUserId().toString(),
                 entry.actorRole(),
@@ -28,6 +29,7 @@ public class JdbcAuditLogRepository implements AuditLogRepository {
                 entry.result(),
                 entry.ipAddress(),
                 entry.traceId(),
+                entry.note(),
                 Timestamp.from(entry.createdAt())
         );
     }

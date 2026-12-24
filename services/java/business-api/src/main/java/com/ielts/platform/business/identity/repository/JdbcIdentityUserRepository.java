@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -80,5 +81,14 @@ public class JdbcIdentityUserRepository implements IdentityUserRepository {
                 now
         );
         return account;
+    }
+
+    @Override
+    public void updateLastLogin(UUID userId, Instant loggedInAt) {
+        jdbcTemplate.update(
+                "UPDATE users SET last_login_at = ? WHERE id = ?",
+                Timestamp.from(loggedInAt),
+                userId.toString()
+        );
     }
 }

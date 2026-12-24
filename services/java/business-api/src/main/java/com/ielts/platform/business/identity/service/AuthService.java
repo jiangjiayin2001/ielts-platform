@@ -145,6 +145,8 @@ public class AuthService {
         rateLimiter.resetFailedLogin(clientIp, email);
         UserAccount user = candidate.get();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        // Successful login only: a failed login above never reaches this single UPDATE (V11).
+        userRepository.updateLastLogin(user.id(), now);
         AuthTokens tokens = issueTokens(user, UUID.randomUUID(), UUID.randomUUID(), now);
         auditLogger.record("LOGIN", user.id(), user.role().name(), user.id(),
                 AuditEntry.RESULT_SUCCESS, clientIp);

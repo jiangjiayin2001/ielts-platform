@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
@@ -19,8 +19,15 @@ async function onLogout() {
   <main class="page-shell">
     <section class="dashboard-card" aria-labelledby="admin-home-title">
       <p class="auth-eyebrow">IELTS Platform</p>
-      <h1 id="admin-home-title" class="auth-title">管理员工作台（占位）</h1>
-      <p class="auth-subtitle">管理功能将在后续迭代上线。</p>
+      <h1 id="admin-home-title" class="auth-title">管理员工作台</h1>
+      <p class="auth-subtitle">从下方入口进入管理功能。</p>
+
+      <nav class="dashboard-entries" aria-label="管理功能入口">
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_STUDENTS" data-testid="students-entry">
+          <strong class="entry-card__title">学员管理</strong>
+          <span class="entry-card__desc">查看学员列表、搜索筛选、停用或启用账号、导出 CSV。</span>
+        </RouterLink>
+      </nav>
 
       <div class="dashboard-meta">
         <div class="dashboard-meta-row">
@@ -39,3 +46,42 @@ async function onLogout() {
     </section>
   </main>
 </template>
+
+<style scoped>
+.dashboard-entries {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1.5rem 0 0;
+}
+
+.entry-card {
+  display: grid;
+  gap: 0.3rem;
+  padding: 1.1rem 1.2rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.entry-card:hover {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  text-decoration: none;
+}
+
+.entry-card__title {
+  color: var(--color-primary);
+  font-size: 1.02rem;
+}
+
+.entry-card__desc {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+</style>
