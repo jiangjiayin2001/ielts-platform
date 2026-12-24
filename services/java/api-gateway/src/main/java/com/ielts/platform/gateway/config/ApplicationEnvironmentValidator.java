@@ -1,4 +1,4 @@
-package com.ielts.platform.business.config;
+package com.ielts.platform.gateway.config;
 
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.env.Environment;
