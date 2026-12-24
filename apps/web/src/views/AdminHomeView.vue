@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 
-import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 
-const router = useRouter()
 const auth = useAuthStore()
-
-async function onLogout() {
-  await auth.logout()
-  await router.replace(ROUTES.LOGIN)
-}
 </script>
 
 <template>
@@ -51,10 +44,6 @@ async function onLogout() {
           <span class="dashboard-badge" data-testid="role">{{ roleLabel(auth.role) }}</span>
         </div>
       </div>
-
-      <AppButton type="button" variant="secondary" :loading="auth.isLoading" @click="onLogout">
-        退出登录
-      </AppButton>
     </section>
   </main>
 </template>

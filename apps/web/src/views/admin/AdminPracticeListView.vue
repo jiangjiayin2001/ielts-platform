@@ -20,7 +20,7 @@ import {
   adminSkillLabel,
 } from '../../constants/practiceAdmin'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../../constants/errorCodes'
-import { ROUTES, adminPracticeDetailPath } from '../../constants/routes'
+import { adminPracticeDetailPath } from '../../constants/routes'
 import { formatDateTime } from '../../utils/format'
 
 const items = ref<AdminPracticeQuestionSetSummary[]>([])
@@ -149,9 +149,6 @@ void loadQuestionSets()
         <h1 class="auth-title">{{ ADMIN_PRACTICE_TEXT.pageTitle }}</h1>
         <p class="admin-page__subtitle">{{ ADMIN_PRACTICE_TEXT.pageSubtitle }}</p>
       </div>
-      <RouterLink class="admin-page__link" :to="ROUTES.ADMIN_HOME">
-        {{ ADMIN_PRACTICE_TEXT.backToAdminHome }}
-      </RouterLink>
     </header>
 
     <div
@@ -333,11 +330,6 @@ void loadQuestionSets()
   margin: 0.5rem 0 0;
   color: var(--color-text-muted);
   font-size: 0.94rem;
-}
-
-.admin-page__link {
-  font-size: 0.92rem;
-  font-weight: 600;
 }
 
 .admin-card {

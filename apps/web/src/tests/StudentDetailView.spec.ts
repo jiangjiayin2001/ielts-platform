@@ -4,10 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import type { StudentDetail } from '../api/types'
+import AppShell from '../components/AppShell.vue'
 import { ERROR_CODES } from '../constants/errorCodes'
+import { ROLE_ADMIN } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
+import { useAuthStore } from '../stores/auth'
 import StudentDetailView from '../views/admin/StudentDetailView.vue'
-import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
+import {
+  errorEnvelope,
+  makeSession,
+  mockResponse,
+  stubFetch,
+  successEnvelope,
+} from './helpers/mockFetch'
 
 const STUDENT_ID = '7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33'
 
@@ -39,17 +48,22 @@ async function mountDetail(id = STUDENT_ID) {
   })
   await router.push(`${ROUTES.ADMIN_STUDENTS}/${id}`)
   await router.isReady()
-  const wrapper = mount(StudentDetailView, { global: { plugins: [pinia, router] } })
+  useAuthStore(pinia).setSession(makeSession(ROLE_ADMIN))
+  const wrapper = mount(AppShell, {
+    global: { plugins: [pinia, router] },
+    slots: { default: '<RouterView />' },
+  })
   await flushPromises()
   return { wrapper, router }
 }
 
 describe('管理员学员详情页', () => {
   afterEach(() => {
+    window.localStorage.clear()
     vi.unstubAllGlobals()
   })
 
-  it('STUDENT_NOT_FOUND 时展示“该学员不存在或已被移除”与返回列表入口', async () => {
+  it('STUDENT_NOT_FOUND 时展示“该学员不存在或已被移除”，菜单栏提供学员管理入口', async () => {
     const fetchMock = stubFetch(async () =>
       mockResponse({ status: 404, body: errorEnvelope(ERROR_CODES.STUDENT_NOT_FOUND) }),
     )
@@ -59,9 +73,9 @@ describe('管理员学员详情页', () => {
     expect(wrapper.find('[data-testid="student-not-found"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="not-found-message"]').text()).toBe('该学员不存在或已被移除')
     expect(wrapper.text()).not.toContain('Sensitive English')
-    expect(wrapper.get('[data-testid="back-to-list"]').attributes('href')).toBe(
-      ROUTES.ADMIN_STUDENTS,
-    )
+    const studentsMenu = wrapper.get('[data-testid="shell-menu-/admin/students"]')
+    expect(studentsMenu.text()).toBe('学员管理')
+    expect(studentsMenu.attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-testid="detail-displayName"]').exists()).toBe(false)
   })
 

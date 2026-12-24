@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, onMounted } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
@@ -8,7 +8,6 @@ import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
 
-const router = useRouter()
 const auth = useAuthStore()
 
 const accountEmail = computed(() => auth.user?.email ?? EMPTY_PLACEHOLDER)
@@ -27,10 +26,12 @@ const learningMetrics = [
 
 const quickActions = ['开始背单词', '阅读训练', '口语练习'] as const
 
-async function onLogout() {
-  await auth.logout()
-  await router.replace(ROUTES.LOGIN)
-}
+// 登录与注册响应只带 UserSummary，按需向 /me 补全时区等资料，避免账号卡片显示「—」。
+onMounted(() => {
+  if (!('timezone' in (auth.user ?? {}))) {
+    void auth.loadMe().catch(() => undefined)
+  }
+})
 </script>
 
 <template>
@@ -60,15 +61,6 @@ async function onLogout() {
           <span data-testid="account-timezone">{{ accountTimezone }}</span>
         </div>
       </div>
-      <AppButton
-        type="button"
-        variant="secondary"
-        data-testid="logout-button"
-        :loading="auth.isLoading"
-        @click="onLogout"
-      >
-        退出登录
-      </AppButton>
     </section>
 
     <section class="home-card" aria-labelledby="overview-title" data-testid="overview-card">

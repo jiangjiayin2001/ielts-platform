@@ -346,7 +346,6 @@ onBeforeUnmount(clearSearchTimer)
         <p class="auth-eyebrow">管理后台</p>
         <h1 class="auth-title">学员管理</h1>
       </div>
-      <RouterLink class="admin-page__link" :to="ROUTES.ADMIN_HOME">返回管理员首页</RouterLink>
     </header>
 
     <p
@@ -611,11 +610,6 @@ onBeforeUnmount(clearSearchTimer)
   gap: 0.75rem;
   align-items: flex-end;
   justify-content: space-between;
-}
-
-.admin-page__link {
-  font-size: 0.92rem;
-  font-weight: 600;
 }
 
 .admin-card {

@@ -35,13 +35,7 @@ onMounted(loadHistory)
 <template>
   <main class="practice">
     <header class="practice__header">
-      <RouterLink
-        class="practice__back"
-        :to="ROUTES.STUDENT_PRACTICE"
-        data-testid="practice-history-back"
-      >
-        返回练习中心
-      </RouterLink>
+      <p class="auth-eyebrow">历史成绩</p>
       <h1 class="auth-title">练习历史</h1>
     </header>
 
@@ -108,16 +102,6 @@ onMounted(loadHistory)
 .practice__header {
   display: grid;
   gap: 0.4rem;
-}
-
-.practice__back {
-  color: var(--color-text-subtle);
-  font-size: 0.88rem;
-  text-decoration: none;
-}
-
-.practice__back:hover {
-  color: var(--color-text);
 }
 
 .home-card {

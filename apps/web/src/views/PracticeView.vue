@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import AppButton from '../components/AppButton.vue'
 import { ApiClientError } from '../api/http'
@@ -13,12 +12,16 @@ import {
   type SubmitAnswer,
 } from '../api/practice'
 import {
+  PRACTICE_DISPLAY_DURATION_SECONDS,
+  PRACTICE_OPTION_LABELS,
+  PRACTICE_TRUE_FALSE_LABELS,
   PRACTICE_VIEW_STATE,
+  formatPracticeAnswer,
   questionTypeLabel,
   skillLabel,
   type PracticeViewState,
 } from '../constants/practice'
-import { ROUTES } from '../constants/routes'
+import { formatElapsedSeconds } from '../utils/format'
 
 const viewState = ref<PracticeViewState>(PRACTICE_VIEW_STATE.LIST)
 const questionSets = ref<QuestionSetSummary[]>([])
@@ -28,6 +31,11 @@ const answers = ref<Record<string, string>>({})
 const isLoading = ref(false)
 const errorMessage = ref('')
 const startedAtMs = ref(0)
+const currentIndex = ref(0)
+const remainingSeconds = ref(PRACTICE_DISPLAY_DURATION_SECONDS)
+const answerSheetOpen = ref(false)
+
+let timerId: ReturnType<typeof setInterval> | null = null
 
 const answeredCount = computed(() =>
   session.value
@@ -35,9 +43,55 @@ const answeredCount = computed(() =>
     : 0,
 )
 const totalQuestions = computed(() => session.value?.questions.length ?? 0)
-const canSubmit = computed(
-  () => totalQuestions.value > 0 && answeredCount.value === totalQuestions.value,
-)
+const unansweredCount = computed(() => Math.max(0, totalQuestions.value - answeredCount.value))
+const canSubmit = computed(() => totalQuestions.value > 0 && unansweredCount.value === 0)
+const activeSetTitle = computed(() => {
+  const match = questionSets.value.find((set) => set.id === session.value?.session.questionSetId)
+  return match?.title ?? '正在练习'
+})
+const questionsById = computed(() => {
+  const map = new Map<string, PracticeQuestion>()
+  for (const question of session.value?.questions ?? []) map.set(question.id, question)
+  return map
+})
+
+function displayAnswer(answer: string | null, questionId: string): string {
+  return formatPracticeAnswer(answer, questionsById.value.get(questionId))
+}
+
+function optionBadge(index: number): string {
+  return PRACTICE_OPTION_LABELS[index] ?? String.fromCharCode(65 + index)
+}
+
+function optionText(question: PracticeQuestion, option: string): string {
+  if (question.type !== 'TRUE_FALSE_NOT_GIVEN') return option
+  return PRACTICE_TRUE_FALSE_LABELS[option] ?? option
+}
+
+function isAnswered(questionId: string): boolean {
+  return (answers.value[questionId] ?? '').trim() !== ''
+}
+
+function stopTimer(): void {
+  if (timerId !== null) {
+    clearInterval(timerId)
+    timerId = null
+  }
+}
+
+function startTimer(): void {
+  stopTimer()
+  remainingSeconds.value = PRACTICE_DISPLAY_DURATION_SECONDS
+  timerId = setInterval(() => {
+    if (remainingSeconds.value > 0) remainingSeconds.value -= 1
+  }, 1000)
+}
+
+watch(viewState, (state) => {
+  if (state !== PRACTICE_VIEW_STATE.ANSWERING) stopTimer()
+})
+
+onUnmounted(stopTimer)
 
 function resolveErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
@@ -64,7 +118,10 @@ async function startPractice(questionSetId: string) {
     answers.value = {}
     result.value = null
     startedAtMs.value = Date.now()
+    currentIndex.value = 0
+    answerSheetOpen.value = false
     viewState.value = PRACTICE_VIEW_STATE.ANSWERING
+    startTimer()
   } catch (error) {
     errorMessage.value = resolveErrorMessage(error)
   } finally {
@@ -72,16 +129,23 @@ async function startPractice(questionSetId: string) {
   }
 }
 
+function goToQuestion(index: number) {
+  if (!session.value) return
+  const lastIndex = session.value.questions.length - 1
+  currentIndex.value = Math.min(Math.max(index, 0), lastIndex)
+  answerSheetOpen.value = false
+}
+
 function selectOption(question: PracticeQuestion, option: string) {
   // 选项以 A/B/C 形式回传，与 answer_json 的规范答案保持一致。
   const index = question.options.indexOf(option)
-  const key = index >= 0 ? String.fromCharCode(65 + index) : option
+  const key = index >= 0 ? optionBadge(index) : option
   answers.value = { ...answers.value, [question.id]: key }
 }
 
 function isOptionSelected(question: PracticeQuestion, option: string): boolean {
   const index = question.options.indexOf(option)
-  const key = index >= 0 ? String.fromCharCode(65 + index) : option
+  const key = index >= 0 ? optionBadge(index) : option
   return (answers.value[question.id] ?? '') === key
 }
 
@@ -104,6 +168,7 @@ async function submitPractice() {
       payload,
       elapsedSeconds,
     )
+    stopTimer()
     viewState.value = PRACTICE_VIEW_STATE.RESULT
   } catch (error) {
     errorMessage.value = resolveErrorMessage(error)
@@ -113,6 +178,7 @@ async function submitPractice() {
 }
 
 function backToList() {
+  stopTimer()
   viewState.value = PRACTICE_VIEW_STATE.LIST
   session.value = null
   result.value = null
@@ -126,20 +192,6 @@ onMounted(loadQuestionSets)
 
 <template>
   <main class="practice">
-    <header class="practice__header">
-      <RouterLink class="practice__back" :to="ROUTES.STUDENT_HOME">← 返回个人空间</RouterLink>
-      <div class="practice__nav">
-        <h1 class="auth-title">练习中心</h1>
-        <RouterLink
-          class="practice__history-entry"
-          :to="ROUTES.STUDENT_PRACTICE_HISTORY"
-          data-testid="practice-history-entry"
-        >
-          查看历史成绩
-        </RouterLink>
-      </div>
-    </header>
-
     <p v-if="errorMessage" class="practice__error" role="alert" data-testid="practice-error">
       {{ errorMessage }}
     </p>
@@ -150,7 +202,10 @@ onMounted(loadQuestionSets)
       aria-labelledby="sets-title"
       data-testid="practice-set-list"
     >
-      <h2 id="sets-title" class="home-card__title">选择练习</h2>
+      <header class="practice__header">
+        <p class="auth-eyebrow">练习中心</p>
+        <h1 id="sets-title" class="auth-title">选择一套练习</h1>
+      </header>
       <p v-if="isLoading" class="practice__hint">加载中…</p>
       <p v-else-if="questionSets.length === 0" class="practice__hint" data-testid="practice-empty">
         暂无可用练习，请稍后再来
@@ -182,105 +237,210 @@ onMounted(loadQuestionSets)
 
     <section
       v-else-if="viewState === PRACTICE_VIEW_STATE.ANSWERING && session"
-      class="home-card"
-      aria-labelledby="answering-title"
+      class="exam"
+      aria-labelledby="exam-title"
       data-testid="practice-answering"
     >
-      <h2 id="answering-title" class="home-card__title">
-        答题进度 {{ answeredCount }} / {{ totalQuestions }}
-      </h2>
+      <header class="exam__status">
+        <div class="exam__status-inner">
+          <h1 id="exam-title" class="exam__title" data-testid="exam-title">{{ activeSetTitle }}</h1>
+          <div class="exam__status-right">
+            <span class="exam__timer" data-testid="exam-timer">
+              剩余时间 {{ formatElapsedSeconds(remainingSeconds) }}
+            </span>
+            <span class="exam__progress" data-testid="exam-progress">
+              已答 {{ answeredCount }} / {{ totalQuestions }}
+            </span>
+          </div>
+        </div>
+      </header>
 
-      <ol class="practice__questions">
+      <ol class="exam__questions">
         <li
-          v-for="question in session.questions"
+          v-for="(question, index) in session.questions"
+          v-show="index === currentIndex"
           :key="question.id"
-          class="practice__question"
+          class="exam__question"
           data-testid="practice-question"
         >
-          <p class="practice__prompt">
-            <span class="practice__badge">{{ question.seq }}</span>
-            {{ question.prompt }}
-            <small class="practice__type">{{ questionTypeLabel(question.type) }}</small>
-          </p>
-          <div v-if="question.options.length > 0" class="practice__options">
-            <button
-              v-for="option in question.options"
-              :key="option"
-              type="button"
-              class="practice__option"
-              :class="{ 'practice__option--selected': isOptionSelected(question, option) }"
-              @click="selectOption(question, option)"
-            >
-              {{ option }}
-            </button>
+          <div class="exam__passage">
+            <p class="exam__prompt-meta">
+              <span class="practice__badge">{{ question.seq }}</span>
+              <span>{{ questionTypeLabel(question.type) }}</span>
+            </p>
+            <p class="exam__prompt">{{ question.prompt }}</p>
           </div>
-          <input
-            v-else
-            class="practice__input"
-            type="text"
-            maxlength="500"
-            placeholder="填写你的答案"
-            :value="answers[question.id] ?? ''"
-            @input="setFreeText(question.id, ($event.target as HTMLInputElement).value)"
-          />
+          <div class="exam__answer">
+            <div v-if="question.options.length > 0" class="practice__options">
+              <button
+                v-for="(option, optionIndex) in question.options"
+                :key="option"
+                type="button"
+                class="practice__option"
+                :class="{ 'practice__option--selected': isOptionSelected(question, option) }"
+                :aria-pressed="isOptionSelected(question, option)"
+                @click="selectOption(question, option)"
+              >
+                <span
+                  v-if="question.type === 'SINGLE_CHOICE'"
+                  class="practice__option-badge"
+                  aria-hidden="true"
+                >
+                  {{ optionBadge(optionIndex) }}
+                </span>
+                <span class="practice__option-text">{{ optionText(question, option) }}</span>
+                <span v-if="isOptionSelected(question, option)" class="practice__option-mark">
+                  ✓ 已选
+                </span>
+              </button>
+            </div>
+            <input
+              v-else
+              class="practice__input"
+              type="text"
+              maxlength="500"
+              placeholder="填写你的答案"
+              :value="answers[question.id] ?? ''"
+              @input="setFreeText(question.id, ($event.target as HTMLInputElement).value)"
+            />
+          </div>
         </li>
       </ol>
 
-      <div class="practice__actions">
-        <AppButton
-          type="button"
-          :loading="isLoading"
-          :disabled="!canSubmit"
-          data-testid="practice-submit"
-          @click="submitPractice"
-        >
-          提交答案
-        </AppButton>
-        <p v-if="!canSubmit" class="practice__hint">请先完成全部题目再提交</p>
-      </div>
+      <footer class="exam__actions">
+        <div class="exam__actions-inner">
+          <div class="exam__pager">
+            <AppButton
+              type="button"
+              variant="secondary"
+              class="exam__action-btn"
+              :disabled="currentIndex === 0"
+              data-testid="exam-prev"
+              @click="goToQuestion(currentIndex - 1)"
+            >
+              上一题
+            </AppButton>
+            <AppButton
+              type="button"
+              variant="secondary"
+              class="exam__action-btn"
+              :disabled="currentIndex >= totalQuestions - 1"
+              data-testid="exam-next"
+              @click="goToQuestion(currentIndex + 1)"
+            >
+              下一题
+            </AppButton>
+          </div>
+
+          <div class="exam__sheet-wrap">
+            <button
+              type="button"
+              class="exam__sheet-toggle"
+              :aria-expanded="answerSheetOpen"
+              data-testid="exam-sheet-toggle"
+              @click="answerSheetOpen = !answerSheetOpen"
+            >
+              答题卡
+            </button>
+            <div v-if="answerSheetOpen" class="exam__sheet" data-testid="exam-sheet">
+              <button
+                v-for="(question, index) in session.questions"
+                :key="question.id"
+                type="button"
+                class="exam__sheet-cell"
+                :class="{
+                  'exam__sheet-cell--answered': isAnswered(question.id),
+                  'exam__sheet-cell--current': index === currentIndex,
+                }"
+                :aria-label="`第 ${question.seq} 题${isAnswered(question.id) ? '，已作答' : '，未作答'}`"
+                :data-testid="`exam-sheet-cell-${index}`"
+                @click="goToQuestion(index)"
+              >
+                {{ question.seq }}
+              </button>
+            </div>
+          </div>
+
+          <div class="exam__submit-wrap">
+            <AppButton
+              type="button"
+              class="exam__action-btn"
+              :loading="isLoading"
+              :disabled="!canSubmit"
+              data-testid="practice-submit"
+              @click="submitPractice"
+            >
+              交卷
+            </AppButton>
+            <p v-if="!canSubmit" class="exam__hint" data-testid="exam-unanswered">
+              还有 {{ unansweredCount }} 题未作答
+            </p>
+          </div>
+        </div>
+      </footer>
     </section>
 
     <section
       v-else-if="viewState === PRACTICE_VIEW_STATE.RESULT && result"
-      class="home-card"
+      class="home-card exam-result"
       aria-labelledby="result-title"
       data-testid="practice-result"
     >
-      <h2 id="result-title" class="home-card__title">练习结果</h2>
-      <div class="practice__score">
-        <strong data-testid="practice-score"
-          >{{ result.result.correctCount }} / {{ result.result.totalQuestions }}</strong
-        >
-        <span class="practice__meta">正确率 {{ result.result.scorePercent }}%</span>
+      <div class="exam-result__summary">
+        <div>
+          <p class="auth-eyebrow">练习结果</p>
+          <h1 id="result-title" class="auth-title">本次成绩</h1>
+        </div>
+        <div class="exam-result__score">
+          <strong data-testid="practice-score">
+            {{ result.result.correctCount }} / {{ result.result.totalQuestions }}
+          </strong>
+          <span class="practice__meta">正确率 {{ result.result.scorePercent }}%</span>
+        </div>
+      </div>
+      <div
+        class="exam-result__bar"
+        role="progressbar"
+        aria-label="正确率"
+        :aria-valuenow="result.result.scorePercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <span :style="{ width: `${result.result.scorePercent}%` }" />
       </div>
 
-      <ol class="practice__questions">
+      <ol class="exam-result__items">
         <li
           v-for="item in result.items"
           :key="item.questionId"
-          class="practice__question"
+          class="exam-result__item"
+          :class="item.correct ? 'exam-result__item--correct' : 'exam-result__item--wrong'"
           data-testid="practice-result-item"
         >
-          <p class="practice__prompt">
+          <div class="exam-result__item-head">
             <span class="practice__badge">{{ item.seq }}</span>
-            {{ item.prompt }}
+            <p class="exam-result__prompt">{{ item.prompt }}</p>
             <span
               class="practice__verdict"
               :class="item.correct ? 'practice__verdict--correct' : 'practice__verdict--wrong'"
             >
               {{ item.correct ? '正确' : '错误' }}
             </span>
+          </div>
+          <p class="exam-result__answer">
+            你的答案：{{ displayAnswer(item.givenAnswer, item.questionId) || '未作答' }}
           </p>
-          <p class="practice__meta">你的答案：{{ item.givenAnswer ?? '未作答' }}</p>
-          <p v-if="!item.correct" class="practice__meta">正确答案：{{ item.correctAnswer }}</p>
-          <p v-if="item.explanation" class="practice__explanation">{{ item.explanation }}</p>
+          <p v-if="!item.correct" class="exam-result__answer">
+            正确答案：{{ displayAnswer(item.correctAnswer, item.questionId) }}
+          </p>
+          <p v-if="item.explanation" class="exam-result__explanation">{{ item.explanation }}</p>
         </li>
       </ol>
 
       <div class="practice__actions">
-        <AppButton type="button" data-testid="practice-again" @click="backToList"
-          >再练一组</AppButton
-        >
+        <AppButton type="button" data-testid="practice-again" @click="backToList">
+          再练一组
+        </AppButton>
       </div>
     </section>
   </main>
@@ -290,43 +450,14 @@ onMounted(loadQuestionSets)
 .practice {
   display: grid;
   gap: 1.25rem;
-  width: min(100%, 52rem);
+  width: min(100%, 76rem);
   margin: 0 auto;
-  padding: clamp(1rem, 4vw, 2.5rem);
+  padding: clamp(1rem, 3vw, 2rem);
 }
 
 .practice__header {
   display: grid;
-  gap: 0.4rem;
-}
-
-.practice__back {
-  color: var(--color-text-subtle);
-  font-size: 0.88rem;
-  text-decoration: none;
-}
-
-.practice__back:hover {
-  color: var(--color-text);
-}
-
-.practice__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.practice__history-entry {
-  color: var(--color-accent, #4f46e5);
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.practice__history-entry:hover {
-  text-decoration: underline;
+  gap: 0.35rem;
 }
 
 .home-card {
@@ -337,11 +468,6 @@ onMounted(loadQuestionSets)
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
-}
-
-.home-card__title {
-  margin: 0;
-  font-size: 1.1rem;
 }
 
 .practice__sets {
@@ -363,6 +489,11 @@ onMounted(loadQuestionSets)
   border-radius: var(--radius-md);
 }
 
+.practice__set .app-button {
+  width: auto;
+  min-width: 8rem;
+}
+
 .practice__meta {
   margin: 0.25rem 0 0;
   color: var(--color-text-subtle);
@@ -378,13 +509,312 @@ onMounted(loadQuestionSets)
 .practice__error {
   margin: 0;
   padding: 0.75rem 1rem;
-  color: var(--color-danger, #b42318);
-  background: var(--color-danger-surface, #fef3f2);
-  border: 1px solid var(--color-danger-border, #fecdca);
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
   border-radius: var(--radius-md);
 }
 
-.practice__questions {
+.practice__badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+}
+
+.exam__status {
+  position: sticky;
+  top: var(--app-shell-height);
+  z-index: 30;
+  color: var(--color-exam-bar-text);
+  background: var(--color-exam-bar);
+  border-radius: var(--radius-md);
+}
+
+.exam__status-inner {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.25rem;
+}
+
+.exam__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.exam__status-right {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam__timer {
+  color: var(--color-exam-bar-muted);
+}
+
+.exam__progress {
+  font-weight: 700;
+}
+
+.exam__questions {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exam__question {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.exam__passage,
+.exam__answer {
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.exam__passage {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.exam__prompt-meta {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  color: var(--color-text-subtle);
+  font-size: 0.85rem;
+}
+
+.exam__prompt {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1.0625rem;
+  line-height: 1.8;
+}
+
+.practice__options {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.practice__option {
+  display: flex;
+  gap: 0.85rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  color: var(--color-text);
+  text-align: left;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.practice__option:hover {
+  background: var(--color-exam-hover);
+}
+
+.practice__option--selected {
+  color: var(--color-primary);
+  font-weight: 600;
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.practice__option-badge {
+  display: inline-flex;
+  flex: 0 0 2rem;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+}
+
+.practice__option--selected .practice__option-badge {
+  color: var(--color-surface);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.practice__option-text {
+  flex: 1 1 auto;
+  line-height: 1.6;
+}
+
+.practice__option-mark {
+  color: var(--color-primary);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.practice__input {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+}
+
+.exam__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.exam__actions-inner {
+  display: flex;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+}
+
+.exam__pager,
+.exam__submit-wrap {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.exam__action-btn {
+  width: auto;
+  min-width: 6.5rem;
+  padding: 0.6rem 1.1rem;
+}
+
+.exam__sheet-wrap {
+  position: relative;
+}
+
+.exam__sheet-toggle {
+  padding: 0.6rem 1.1rem;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exam__sheet {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.6rem);
+  z-index: 35;
+  display: grid;
+  grid-template-columns: repeat(5, 2.4rem);
+  gap: 0.5rem;
+  padding: 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.exam__sheet-cell {
+  width: 2.4rem;
+  height: 2.4rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exam__sheet-cell--answered {
+  color: var(--color-surface);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.exam__sheet-cell--current {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.exam__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.86rem;
+}
+
+.exam-result__summary {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.exam-result__score {
+  display: flex;
+  gap: 0.85rem;
+  align-items: baseline;
+}
+
+.exam-result__score strong {
+  color: var(--color-primary);
+  font-size: 2.25rem;
+  line-height: 1.1;
+}
+
+.exam-result__bar {
+  height: 0.65rem;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.exam-result__bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+
+.exam-result__items {
   display: grid;
   gap: 1rem;
   margin: 0;
@@ -392,69 +822,51 @@ onMounted(loadQuestionSets)
   list-style: none;
 }
 
-.practice__question {
+.exam-result__item {
   display: grid;
-  gap: 0.6rem;
-  padding: 1rem;
-  background: var(--color-surface-muted);
+  gap: 0.55rem;
+  padding: 1rem 1.15rem;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
 }
 
-.practice__prompt {
+.exam-result__item--correct {
+  border-left-color: var(--color-success);
+}
+
+.exam-result__item--wrong {
+  border-left-color: var(--color-danger);
+}
+
+.exam-result__item-head {
   display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
+  gap: 0.65rem;
+  align-items: flex-start;
+}
+
+.exam-result__prompt {
+  flex: 1 1 auto;
   margin: 0;
-  line-height: 1.6;
+  font-size: 1.0625rem;
+  line-height: 1.75;
 }
 
-.practice__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  color: var(--color-text-subtle);
-  font-size: 0.8rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+.exam-result__answer {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.94rem;
 }
 
-.practice__type {
-  color: var(--color-text-subtle);
-  font-size: 0.78rem;
-}
-
-.practice__options {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.practice__option {
-  padding: 0.6rem 0.85rem;
-  color: var(--color-text);
-  text-align: left;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.practice__option:hover {
-  border-color: var(--color-border-strong, #cbd5e1);
-}
-
-.practice__option--selected {
-  background: var(--color-accent-surface, #eef2ff);
-  border-color: var(--color-accent, #4f46e5);
-}
-
-.practice__input {
-  padding: 0.6rem 0.85rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+.exam-result__explanation {
+  margin: 0.25rem 0 0;
+  padding: 0.75rem 0.9rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  line-height: 1.65;
 }
 
 .practice__actions {
@@ -464,36 +876,33 @@ onMounted(loadQuestionSets)
   align-items: center;
 }
 
-.practice__score {
-  display: flex;
-  gap: 0.75rem;
-  align-items: baseline;
-}
-
-.practice__score strong {
-  font-size: 1.8rem;
+.practice__actions .app-button {
+  width: auto;
+  min-width: 9rem;
 }
 
 .practice__verdict {
-  padding: 0.1rem 0.5rem;
-  font-size: 0.78rem;
+  flex: 0 0 auto;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 700;
   border-radius: 999px;
 }
 
 .practice__verdict--correct {
-  color: #067647;
-  background: #ecfdf3;
+  color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .practice__verdict--wrong {
-  color: #b42318;
-  background: #fef3f2;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
 }
 
-.practice__explanation {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.88rem;
-  line-height: 1.6;
+@media (min-width: 900px) {
+  .exam__question {
+    grid-template-columns: minmax(0, 1.2fr) minmax(20rem, 0.8fr);
+    gap: 1.5rem;
+  }
 }
 </style>

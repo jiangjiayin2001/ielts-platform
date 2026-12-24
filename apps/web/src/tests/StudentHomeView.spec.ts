@@ -6,7 +6,13 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import StudentHomeView from '../views/StudentHomeView.vue'
-import { makeSession, mockResponse, stubFetch } from './helpers/mockFetch'
+import {
+  makeSession,
+  makeUser,
+  mockResponse,
+  stubFetch,
+  successEnvelope,
+} from './helpers/mockFetch'
 
 async function mountHome() {
   const pinia = createPinia()
@@ -65,21 +71,43 @@ describe('学员首页仪表盘', () => {
     }
   })
 
-  it('我的账号展示资料；退出登录调用 logout 接口并回到登录页', async () => {
-    const fetchMock = stubFetch(async () => mockResponse({ status: 204 }))
-    const { wrapper, router, auth } = await mountHome()
+  it('我的账号展示资料，时区显示中文名', async () => {
+    const { wrapper } = await mountHome()
 
     expect(wrapper.get('[data-testid="display-name"]').text()).toBe('小明')
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe('learner@example.com')
     expect(wrapper.get('[data-testid="role"]').text()).toBe('学员')
     expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
+  })
 
-    await wrapper.get('[data-testid="logout-button"]').trigger('click')
+  it('注册后会话资料缺少时区时按需读取 /me 并展示中文时区', async () => {
+    const session = makeSession()
+    const user = makeUser()
+    const summaryUser = {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      status: user.status,
+      role: user.role,
+      createdAt: user.createdAt,
+    }
+    const fetchMock = stubFetch(async () =>
+      mockResponse({ body: successEnvelope({ user: makeUser() }) }),
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: ROUTES.STUDENT_HOME, component: StudentHomeView }],
+    })
+    await router.push(ROUTES.STUDENT_HOME)
+    await router.isReady()
+    useAuthStore(pinia).setSession({ ...session, user: summaryUser })
+    const wrapper = mount(StudentHomeView, { global: { plugins: [pinia, router] } })
     await flushPromises()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/auth/logout')
-    expect(auth.isAuthenticated).toBe(false)
-    expect(router.currentRoute.value.path).toBe(ROUTES.LOGIN)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/me')
+    expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
   })
 })

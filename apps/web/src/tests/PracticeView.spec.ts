@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -127,6 +127,8 @@ async function answerAll(wrapper: PracticeWrapper) {
 }
 
 describe('学员练习页', () => {
+  enableAutoUnmount(afterEach)
+
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -142,8 +144,8 @@ describe('学员练习页', () => {
 
     expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/practice/question-sets')
     expect(fetchMock.mock.calls[0][1]?.method).toBe('GET')
-    expect(wrapper.get('.practice__back').attributes('href')).toBe(ROUTES.STUDENT_HOME)
-    expect(wrapper.get('h1').text()).toBe('练习中心')
+    expect(wrapper.find('.practice__back').exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('选择一套练习')
 
     const sets = wrapper.findAll('[data-testid="practice-set"]')
     expect(sets).toHaveLength(2)
@@ -188,26 +190,32 @@ describe('学员练习页', () => {
 
     expect(wrapper.find('[data-testid="practice-answering"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="practice-set-list"]').exists()).toBe(false)
-    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 0 / 2')
+    expect(wrapper.get('[data-testid="exam-title"]').text()).toBe('阅读真题精练 A')
+    expect(wrapper.get('[data-testid="exam-timer"]').text()).toContain('剩余时间')
+    expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 0 / 2')
     expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('请先完成全部题目再提交')
+    expect(wrapper.get('[data-testid="exam-unanswered"]').text()).toBe('还有 2 题未作答')
     expect(wrapper.text()).toContain('单选题')
     expect(wrapper.text()).toContain('简答题')
 
     const questions = wrapper.findAll('[data-testid="practice-question"]')
     expect(questions).toHaveLength(2)
     const beta = questions[0].findAll('.practice__option')[1]
+    expect(beta.attributes('aria-pressed')).toBe('false')
     await beta.trigger('click')
     expect(beta.classes()).toContain('practice__option--selected')
-    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 1 / 2')
+    expect(beta.attributes('aria-pressed')).toBe('true')
+    expect(beta.text()).toContain('✓ 已选')
+    expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 1 / 2')
     expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
 
     await questions[1].get('input').setValue('   ')
-    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 1 / 2')
+    expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 1 / 2')
+    expect(wrapper.get('[data-testid="exam-unanswered"]').text()).toBe('还有 1 题未作答')
     expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
 
     await questions[1].get('input').setValue('  anxiety  ')
-    expect(wrapper.get('.home-card__title').text()).toBe('答题进度 2 / 2')
+    expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 2 / 2')
     expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
 
     await wrapper.get('[data-testid="practice-submit"]').trigger('click')
@@ -247,7 +255,7 @@ describe('学员练习页', () => {
     const items = wrapper.findAll('[data-testid="practice-result-item"]')
     expect(items).toHaveLength(2)
     expect(items[0].text()).toContain('正确')
-    expect(items[0].text()).toContain('你的答案：B')
+    expect(items[0].text()).toContain('你的答案：Beta')
     expect(items[0].text()).not.toContain('正确答案：')
     expect(items[0].text()).toContain('第二段明确提到该观点')
     expect(items[1].text()).toContain('错误')
@@ -309,5 +317,87 @@ describe('学员练习页', () => {
     )
     expect(wrapper.find('[data-testid="practice-answering"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Sensitive English backend message')
+  })
+
+  it('判断题结果把英文答案映射成中文并保留英文提示，你的答案与正确答案口径一致', async () => {
+    const judgementSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-j',
+          seq: 1,
+          type: 'TRUE_FALSE_NOT_GIVEN',
+          prompt: '文中提到该城市位于海边',
+          options: ['TRUE', 'FALSE', 'NOT GIVEN'],
+        },
+      ],
+    })
+    const judgementResult = makeResultData({
+      items: [
+        {
+          questionId: 'q-j',
+          seq: 1,
+          prompt: '文中提到该城市位于海边',
+          givenAnswer: 'A',
+          correctAnswer: 'NOT GIVEN',
+          correct: false,
+          explanation: '原文并未提及',
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(judgementSession) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(judgementResult) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.findAll('[data-testid="practice-question"]')[0].text()).toContain('正确（TRUE）')
+    await wrapper.get('[data-testid="practice-question"] .practice__option').trigger('click')
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    const item = wrapper.get('[data-testid="practice-result-item"]')
+    expect(item.text()).toContain('你的答案：正确（TRUE）')
+    expect(item.text()).toContain('正确答案：未提及（NOT GIVEN）')
+    expect(item.text()).not.toContain('你的答案：A')
+    expect(item.text()).not.toContain('正确答案：C')
+  })
+
+  it('答题卡展示已答状态并支持跳题，上一题与下一题可用', async () => {
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.get('[data-testid="exam-prev"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="exam-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="exam-prev"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="exam-next"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="exam-sheet-toggle"]').trigger('click')
+    expect(wrapper.findAll('[data-testid^="exam-sheet-cell-"]')).toHaveLength(2)
+    const firstCell = wrapper.get('[data-testid="exam-sheet-cell-0"]')
+    expect(firstCell.classes()).not.toContain('exam__sheet-cell--answered')
+    await wrapper.get('[data-testid="exam-sheet-cell-0"]').trigger('click')
+    expect(wrapper.find('[data-testid="exam-sheet"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="practice-question"]')[0].isVisible()).toBe(true)
+    await wrapper.get('[data-testid="practice-question"] .practice__option').trigger('click')
+    await wrapper.get('[data-testid="exam-sheet-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="exam-sheet-cell-0"]').classes()).toContain(
+      'exam__sheet-cell--answered',
+    )
+    await wrapper.get('[data-testid="exam-sheet-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="exam-sheet"]').exists()).toBe(false)
   })
 })

@@ -89,9 +89,7 @@ describe('管理员题库详情页', () => {
     expect(wrapper.get('[data-testid="detail-title"]').text()).toBe('阅读真题精练 A')
     expect(wrapper.get('[data-testid="detail-skill"]').text()).toBe('阅读')
     expect(wrapper.get('[data-testid="detail-questionCount"]').text()).toBe('3 题')
-    expect(wrapper.get('[data-testid="back-to-list"]').attributes('href')).toBe(
-      ROUTES.ADMIN_PRACTICE,
-    )
+    expect(wrapper.find('[data-testid="back-to-list"]').exists()).toBe(false)
 
     const rows = wrapper.findAll('[data-testid="question-row"]')
     expect(rows).toHaveLength(3)
@@ -256,5 +254,50 @@ describe('管理员题库详情页', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('[data-testid="answer-error"]').text()).toBe('请选择正确答案')
+  })
+
+  it('单选题选项区有正确答案提示文案，且每个圆点带可访问名称', async () => {
+    stubFetch(async () => detailResponse())
+    const { wrapper } = await mountDetail()
+
+    expect(wrapper.get('[data-testid="correct-option-hint"]').text()).toBe(
+      '点左侧圆点，选出这题的正确答案',
+    )
+    expect(wrapper.get('[data-testid="correct-option-A"]').attributes('aria-label')).toBe(
+      '把选项 A 设为正确答案',
+    )
+    expect(wrapper.get('[data-testid="correct-option-B"]').attributes('aria-label')).toBe(
+      '把选项 B 设为正确答案',
+    )
+  })
+
+  it('题目集不存在时显示对口提示和返回题库列表按钮', async () => {
+    stubFetch(async () =>
+      mockResponse({
+        status: 404,
+        body: errorEnvelope(ERROR_CODES.ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND),
+      }),
+    )
+    const { wrapper } = await mountDetail()
+
+    expect(wrapper.get('[data-testid="detail-not-found"]').text()).toContain(
+      '这套题目集不存在，可能已被删除',
+    )
+    expect(wrapper.get('[data-testid="detail-not-found"] a').attributes('href')).toBe(
+      ROUTES.ADMIN_PRACTICE,
+    )
+    expect(wrapper.text()).not.toContain('提交的信息有误，请检查后重试')
+  })
+
+  it('链接中的题目集 ID 不合法时提示链接不完整，不套用提交错误文案', async () => {
+    stubFetch(async () =>
+      mockResponse({ status: 400, body: errorEnvelope(ERROR_CODES.VALIDATION_ERROR) }),
+    )
+    const { wrapper } = await mountDetail()
+
+    expect(wrapper.get('[data-testid="detail-invalid-link"]').text()).toContain(
+      '链接不完整，请从题库列表重新进入',
+    )
+    expect(wrapper.text()).not.toContain('提交的信息有误，请检查后重试')
   })
 })

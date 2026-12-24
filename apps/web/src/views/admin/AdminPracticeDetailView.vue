@@ -34,12 +34,12 @@ import { buildQuestionRequest, parseQuestionPrompt } from '../../utils/practiceA
 
 const route = useRoute()
 const questionSetId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
-const notFoundMessage = formatErrorMessage(ERROR_CODES.ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND)
 
 const questionSet = ref<AdminPracticeQuestionSetDetail | null>(null)
 const isLoading = ref(true)
 const loadError = ref('')
 const notFound = ref(false)
+const invalidLink = ref(false)
 const notice = ref('')
 const noticeKind = ref<'success' | 'error'>('success')
 
@@ -94,19 +94,24 @@ async function loadQuestionSet(): Promise<void> {
   const id = questionSetId.value
   if (!id) {
     questionSet.value = null
-    notFound.value = true
+    loadError.value = ''
+    notFound.value = false
+    invalidLink.value = true
     isLoading.value = false
     return
   }
   isLoading.value = true
   loadError.value = ''
   notFound.value = false
+  invalidLink.value = false
   try {
     questionSet.value = await getQuestionSet(id)
   } catch (error) {
     questionSet.value = null
     if (isSetNotFound(error)) {
       notFound.value = true
+    } else if (error instanceof ApiClientError && error.status === 400) {
+      invalidLink.value = true
     } else {
       loadError.value = toErrorMessage(error)
     }
@@ -240,12 +245,6 @@ async function onSubmit(): Promise<void> {
 
 <template>
   <main class="detail-page">
-    <nav class="detail-topbar" aria-label="页面导航">
-      <RouterLink class="detail-link" :to="ROUTES.ADMIN_PRACTICE" data-testid="back-to-list">
-        {{ ADMIN_PRACTICE_TEXT.backToList }}
-      </RouterLink>
-    </nav>
-
     <section
       v-if="isLoading"
       class="detail-card state-block"
@@ -256,14 +255,20 @@ async function onSubmit(): Promise<void> {
     </section>
 
     <section
-      v-else-if="notFound"
+      v-else-if="notFound || invalidLink"
       class="detail-card state-block"
       role="alert"
-      data-testid="detail-not-found"
+      :data-testid="invalidLink ? 'detail-invalid-link' : 'detail-not-found'"
     >
-      <p class="auth-eyebrow">没有找到</p>
-      <h1 class="auth-title">未找到题目集</h1>
-      <p class="auth-subtitle">{{ notFoundMessage }}</p>
+      <p class="auth-eyebrow">{{ invalidLink ? '链接有问题' : '没有找到' }}</p>
+      <h1 class="auth-title">{{ invalidLink ? '链接不完整' : '未找到题目集' }}</h1>
+      <p class="auth-subtitle">
+        {{
+          invalidLink
+            ? ADMIN_PRACTICE_TEXT.detailInvalidIdMessage
+            : ADMIN_PRACTICE_TEXT.detailNotFoundMessage
+        }}
+      </p>
       <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_PRACTICE">
         返回题库列表
       </RouterLink>
@@ -438,6 +443,9 @@ async function onSubmit(): Promise<void> {
               {{ ADMIN_PRACTICE_TEXT.formOptionsLabel }}
               <span aria-hidden="true">*</span>
             </span>
+            <p class="app-field__hint" data-testid="correct-option-hint">
+              {{ ADMIN_PRACTICE_TEXT.formCorrectOptionHint }}
+            </p>
             <div
               v-for="(_option, index) in options"
               :key="index"
@@ -450,6 +458,7 @@ async function onSubmit(): Promise<void> {
                   type="radio"
                   name="correct-option"
                   :value="ADMIN_OPTION_LABELS[index]"
+                  :aria-label="`把选项 ${ADMIN_OPTION_LABELS[index]} 设为正确答案`"
                   :data-testid="`correct-option-${ADMIN_OPTION_LABELS[index]}`"
                 />
                 <span>{{ ADMIN_OPTION_LABELS[index] }}</span>
@@ -628,11 +637,6 @@ async function onSubmit(): Promise<void> {
   width: min(100%, 60rem);
   margin: 0 auto;
   padding: clamp(1rem, 4vw, 2.5rem);
-}
-
-.detail-topbar {
-  display: flex;
-  justify-content: flex-start;
 }
 
 .detail-link {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { adminApi } from '../../api/admin'
 import { ApiClientError } from '../../api/http'
@@ -16,7 +16,6 @@ import {
 } from '../../constants/admin'
 import { ERROR_CODES, formatErrorMessage } from '../../constants/errorCodes'
 import { roleLabel } from '../../constants/roles'
-import { ROUTES } from '../../constants/routes'
 import { EMPTY_PLACEHOLDER, formatDateTime, formatLocale, formatTimezone } from '../../utils/format'
 
 const route = useRoute()
@@ -149,12 +148,6 @@ async function submitStatus(payload: {
 
 <template>
   <main class="detail-page">
-    <nav class="detail-topbar" aria-label="页面导航">
-      <RouterLink class="detail-link" :to="ROUTES.ADMIN_STUDENTS" data-testid="back-to-list">
-        ← 返回列表
-      </RouterLink>
-    </nav>
-
     <section
       v-if="isLoading"
       class="detail-card state-block"
@@ -173,9 +166,6 @@ async function submitStatus(payload: {
       <p class="auth-eyebrow">没有找到</p>
       <h1 class="auth-title">未找到学员</h1>
       <p class="auth-subtitle" data-testid="not-found-message">该学员不存在或已被移除</p>
-      <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_STUDENTS">
-        返回列表
-      </RouterLink>
     </section>
 
     <section
@@ -294,20 +284,6 @@ async function submitStatus(payload: {
   width: min(100%, 56rem);
   margin: 0 auto;
   padding: clamp(1rem, 4vw, 2.5rem);
-}
-
-.detail-topbar {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.detail-link {
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.detail-link--strong {
-  margin-top: 0.5rem;
 }
 
 .detail-card {
