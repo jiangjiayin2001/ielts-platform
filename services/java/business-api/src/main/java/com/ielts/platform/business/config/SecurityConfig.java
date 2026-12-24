@@ -1,0 +1,169 @@
+package com.ielts.platform.business.config;
+
+import com.ielts.platform.business.identity.security.ApiAccessDeniedHandler;
+import com.ielts.platform.business.identity.security.ApiAuthenticationEntryPoint;
+import com.ielts.platform.business.identity.security.CurrentUser;
+import com.ielts.platform.business.identity.security.JwtAudienceValidator;
+import com.ielts.platform.business.identity.security.JwtProperties;
+import com.ielts.platform.business.identity.security.RoleAuthority;
+import com.ielts.platform.business.identity.security.SecurityPaths;
+import com.ielts.platform.business.identity.security.UserRole;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Stateless JWT resource-server security for business-api (T04 / R5.1).
+ *
+ * <p>Allow-list is exact to method + path. Admin endpoints require {@code ROLE_ADMIN}; every other
+ * request requires authentication, including {@code POST /api/v1/auth/logout} (it must know the
+ * caller to validate refresh-token ownership). The allow-list is code-only, never environment
+ * configurable.
+ */
+@Configuration
+@EnableWebSecurity
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class SecurityConfig {
+
+    private static final String HMAC_SHA256 = "HmacSHA256";
+    private static final String DEVELOPMENT = "development";
+    private static final String DEVELOPMENT_ORIGIN = "http://localhost:5173";
+    private static final long CORS_MAX_AGE_SECONDS = 3600L;
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder(12);
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder(JwtProperties properties) {
+        SecretKey secretKey = new SecretKeySpec(
+                properties.getSecret().getBytes(StandardCharsets.UTF_8), HMAC_SHA256);
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
+
+        JwtTimestampValidator timestampValidator = new JwtTimestampValidator();
+        // Reject tokens without an exp claim instead of accepting them indefinitely.
+        timestampValidator.setAllowEmptyExpiryClaim(false);
+
+        OAuth2TokenValidator<Jwt> validators = new DelegatingOAuth2TokenValidator<>(
+                timestampValidator,
+                new JwtIssuerValidator(properties.getIssuer()),
+                new JwtAudienceValidator(properties.getAudience()));
+        decoder.setJwtValidator(validators);
+        return decoder;
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter(JwtProperties properties) {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        // Use the "sub" claim (user id) as the authentication principal name.
+        converter.setPrincipalClaimName(CurrentUser.USER_ID_CLAIM);
+        // Role is the sole authority source. Unknown or missing role claim grants no authority
+        // (default deny: no STUDENT fallback).
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            String roleValue = jwt.getClaimAsString(properties.getRoleClaim());
+            for (UserRole role : UserRole.values()) {
+                if (role.name().equals(roleValue)) {
+                    return List.<GrantedAuthority>of(new SimpleGrantedAuthority(RoleAuthority.of(role)));
+                }
+            }
+            return List.of();
+        });
+        return converter;
+    }
+
+    @Bean
+    public ApiAuthenticationEntryPoint apiAuthenticationEntryPoint() {
+        return new ApiAuthenticationEntryPoint();
+    }
+
+    @Bean
+    public ApiAccessDeniedHandler apiAccessDeniedHandler() {
+        return new ApiAccessDeniedHandler();
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            ApiAuthenticationEntryPoint authenticationEntryPoint,
+            ApiAccessDeniedHandler accessDeniedHandler,
+            Environment environment
+    ) throws Exception {
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.GET, SecurityPaths.HEALTH).permitAll()
+                        .requestMatchers(SecurityPaths.ACTUATOR_HEALTH, SecurityPaths.ACTUATOR_HEALTH_SUBPATHS).permitAll()
+                        .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REGISTER).permitAll()
+                        .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_LOGIN).permitAll()
+                        .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REFRESH).permitAll()
+                        // Equivalent to hasRole("ADMIN") without repeating the role name literal.
+                        .requestMatchers(SecurityPaths.ADMIN_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        .anyRequest().authenticated())
+                .oauth2ResourceServer(resourceServer -> resourceServer
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(jwtAuthenticationConverter))
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler));
+
+        if (DEVELOPMENT.equals(environment.getProperty("app.environment", DEVELOPMENT))) {
+            http.cors(cors -> cors.configurationSource(developmentCorsConfigurationSource()));
+        }
+        return http.build();
+    }
+
+    private static CorsConfigurationSource developmentCorsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(List.of(DEVELOPMENT_ORIGIN));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
+        configuration.setAllowCredentials(false);
+        configuration.setMaxAge(CORS_MAX_AGE_SECONDS);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
+    }
+}
