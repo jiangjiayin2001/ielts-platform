@@ -260,7 +260,18 @@ function closeStatusDialog(): void {
   statusError.value = ''
 }
 
-async function submitStatus(payload: { status: StudentStatus; reason?: string }): Promise<void> {
+function isStatusConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError &&
+    (error.code === ERROR_CODES.STUDENT_STATUS_CONFLICT || error.status === 409)
+  )
+}
+
+async function submitStatus(payload: {
+  status: StudentStatus
+  reason?: string
+  expectedStatus: StudentStatus
+}): Promise<void> {
   const target = statusTarget.value
   if (!target || statusSubmitting.value) return
   statusSubmitting.value = true
@@ -269,6 +280,7 @@ async function submitStatus(payload: { status: StudentStatus; reason?: string })
     await adminApi.updateStudentStatus(target.id, {
       status: payload.status,
       ...(payload.reason ? { reason: payload.reason } : {}),
+      expectedStatus: payload.expectedStatus,
     })
     statusTarget.value = null
     setNotice(
@@ -279,6 +291,14 @@ async function submitStatus(payload: { status: StudentStatus; reason?: string })
     )
     await loadStudents()
   } catch (error) {
+    if (isStatusConflict(error)) {
+      // 别人已改了状态：关闭弹窗、展示错误码映射文案，并按当前筛选/分页/排序重拉列表。
+      statusTarget.value = null
+      statusError.value = ''
+      setNotice(formatErrorMessage(ERROR_CODES.STUDENT_STATUS_CONFLICT), 'error')
+      await loadStudents()
+      return
+    }
     statusError.value = toErrorMessage(error)
   } finally {
     statusSubmitting.value = false

@@ -21,6 +21,9 @@ const CONTRACT_ERROR_CODES: ApiErrorCode[] = [
   'NOT_FOUND',
   'METHOD_NOT_ALLOWED',
   'FORBIDDEN',
+  'STUDENT_NOT_FOUND',
+  'STUDENT_STATUS_CONFLICT',
+  'EXPORT_TOO_LARGE',
 ]
 
 describe('errorCodes 中文映射', () => {
@@ -62,5 +65,14 @@ describe('errorCodes 中文映射', () => {
     expect(mapped.password).toBe('密码需为 8–72 字节（UTF-8）')
     expect(mapped.email).toBe('请输入有效的邮箱地址')
     expect(JSON.stringify(mapped)).not.toContain('Must be between')
+  })
+
+  it('STUDENT_STATUS_CONFLICT 与 expectedStatus 字段级提示均为中文映射文案', () => {
+    expect(formatErrorMessage(ERROR_CODES.STUDENT_STATUS_CONFLICT)).toBe(
+      '该学员状态已被其他管理员修改，已为你刷新最新数据',
+    )
+    const mapped = mapFieldErrors([{ field: 'expectedStatus', reason: 'Must differ from status.' }])
+    expect(mapped.expectedStatus).toBe('请求的状态与当前状态一致，无需变更')
+    expect(JSON.stringify(mapped)).not.toContain('Must differ')
   })
 })

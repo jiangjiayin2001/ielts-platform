@@ -119,6 +119,25 @@ public class AdminStudentService {
         });
     }
 
+    /**
+     * Changes a student's status with optimistic concurrency control (T13 / D19 / ADR 0004).
+     *
+     * <p>The transition itself is a single conditional UPDATE; there is never a read-then-write
+     * of the status. Affected rows {@code 1} is the only case that writes an
+     * {@code ADMIN_STUDENT_STATUS} success audit (and revokes refresh families when the target
+     * is SUSPENDED). Affected rows {@code 0} is disambiguated inside the same transaction:
+     * <ul>
+     *   <li>unknown or non-STUDENT id → 404 {@code STUDENT_NOT_FOUND};</li>
+     *   <li>{@code expectedStatus} omitted and the student already has the target status →
+     *       idempotent 200 returning the current snapshot with no audit row at all;</li>
+     *   <li>anything else (including any stale {@code expectedStatus}, even when the student
+     *       already has the requested target status) → 409 {@code STUDENT_STATUS_CONFLICT}.</li>
+     * </ul>
+     *
+     * <p>The generic {@link #audited} wrapper is deliberately not used here: an idempotent
+     * repeat must not append a second status-change audit row. Failures still write one
+     * {@code RESULT_FAILURE} audit row; a 409 conflict never persists the suspension reason.
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public StudentDataDto updateStatus(
@@ -130,12 +149,18 @@ public class AdminStudentService {
         String reasonForAudit = request != null && request.status() == StudentStatus.SUSPENDED
                 ? trimToNull(request.reason())
                 : null;
-        return audited(ACTION_STATUS, rawStudentId, caller, clientIp, reasonForAudit, target -> {
-            UUID studentId = requireStudentId(rawStudentId, target);
+        UUID targetUserId = parseUuid(rawStudentId);
+        try {
+            UUID studentId = requireStudentId(rawStudentId, targetUserId);
             if (request == null || request.status() == null) {
                 throw AuthException.validation("status", "Must be ACTIVE or SUSPENDED.");
             }
             StudentStatus targetStatus = request.status();
+            StudentStatus expectedStatus = request.expectedStatus();
+            if (expectedStatus == targetStatus) {
+                // Equivalent to status is a meaningless request; rejected before any UPDATE.
+                throw AuthException.validation("expectedStatus", "Must differ from status.");
+            }
             if (targetStatus == StudentStatus.SUSPENDED) {
                 String reason = trimToNull(request.reason());
                 if (reason == null) {
@@ -150,16 +175,38 @@ public class AdminStudentService {
             }
 
             Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-            studentRepository.findStudentById(studentId, now).orElseThrow(AdminException::studentNotFound);
-            studentRepository.updateStatus(studentId, targetStatus, now);
+            int affectedRows = studentRepository.updateStatus(studentId, targetStatus, expectedStatus, now);
+            if (affectedRows == 0) {
+                AdminStudentRecord current = studentRepository.findStudentById(studentId, now)
+                        .orElseThrow(AdminException::studentNotFound);
+                if (expectedStatus == null && current.status() == targetStatus) {
+                    // Idempotent success (D19 / ADR 0004): the student already has the target
+                    // status and no guard was supplied. No transition happened, so no audit row
+                    // (neither success nor failure) and no refresh-family revocation.
+                    return new StudentDataDto(toDetail(current));
+                }
+                // Stale expectedStatus (even when the student is already in the target status)
+                // or an inconsistent row: nothing was changed, report the conflict.
+                throw AdminException.studentStatusConflict();
+            }
+
             if (targetStatus == StudentStatus.SUSPENDED) {
                 // Same transaction as the status change: revoke every live refresh family immediately.
                 refreshTokenRepository.revokeAllForUser(studentId, now);
             }
             AdminStudentRecord updated = studentRepository.findStudentById(studentId, now)
                     .orElseThrow(AdminException::studentNotFound);
+            auditLogger.record(ACTION_STATUS, caller.userId(), caller.role(), targetUserId,
+                    AuditEntry.RESULT_SUCCESS, clientIp, reasonForAudit);
             return new StudentDataDto(toDetail(updated));
-        });
+        } catch (RuntimeException ex) {
+            // D19: a 409 conflict must not persist the suspension reason on the failure audit row.
+            boolean conflict = ex instanceof AdminException adminEx
+                    && AdminErrorCodes.STUDENT_STATUS_CONFLICT.equals(adminEx.code());
+            auditLogger.record(ACTION_STATUS, caller.userId(), caller.role(), targetUserId,
+                    AuditEntry.RESULT_FAILURE, clientIp, conflict ? null : reasonForAudit);
+            throw ex;
+        }
     }
 
     @PreAuthorize("hasRole('ADMIN')")

@@ -479,11 +479,227 @@ class AdminStudentApiMockMvcTest {
                 .andReturn();
         assertErrorEnvelope(missing, "STUDENT_NOT_FOUND", 404);
 
+        MvcResult missingWithExpected = mockMvc.perform(adminPatch(UNKNOWN_ID + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Ghost account\",\"expectedStatus\":\"ACTIVE\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertErrorEnvelope(missingWithExpected, "STUDENT_NOT_FOUND", 404);
+
         assertValidationError(adminPatch(STUDENT_1 + "/status", "{\"status\":\"DISABLED\"}"), null);
+        assertValidationError(adminPatch(STUDENT_1 + "/status",
+                "{\"status\":\"ACTIVE\",\"expectedStatus\":\"DISABLED\"}"), null);
         assertValidationError(adminPatch(STUDENT_1 + "/status", "{\"status\":\"ACTIVE\",\"role\":\"ADMIN\"}"), null);
         assertValidationError(adminPatch(STUDENT_1 + "/status",
                 "{\"status\":\"SUSPENDED\",\"reason\":\"" + "x".repeat(201) + "\"}"), null);
         assertValidationError(adminPatch("not-a-uuid/status", "{\"status\":\"ACTIVE\"}"), "studentId");
+
+        // None of the rejected requests changed the seeded student.
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.ACTIVE);
+    }
+
+    // --- status change concurrency guard (T13 / D19) ---
+
+    @Test
+    void matchingExpectedStatusAppliesTheTransitionAndWritesOneSuccessAudit() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        seedStudent(STUDENT_2, EMAIL_2, "Alice", StudentStatus.SUSPENDED, Instant.now(), null);
+        seedRefreshToken(STUDENT_1, "hash-a", UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001"));
+        seedRefreshToken(STUDENT_2, "hash-b", UUID.fromString("bbbbbbbb-0000-4000-8000-000000000001"));
+
+        MvcResult suspended = mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Spamming learners\",\"expectedStatus\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+        DocumentContext suspendedJson = assertSuccessEnvelope(suspended);
+        assertThat((String) suspendedJson.read("$.data.student.status")).isEqualTo("SUSPENDED");
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.SUSPENDED);
+        assertThat(fakeTokens.revokeAllForUserCalls()).containsExactly(STUDENT_1);
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_1)).isZero();
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_2)).isEqualTo(1);
+
+        MvcResult activated = mockMvc.perform(adminPatch(STUDENT_2 + "/status",
+                        "{\"status\":\"ACTIVE\",\"expectedStatus\":\"SUSPENDED\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext activatedJson = assertSuccessEnvelope(activated);
+        assertThat((String) activatedJson.read("$.data.student.status")).isEqualTo("ACTIVE");
+        assertThat(fakeStudents.require(STUDENT_2).status()).isEqualTo(StudentStatus.ACTIVE);
+        assertThat(fakeTokens.revokeAllForUserCalls()).containsExactly(STUDENT_1);
+
+        List<AuditEntry> entries = fakeAudit.entries();
+        assertThat(entries).hasSize(2);
+        assertThat(entries).extracting(AuditEntry::targetUserId).containsExactly(STUDENT_1, STUDENT_2);
+        assertThat(entries).allSatisfy(entry -> {
+            assertThat(entry.action()).isEqualTo(AdminStudentService.ACTION_STATUS);
+            assertThat(entry.result()).isEqualTo(AuditEntry.RESULT_SUCCESS);
+            assertThat(entry.actorUserId()).isEqualTo(ADMIN_ID);
+        });
+        assertThat(entries.get(0).note()).isEqualTo("Spamming learners");
+        assertThat(entries.get(1).note()).isNull();
+    }
+
+    @Test
+    void concurrentSecondSuspendWithStaleExpectedStatusReturns409WithoutSecondAuditOrRevocation() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        seedRefreshToken(STUDENT_1, "hash-a", UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001"));
+
+        // Administrator A saw ACTIVE and suspends first.
+        mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Spamming learners\",\"expectedStatus\":\"ACTIVE\"}"))
+                .andExpect(status().isOk());
+        assertSingleAudit(AdminStudentService.ACTION_STATUS, STUDENT_1, AuditEntry.RESULT_SUCCESS);
+
+        // Administrator B's stale page still carries expectedStatus=ACTIVE; nothing may change.
+        MvcResult conflict = mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Second admin reason\",\"expectedStatus\":\"ACTIVE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        DocumentContext json = assertErrorEnvelope(conflict, "STUDENT_STATUS_CONFLICT", 409);
+        assertThat((String) json.read("$.error.message"))
+                .isEqualTo("The student status has changed. Refresh and try again.");
+        assertThat((List<?>) json.read("$.error.details")).isEmpty();
+        assertThat(conflict.getResponse().getContentAsString()).doesNotContain(EMAIL_1).doesNotContain(EMAIL_2);
+
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.SUSPENDED);
+        assertThat(fakeTokens.revokeAllForUserCalls()).containsExactly(STUDENT_1); // no second revocation
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_1)).isZero();
+
+        List<AuditEntry> entries = fakeAudit.entries();
+        assertThat(entries).hasSize(2);
+        AuditEntry success = entries.get(0);
+        assertThat(success.result()).isEqualTo(AuditEntry.RESULT_SUCCESS);
+        assertThat(success.note()).isEqualTo("Spamming learners");
+        AuditEntry failure = entries.get(1);
+        assertThat(failure.action()).isEqualTo(AdminStudentService.ACTION_STATUS);
+        assertThat(failure.targetUserId()).isEqualTo(STUDENT_1);
+        assertThat(failure.actorUserId()).isEqualTo(ADMIN_ID);
+        assertThat(failure.result()).isEqualTo(AuditEntry.RESULT_FAILURE);
+        assertThat(failure.note()).isNull(); // D19: a 409 never stores the suspension reason
+        assertThat(String.valueOf(failure)).doesNotContain("Second admin reason").doesNotContain(EMAIL_1);
+    }
+
+    @Test
+    void staleExpectedStatusOnAlreadyTargetStatusReturns409AndAddsNoSuccessAudit() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.SUSPENDED, Instant.now(), null);
+        seedRefreshToken(STUDENT_1, "hash-a", UUID.randomUUID());
+
+        // The student is already SUSPENDED, but the stale page claims it was ACTIVE.
+        MvcResult conflict = mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Old page reason\",\"expectedStatus\":\"ACTIVE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+        assertErrorEnvelope(conflict, "STUDENT_STATUS_CONFLICT", 409);
+
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.SUSPENDED);
+        assertThat(fakeTokens.revokeAllForUserCalls()).isEmpty();
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_1)).isEqualTo(1);
+        assertSingleAudit(AdminStudentService.ACTION_STATUS, STUDENT_1, AuditEntry.RESULT_FAILURE);
+        assertThat(fakeAudit.entries().get(0).note()).isNull();
+    }
+
+    @Test
+    void expectedStatusMismatchOnActivateReturns409WithoutChangingState() throws Exception {
+        seedStudent(STUDENT_2, EMAIL_2, "Alice", StudentStatus.ACTIVE, Instant.now(), null);
+
+        MvcResult conflict = mockMvc.perform(adminPatch(STUDENT_2 + "/status",
+                        "{\"status\":\"ACTIVE\",\"expectedStatus\":\"SUSPENDED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        DocumentContext json = assertErrorEnvelope(conflict, "STUDENT_STATUS_CONFLICT", 409);
+        assertThat((String) json.read("$.error.message"))
+                .isEqualTo("The student status has changed. Refresh and try again.");
+        assertThat((List<?>) json.read("$.error.details")).isEmpty();
+
+        assertThat(fakeStudents.require(STUDENT_2).status()).isEqualTo(StudentStatus.ACTIVE);
+        assertThat(fakeAudit.entries()).hasSize(1).allSatisfy(entry -> {
+            assertThat(entry.action()).isEqualTo(AdminStudentService.ACTION_STATUS);
+            assertThat(entry.targetUserId()).isEqualTo(STUDENT_2);
+            assertThat(entry.result()).isEqualTo(AuditEntry.RESULT_FAILURE);
+            assertThat(entry.note()).isNull();
+        });
+    }
+
+    @Test
+    void repeatedStatusRequestWithoutExpectedStatusIsIdempotentAndWritesNoSecondAudit() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        seedRefreshToken(STUDENT_1, "hash-a", UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001"));
+
+        mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Abuse\"}"))
+                .andExpect(status().isOk());
+        assertSingleAudit(AdminStudentService.ACTION_STATUS, STUDENT_1, AuditEntry.RESULT_SUCCESS);
+        assertThat(fakeTokens.revokeAllForUserCalls()).containsExactly(STUDENT_1);
+
+        MvcResult repeat = mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                        "{\"status\":\"SUSPENDED\",\"reason\":\"Abuse\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+        DocumentContext json = assertSuccessEnvelope(repeat);
+        assertThat((String) json.read("$.data.student.id")).isEqualTo(STUDENT_1.toString());
+        assertThat((String) json.read("$.data.student.status")).isEqualTo("SUSPENDED");
+        assertThat((String) json.read("$.data.student.emailMasked")).isEqualTo(MASKED_1);
+        assertThat(repeat.getResponse().getContentAsString()).doesNotContain(EMAIL_1);
+
+        // Exactly the one row from the real transition: an idempotent repeat writes no audit row.
+        assertThat(fakeAudit.entries()).hasSize(1)
+                .allSatisfy(entry -> {
+                    assertThat(entry.action()).isEqualTo(AdminStudentService.ACTION_STATUS);
+                    assertThat(entry.result()).isEqualTo(AuditEntry.RESULT_SUCCESS);
+                    assertThat(entry.note()).isEqualTo("Abuse");
+                });
+        assertThat(fakeTokens.revokeAllForUserCalls()).containsExactly(STUDENT_1); // no repeat revocation
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.SUSPENDED);
+    }
+
+    @Test
+    void repeatingTheCurrentStatusWithoutExpectedStatusIsIdempotentWithZeroAudit() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        seedRefreshToken(STUDENT_1, "hash-a", UUID.randomUUID());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            MvcResult result = mockMvc.perform(adminPatch(STUDENT_1 + "/status",
+                            "{\"status\":\"ACTIVE\",\"reason\":\"ignored for ACTIVE\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andReturn();
+            DocumentContext json = assertSuccessEnvelope(result);
+            assertThat((String) json.read("$.data.student.status")).isEqualTo("ACTIVE");
+            assertThat((String) json.read("$.data.student.emailMasked")).isEqualTo(MASKED_1);
+        }
+
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.ACTIVE);
+        assertThat(fakeAudit.entries()).isEmpty();
+        assertThat(fakeTokens.revokeAllForUserCalls()).isEmpty();
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_1)).isEqualTo(1);
+    }
+
+    @Test
+    void expectedStatusEqualToStatusIsRejectedWith400FieldErrorBeforeAnyUpdate() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        seedStudent(STUDENT_2, EMAIL_2, "Alice", StudentStatus.SUSPENDED, Instant.now(), null);
+        seedRefreshToken(STUDENT_2, "hash-b", UUID.randomUUID());
+
+        // Meaningless request: even though the stored status already equals the target.
+        assertValidationError(adminPatch(STUDENT_1 + "/status",
+                "{\"status\":\"ACTIVE\",\"expectedStatus\":\"ACTIVE\"}"), "expectedStatus");
+        assertValidationError(adminPatch(STUDENT_2 + "/status",
+                "{\"status\":\"SUSPENDED\",\"reason\":\"again\",\"expectedStatus\":\"SUSPENDED\"}"), "expectedStatus");
+
+        assertThat(fakeStudents.require(STUDENT_1).status()).isEqualTo(StudentStatus.ACTIVE);
+        assertThat(fakeStudents.require(STUDENT_2).status()).isEqualTo(StudentStatus.SUSPENDED);
+        assertThat(fakeTokens.revokeAllForUserCalls()).isEmpty();
+        assertThat(fakeTokens.liveFamilyCount(STUDENT_2)).isEqualTo(1);
+        assertThat(fakeAudit.entries()).hasSize(2).allSatisfy(entry -> {
+            assertThat(entry.action()).isEqualTo(AdminStudentService.ACTION_STATUS);
+            assertThat(entry.result()).isEqualTo(AuditEntry.RESULT_FAILURE);
+        });
     }
 
     // --- export ---

@@ -18,6 +18,7 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   METHOD_NOT_ALLOWED: '不支持该请求方式',
   FORBIDDEN: '无权限访问该资源',
   STUDENT_NOT_FOUND: '该学员不存在或已被移除',
+  STUDENT_STATUS_CONFLICT: '该学员状态已被其他管理员修改，已为你刷新最新数据',
   EXPORT_TOO_LARGE: '数据量过大，请先缩小筛选范围',
   NETWORK_ERROR: '网络连接异常，请检查网络后重试',
   UNKNOWN_ERROR: '操作失败，请稍后重试',
@@ -31,6 +32,9 @@ export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   timezone: '请选择有效的时区',
   locale: '请选择有效的语言',
   refreshToken: '登录状态已失效，请重新登录',
+  status: '请选择有效的学员状态',
+  reason: '请填写 1–200 字的停用原因',
+  expectedStatus: '请求的状态与当前状态一致，无需变更',
 }
 
 export const ERROR_CODES = {
@@ -47,6 +51,7 @@ export const ERROR_CODES = {
   METHOD_NOT_ALLOWED: 'METHOD_NOT_ALLOWED',
   FORBIDDEN: 'FORBIDDEN',
   STUDENT_NOT_FOUND: 'STUDENT_NOT_FOUND',
+  STUDENT_STATUS_CONFLICT: 'STUDENT_STATUS_CONFLICT',
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
   NETWORK_ERROR: 'NETWORK_ERROR',
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',

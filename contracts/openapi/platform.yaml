@@ -646,7 +646,13 @@ paths:
         and cannot refresh tokens (responding INVALID_CREDENTIALS on login and
         TOKEN_REVOKED on refresh), and existing refresh families are revoked
         immediately. reason is required when suspending and is written to the
-        audit log. Administrators cannot suspend themselves.
+        audit log. Administrators cannot suspend themselves. The optional
+        expectedStatus field guards against stale pages: when it is provided and
+        the stored status differs from it (including when the account is already
+        in the requested target status) nothing is changed and the request fails
+        with 409 STUDENT_STATUS_CONFLICT. When expectedStatus is omitted, a
+        request for the status the student already has is an idempotent 200 that
+        writes no state-change audit row.
       security:
         - bearerAuth: []
       parameters:
@@ -698,6 +704,28 @@ paths:
                     error:
                       code: STUDENT_NOT_FOUND
                       message: The student does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '409':
+          description: >-
+            expectedStatus was provided and the stored status differs from it
+            (including when the account is already in the requested target
+            status), so nothing was changed and no status-change success audit
+            was recorded.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                STUDENT_STATUS_CONFLICT:
+                  summary: Status changed by another administrator
+                  value:
+                    error:
+                      code: STUDENT_STATUS_CONFLICT
+                      message: The student status has changed. Refresh and try again.
                       details: []
                       traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '500':
@@ -1036,6 +1064,7 @@ components:
         INVALID_CREDENTIALS, UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_REVOKED,
         RATE_LIMITED and INTERNAL_ERROR are the fixed M1-1 set; STUDENT_NOT_FOUND
         and EXPORT_TOO_LARGE are the admin-management codes (T11);
+        STUDENT_STATUS_CONFLICT is the admin status-change concurrency code (T13, 409);
         SERVICE_UNAVAILABLE is reserved exclusively for the /api/v1/health 503
         response from M0 and must not be reused by new endpoints. NOT_FOUND and
         METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
@@ -1056,6 +1085,7 @@ components:
         - FORBIDDEN
         - STUDENT_NOT_FOUND
         - EXPORT_TOO_LARGE
+        - STUDENT_STATUS_CONFLICT
       examples:
         - VALIDATION_ERROR
 
@@ -1490,3 +1520,17 @@ components:
           minLength: 1
           maxLength: 200
           description: Required when status is SUSPENDED; stored in the audit log.
+        expectedStatus:
+          $ref: '#/components/schemas/StudentStatus'
+          description: >-
+            Optional optimistic concurrency guard (T13 / D19). Must differ from
+            status: sending the same value for both is a meaningless request and
+            returns 400 VALIDATION_ERROR (even when the stored status already
+            equals the target). When provided, the stored status must equal
+            expectedStatus, otherwise nothing changes and the request returns 409
+            STUDENT_STATUS_CONFLICT — including when the account is already in
+            the requested target status. When omitted (or null), the status is
+            updated directly as long as it differs from status (legacy
+            behaviour); if the student already has the target status the request
+            is an idempotent 200 that returns the current snapshot without
+            writing a second status-change audit row.

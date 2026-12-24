@@ -93,6 +93,8 @@ export const adminApi = {
     }
     const payload: StudentStatusUpdateRequest = { status: body.status }
     if (reason) payload.reason = reason
+    // 仅当调用方显式提供旧状态时才发送；不传时保持旧契约兼容行为。
+    if (body.expectedStatus !== undefined) payload.expectedStatus = body.expectedStatus
     const envelope = await request<{ student: StudentDetail }>(
       `/v1/admin/students/${encodeURIComponent(id)}/status`,
       { method: 'PATCH', body: payload },

@@ -28,6 +28,15 @@ public interface AdminStudentRepository {
      */
     Optional<AdminStudentRecord> findStudentById(UUID studentId, Instant now);
 
-    /** Updates {@code users.status} and {@code updated_at}; returns the number of affected rows. */
-    int updateStatus(UUID studentId, StudentStatus status, Instant now);
+    /**
+     * Conditionally updates {@code users.status} and {@code updated_at} in a single statement
+     * (D19 / ADR 0004: no read-then-write) and returns the number of affected rows.
+     *
+     * <p>When {@code expectedStatus} is non-null the row only matches while its stored status
+     * still equals {@code expectedStatus}; when it is null the row only matches while its
+     * stored status differs from {@code targetStatus} (no self-update). A return value of
+     * {@code 0} therefore means: unknown / non-STUDENT row, already in the target status, or a
+     * stale {@code expectedStatus} — the caller disambiguates inside the same transaction.
+     */
+    int updateStatus(UUID studentId, StudentStatus targetStatus, StudentStatus expectedStatus, Instant now);
 }

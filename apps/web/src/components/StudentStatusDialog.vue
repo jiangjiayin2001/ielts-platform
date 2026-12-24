@@ -29,7 +29,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: []
-  submit: [payload: { status: StudentStatus; reason?: string }]
+  submit: [payload: { status: StudentStatus; reason?: string; expectedStatus: StudentStatus }]
 }>()
 
 const reasonId = useId()
@@ -43,6 +43,8 @@ const trimmedReason = computed(() => reason.value.trim())
 const reasonTooLong = computed(() => trimmedReason.value.length > SUSPEND_REASON_MAX_LENGTH)
 const canSubmit = computed(() => {
   if (props.loading || !props.student) return false
+  // 目标状态与打开弹窗时渲染的状态一致属于无意义请求，前端直接短路。
+  if (nextStatus.value === props.student.status) return false
   if (!isSuspend.value) return true
   return trimmedReason.value.length > 0 && !reasonTooLong.value
 })
@@ -62,11 +64,13 @@ watch(
 )
 
 function onSubmit() {
-  if (!canSubmit.value) return
+  // loading 期间按钮已禁用，这里再兜底一次防止同一 tick 内的重复提交。
+  if (props.loading || !canSubmit.value || !props.student) return
+  const expectedStatus = props.student.status
   if (isSuspend.value) {
-    emit('submit', { status: nextStatus.value, reason: trimmedReason.value })
+    emit('submit', { status: nextStatus.value, reason: trimmedReason.value, expectedStatus })
   } else {
-    emit('submit', { status: nextStatus.value })
+    emit('submit', { status: nextStatus.value, expectedStatus })
   }
 }
 </script>
