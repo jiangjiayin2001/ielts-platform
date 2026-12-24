@@ -1,5 +1,6 @@
 package com.ielts.platform.business.practice.api;
 
+import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
 import com.ielts.platform.business.practice.dto.PracticeSessionDataDto;
 import com.ielts.platform.business.practice.dto.QuestionSetListDataDto;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -40,6 +42,15 @@ public class PracticeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(practiceService.listQuestionSets()));
+    }
+
+    @GetMapping("/history")
+    public ResponseEntity<ApiResponse<PracticeHistoryDataDto>> getHistory(
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(practiceService.getHistory(limit)));
     }
 
     @PostMapping("/sessions")

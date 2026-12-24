@@ -62,6 +62,20 @@ export interface SubmitAnswer {
   answer: string
 }
 
+export interface PracticeHistoryItem {
+  sessionId: string
+  questionSetTitle: string
+  submittedAt: string
+  totalQuestions: number
+  correctCount: number
+  scorePercent: number | null
+  elapsedSeconds: number
+}
+
+export interface PracticeHistoryData {
+  items: PracticeHistoryItem[]
+}
+
 /** 学员练习接口：路径与字段严格对齐 OpenAPI 契约，userId 永远由后端从令牌取。 */
 export const practiceApi = {
   async listQuestionSets(): Promise<QuestionSetSummary[]> {
@@ -90,4 +104,13 @@ export const practiceApi = {
     )
     return envelope.data
   },
+}
+
+/** 学员本人已交卷的练习历史，limit 与契约一致（默认 20，最大 50）。 */
+export async function fetchPracticeHistory(limit = 20): Promise<PracticeHistoryData> {
+  const envelope = await request<PracticeHistoryData>(
+    `/v1/practice/history?limit=${encodeURIComponent(String(limit))}`,
+    { method: 'GET' },
+  )
+  return envelope.data
 }

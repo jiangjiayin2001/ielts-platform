@@ -59,6 +59,20 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="PracticeHistoryResultMap"
+               type="com.ielts.platform.business.practice.domain.PracticeHistoryRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="question_set_title" javaType="java.lang.String" jdbcType="VARCHAR" name="questionSetTitle"/>
+            <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
+            <arg column="total_questions" javaType="_int" jdbcType="INTEGER" name="totalQuestions"/>
+            <arg column="correct_count" javaType="java.lang.Integer" jdbcType="INTEGER" name="correctCount"/>
+            <arg column="elapsed_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="elapsedSeconds"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="AnswerResultMap"
                type="com.ielts.platform.business.practice.domain.PracticeAnswerRow"
                autoMapping="false">
@@ -144,6 +158,30 @@
         FROM practice_answers a
         WHERE a.session_id = #{sessionId, jdbcType=CHAR}
         ORDER BY a.created_at ASC, a.id ASC
+    </select>
+
+    <!--
+      History is bounded by LIMIT only (no OFFSET), avoiding deep-pagination scans on the
+      (user_id, started_at) index. Ownership and status are bound parameters; the LEFT JOIN keeps
+      attempts whose question set is gone, and NULL submitted_at sorts last with started_at DESC
+      as the fallback ordering key.
+    -->
+    <select id="selectSubmittedHistory" resultMap="PracticeHistoryResultMap">
+        SELECT s.id,
+               COALESCE(NULLIF(qs.title, ''), #{missingTitle, jdbcType=VARCHAR}) AS question_set_title,
+               s.submitted_at,
+               s.total_questions,
+               s.correct_count,
+               s.elapsed_seconds
+        FROM practice_sessions s
+        LEFT JOIN question_sets qs ON qs.id = s.question_set_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.status = #{status, jdbcType=VARCHAR}
+        ORDER BY CASE WHEN s.submitted_at IS NULL THEN 1 ELSE 0 END ASC,
+                 s.submitted_at DESC,
+                 s.started_at DESC,
+                 s.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
     </select>
 
     <insert id="insertSession">

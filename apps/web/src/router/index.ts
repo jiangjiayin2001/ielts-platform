@@ -44,6 +44,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    // 练习历史与练习页同款守卫：只需登录，后端按令牌限定为本人已交卷记录。
+    path: ROUTES.STUDENT_PRACTICE_HISTORY,
+    name: 'student-practice-history',
+    component: () => import('../views/PracticeHistoryView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: ROUTES.ADMIN_HOME,
     name: 'admin-home',
     component: () => import('../views/AdminHomeView.vue'),

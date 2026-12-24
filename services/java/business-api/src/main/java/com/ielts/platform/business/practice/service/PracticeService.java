@@ -7,6 +7,7 @@ import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeException;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionAnswer;
@@ -15,6 +16,8 @@ import com.ielts.platform.business.practice.domain.QuestionExplanation;
 import com.ielts.platform.business.practice.domain.QuestionRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import com.ielts.platform.business.practice.dto.PracticeAnswerSubmission;
+import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
+import com.ielts.platform.business.practice.dto.PracticeHistoryItemDto;
 import com.ielts.platform.business.practice.dto.PracticeQuestionDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDto;
@@ -63,6 +66,8 @@ import java.util.regex.Pattern;
 @Service
 public class PracticeService {
 
+    private static final int DEFAULT_HISTORY_LIMIT = 20;
+    private static final int MAX_HISTORY_LIMIT = 50;
     private static final int MAX_ID_LENGTH = 36;
     private static final int MAX_SHORT_ANSWER_LENGTH = 500;
     private static final Pattern UUID_PATTERN = Pattern.compile(
@@ -85,6 +90,57 @@ public class PracticeService {
                 .map(PracticeService::toSummary)
                 .toList();
         return new QuestionSetListDataDto(items);
+    }
+
+    /**
+     * Read-only history of the authenticated learner's submitted attempts.
+     *
+     * <p>Limit strategy: absent or blank defaults to 20; values above 50 are clamped to 50 so an
+     * aggressive client still receives a bounded response; non-numeric values and values below 1
+     * fail with the shared {@code VALIDATION_ERROR}. Only {@code limit} is used (no offset),
+     * avoiding deep-pagination scans on the {@code (user_id, started_at)} index.
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    public PracticeHistoryDataDto getHistory(String rawLimit) {
+        UUID userId = requireStudentId();
+        int limit = normalizeHistoryLimit(rawLimit);
+        List<PracticeHistoryItemDto> items = repository.findSubmittedHistory(
+                userId, PracticeSessionStatus.SUBMITTED.toDatabase(), limit).stream()
+                .map(PracticeService::toHistoryItem)
+                .toList();
+        return new PracticeHistoryDataDto(items);
+    }
+
+    private static int normalizeHistoryLimit(String rawLimit) {
+        if (rawLimit == null || rawLimit.isBlank()) {
+            return DEFAULT_HISTORY_LIMIT;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(rawLimit.strip());
+        } catch (NumberFormatException ex) {
+            throw AuthException.validation("limit", "Must be an integer between 1 and 50.");
+        }
+        if (parsed < 1) {
+            throw AuthException.validation("limit", "Must be at least 1.");
+        }
+        return Math.min(parsed, MAX_HISTORY_LIMIT);
+    }
+
+    private static PracticeHistoryItemDto toHistoryItem(PracticeHistoryRow row) {
+        Integer scorePercent = null;
+        if (row.totalQuestions() > 0) {
+            int correct = row.correctCount() == null ? 0 : row.correctCount();
+            scorePercent = (int) Math.round(correct * 100.0 / row.totalQuestions());
+        }
+        return new PracticeHistoryItemDto(
+                row.sessionId().toString(),
+                row.questionSetTitle(),
+                formatUtc(row.submittedAt()),
+                row.totalQuestions(),
+                row.correctCount(),
+                scorePercent,
+                row.elapsedSeconds());
     }
 
     @PreAuthorize("hasRole('STUDENT')")

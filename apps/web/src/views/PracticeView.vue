@@ -128,7 +128,16 @@ onMounted(loadQuestionSets)
   <main class="practice">
     <header class="practice__header">
       <RouterLink class="practice__back" :to="ROUTES.STUDENT_HOME">← 返回个人空间</RouterLink>
-      <h1 class="auth-title">练习中心</h1>
+      <div class="practice__nav">
+        <h1 class="auth-title">练习中心</h1>
+        <RouterLink
+          class="practice__history-entry"
+          :to="ROUTES.STUDENT_PRACTICE_HISTORY"
+          data-testid="practice-history-entry"
+        >
+          查看历史成绩
+        </RouterLink>
+      </div>
     </header>
 
     <p v-if="errorMessage" class="practice__error" role="alert" data-testid="practice-error">
@@ -299,6 +308,25 @@ onMounted(loadQuestionSets)
 
 .practice__back:hover {
   color: var(--color-text);
+}
+
+.practice__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.practice__history-entry {
+  color: var(--color-accent, #4f46e5);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.practice__history-entry:hover {
+  text-decoration: underline;
 }
 
 .home-card {

@@ -1,6 +1,7 @@
 package com.ielts.platform.business.practice.mapper;
 
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.QuestionRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
@@ -33,6 +34,16 @@ public interface PracticeMapper {
             @Param("userId") String userId);
 
     List<PracticeAnswerRow> selectAnswers(@Param("sessionId") String sessionId);
+
+    /**
+     * Bounded history of submitted attempts owned by one learner. Only {@code limit} is applied
+     * (no offset) to avoid deep-pagination scans of the {@code (user_id, started_at)} index.
+     */
+    List<PracticeHistoryRow> selectSubmittedHistory(
+            @Param("userId") String userId,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("missingTitle") String missingTitle);
 
     int insertSession(
             @Param("id") String id,

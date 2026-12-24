@@ -7,6 +7,7 @@ import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeErrorCodes;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionRow;
@@ -36,6 +37,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -287,6 +289,23 @@ class PracticeAuthorizationTest {
         @Override
         public List<PracticeAnswerRow> findAnswers(UUID sessionId) {
             return answersOf(sessionId);
+        }
+
+        @Override
+        public List<PracticeHistoryRow> findSubmittedHistory(UUID userId, String status, int limit) {
+            return sessions.values().stream()
+                    .filter(s -> s.userId().equals(userId) && status.equals(s.status().toDatabase()))
+                    .sorted(Comparator
+                            .comparing((PracticeSessionRow s) -> s.submittedAt() == null)
+                            .thenComparing(PracticeSessionRow::submittedAt,
+                                    Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(PracticeSessionRow::startedAt, Comparator.reverseOrder())
+                            .thenComparing(s -> s.id().toString()))
+                    .limit(limit)
+                    .map(s -> new PracticeHistoryRow(
+                            s.id(), "已下架题集", s.submittedAt(), s.totalQuestions(),
+                            s.correctCount(), s.elapsedSeconds()))
+                    .toList();
         }
 
         @Override

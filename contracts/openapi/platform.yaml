@@ -1013,6 +1013,54 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/practice/history:
+    get:
+      tags:
+        - Practice
+      operationId: listPracticeHistory
+      summary: List the learner's own submitted attempts
+      description: >-
+        Returns the authenticated learner's submitted attempts, newest first, bounded by
+        `limit` (default 20, maximum 50). Attempts still in progress are never listed.
+        There is no offset parameter: deep pagination is intentionally unsupported so the
+        query stays on the `(user_id, started_at)` index. When the referenced question set
+        can no longer be read, `questionSetTitle` falls back to a placeholder title.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of attempts to return. Blank uses the default.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: The learner's submitted attempts, newest first.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeHistoryEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 security: []
 
 components:
@@ -1859,6 +1907,56 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/PracticeQuestionSetListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    PracticeHistoryItem:
+      type: object
+      additionalProperties: false
+      required:
+        [sessionId, questionSetTitle, submittedAt, totalQuestions, correctCount, scorePercent, elapsedSeconds]
+      properties:
+        sessionId:
+          $ref: '#/components/schemas/Uuid'
+        questionSetTitle:
+          type: string
+          description: Placeholder title when the question set is no longer readable.
+        submittedAt:
+          type: string
+          format: date-time
+        totalQuestions:
+          type: integer
+          minimum: 0
+        correctCount:
+          type: integer
+          minimum: 0
+        scorePercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          description: Rounded percentage of correct answers; null when totalQuestions is 0.
+        elapsedSeconds:
+          type: integer
+          minimum: 0
+
+    PracticeHistoryData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeHistoryItem'
+
+    PracticeHistoryEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PracticeHistoryData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 

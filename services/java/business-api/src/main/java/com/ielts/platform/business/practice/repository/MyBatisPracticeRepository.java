@@ -1,6 +1,7 @@
 package com.ielts.platform.business.practice.repository;
 
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionRow;
@@ -19,6 +20,8 @@ import java.util.UUID;
  */
 @Repository
 public class MyBatisPracticeRepository implements PracticeRepository {
+
+    private static final String MISSING_QUESTION_SET_TITLE = "已下架题集";
 
     private final PracticeMapper mapper;
 
@@ -54,6 +57,15 @@ public class MyBatisPracticeRepository implements PracticeRepository {
     @Override
     public List<PracticeAnswerRow> findAnswers(UUID sessionId) {
         return mapper.selectAnswers(sessionId.toString());
+    }
+
+    @Override
+    public List<PracticeHistoryRow> findSubmittedHistory(UUID userId, String status, int limit) {
+        return mapper.selectSubmittedHistory(
+                userId.toString(),
+                status,
+                limit,
+                MISSING_QUESTION_SET_TITLE);
     }
 
     @Override
