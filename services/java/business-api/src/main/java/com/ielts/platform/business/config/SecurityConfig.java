@@ -131,6 +131,9 @@ public class SecurityConfig {
                         // Equivalent to hasRole("ADMIN") without repeating the role name literal.
                         .requestMatchers(SecurityPaths.ADMIN_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Practice is learner-only: an ADMIN token must not read another learner's data.
+                        .requestMatchers(SecurityPaths.PRACTICE_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt

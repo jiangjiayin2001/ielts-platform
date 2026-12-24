@@ -15,6 +15,7 @@ public final class SecurityPaths {
     public static final String AUTH_LOGIN = "/api/v1/auth/login";
     public static final String AUTH_REFRESH = "/api/v1/auth/refresh";
     public static final String ADMIN_PREFIX = "/api/v1/admin/**";
+    public static final String PRACTICE_PREFIX = "/api/v1/practice/**";
 
     private SecurityPaths() {
     }

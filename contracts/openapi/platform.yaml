@@ -28,6 +28,11 @@ tags:
     description: Current authenticated user and personal space.
   - name: Admin
     description: Administrative student management. ADMIN role only; every call is audited.
+  - name: Practice
+    description: >-
+      Student practice. STUDENT role only: the learner id is always taken from the
+      access token, so an ADMIN token is rejected with 403 and a session that belongs
+      to another learner is reported as 404 PRACTICE_SESSION_NOT_FOUND.
 
 paths:
   /api/v1/health:
@@ -116,7 +121,7 @@ paths:
             example:
               email: learner@example.com
               password: Ielts2026!
-              displayName: 小明
+              displayName: 灏忔槑
               timezone: Asia/Shanghai
               locale: zh-CN
       responses:
@@ -138,7 +143,7 @@ paths:
                   user:
                     id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
                     email: learner@example.com
-                    displayName: 小明
+                    displayName: 灏忔槑
                     status: ACTIVE
                     role: STUDENT
                     createdAt: '2026-12-24T08:00:00Z'
@@ -198,7 +203,7 @@ paths:
                   user:
                     id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
                     email: learner@example.com
-                    displayName: 小明
+                    displayName: 灏忔槑
                     status: ACTIVE
                     role: STUDENT
                     createdAt: '2026-12-24T08:00:00Z'
@@ -381,7 +386,7 @@ paths:
                   user:
                     id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
                     email: learner@example.com
-                    displayName: 小明
+                    displayName: 灏忔槑
                     status: ACTIVE
                     role: STUDENT
                     timezone: Asia/Shanghai
@@ -501,7 +506,7 @@ paths:
                   items:
                     - id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
                       emailMasked: l***r@example.com
-                      displayName: 小明
+                      displayName: 灏忔槑
                       status: ACTIVE
                       role: STUDENT
                       createdAt: '2026-12-24T08:00:00Z'
@@ -728,6 +733,283 @@ paths:
                       message: The student status has changed. Refresh and try again.
                       details: []
                       traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/question-sets:
+    get:
+      tags:
+        - Practice
+      operationId: listPracticeQuestionSets
+      summary: List practice sets available to the current learner
+      description: >-
+        Returns every published set with its question count. Ordering is fixed by the
+        server (newest first); there is no sorting or filtering parameter.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Practice sets.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeQuestionSetListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/sessions:
+    post:
+      tags:
+        - Practice
+      operationId: startPracticeSession
+      summary: Start a new practice attempt
+      description: >-
+        Creates an IN_PROGRESS attempt owned by the authenticated learner and returns
+        the questions without answers or explanations. A set with no questions is
+        reported as 404 PRACTICE_QUESTION_SET_NOT_FOUND.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartPracticeRequest'
+      responses:
+        '201':
+          description: Attempt created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeSessionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The question set does not exist (or has no questions).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/sessions/{sessionId}:
+    get:
+      tags:
+        - Practice
+      operationId: getPracticeSession
+      summary: Re-read an attempt with its questions
+      description: >-
+        Ownership is part of the query: a session id owned by another learner returns
+        404 instead of 403 so session existence is never leaked.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Attempt with questions.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeSessionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, or owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_NOT_FOUND
+                  message: The practice session does not exist.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/sessions/{sessionId}/submit:
+    post:
+      tags:
+        - Practice
+      operationId: submitPracticeSession
+      summary: Submit and grade an attempt
+      description: >-
+        Every question of the set must be answered exactly once; partial or duplicate
+        submissions return 400 and nothing is graded. Grading is deterministic text
+        comparison (trimmed, whitespace collapsed, case-insensitive). The
+        IN_PROGRESS to SUBMITTED transition is a single conditional UPDATE, so a second
+        submit returns 409 PRACTICE_SESSION_ALREADY_SUBMITTED and never rewrites the
+        stored result.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPracticeRequest'
+      responses:
+        '200':
+          description: Graded result.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeResultEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, or owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_NOT_FOUND
+                  message: The practice session does not exist.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '409':
+          description: The attempt was already submitted (including a lost race).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_ALREADY_SUBMITTED
+                  message: The practice session has already been submitted.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/sessions/{sessionId}/result:
+    get:
+      tags:
+        - Practice
+      operationId: getPracticeResult
+      summary: Read the graded result of an attempt
+      description: >-
+        Returns the stored score and per-question outcome. Reading the result of an
+        attempt that is still in progress returns 409 PRACTICE_SESSION_NOT_SUBMITTED.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Graded result.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeResultEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, or owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The attempt has not been submitted yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_NOT_SUBMITTED
+                  message: The practice session has not been submitted yet.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1086,6 +1368,11 @@ components:
         - STUDENT_NOT_FOUND
         - EXPORT_TOO_LARGE
         - STUDENT_STATUS_CONFLICT
+        - PRACTICE_QUESTION_SET_NOT_FOUND
+        - PRACTICE_SESSION_NOT_FOUND
+        - PRACTICE_SESSION_ALREADY_SUBMITTED
+        - PRACTICE_SESSION_NOT_SUBMITTED
+        - PRACTICE_DATA_CORRUPT
       examples:
         - VALIDATION_ERROR
 
@@ -1147,7 +1434,7 @@ components:
           minLength: 1
           maxLength: 50
           examples:
-            - 小明
+            - 灏忔槑
         timezone:
           type: string
           minLength: 1
@@ -1528,9 +1815,246 @@ components:
             returns 400 VALIDATION_ERROR (even when the stored status already
             equals the target). When provided, the stored status must equal
             expectedStatus, otherwise nothing changes and the request returns 409
-            STUDENT_STATUS_CONFLICT — including when the account is already in
+            STUDENT_STATUS_CONFLICT 鈥?including when the account is already in
             the requested target status. When omitted (or null), the status is
             updated directly as long as it differs from status (legacy
             behaviour); if the student already has the target status the request
             is an idempotent 200 that returns the current snapshot without
             writing a second status-change audit row.
+
+    PracticeQuestionSet:
+      type: object
+      additionalProperties: false
+      required: [id, title, skill, level, questionCount]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+          maxLength: 200
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        level:
+          type: string
+          maxLength: 16
+        questionCount:
+          type: integer
+          minimum: 0
+
+    PracticeQuestionSetListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeQuestionSet'
+
+    PracticeQuestionSetListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PracticeQuestionSetListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    PracticeQuestion:
+      type: object
+      additionalProperties: false
+      description: >-
+        A question as shown before grading. The correct answer and the explanation are
+        deliberately absent from this schema.
+      required: [id, seq, type, prompt, options]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER]
+        prompt:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+
+    PracticeSession:
+      type: object
+      additionalProperties: false
+      required: [id, questionSetId, status, startedAt, totalQuestions]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        questionSetId:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          type: string
+          enum: [IN_PROGRESS, SUBMITTED]
+        startedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        submittedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+        totalQuestions:
+          type: integer
+          minimum: 0
+        correctCount:
+          oneOf:
+            - type: integer
+              minimum: 0
+            - type: 'null'
+        elapsedSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+            - type: 'null'
+        scorePercent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+
+    PracticeSessionData:
+      type: object
+      additionalProperties: false
+      required: [session, questions]
+      properties:
+        session:
+          $ref: '#/components/schemas/PracticeSession'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeQuestion'
+
+    PracticeSessionEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PracticeSessionData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    PracticeResult:
+      type: object
+      additionalProperties: false
+      required: [sessionId, status, submittedAt, totalQuestions, correctCount, scorePercent]
+      properties:
+        sessionId:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          type: string
+          enum: [SUBMITTED]
+        submittedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        totalQuestions:
+          type: integer
+          minimum: 0
+        correctCount:
+          type: integer
+          minimum: 0
+        scorePercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        elapsedSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+            - type: 'null'
+
+    PracticeResultItem:
+      type: object
+      additionalProperties: false
+      required: [questionId, seq, prompt, correctAnswer, correct]
+      properties:
+        questionId:
+          $ref: '#/components/schemas/Uuid'
+        seq:
+          type: integer
+          minimum: 1
+        prompt:
+          type: string
+        givenAnswer:
+          oneOf:
+            - type: string
+            - type: 'null'
+        correctAnswer:
+          type: string
+        correct:
+          type: boolean
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    PracticeResultData:
+      type: object
+      additionalProperties: false
+      required: [result, items]
+      properties:
+        result:
+          $ref: '#/components/schemas/PracticeResult'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeResultItem'
+
+    PracticeResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PracticeResultData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    StartPracticeRequest:
+      type: object
+      additionalProperties: false
+      required: [questionSetId]
+      properties:
+        questionSetId:
+          $ref: '#/components/schemas/Uuid'
+
+    PracticeAnswerSubmission:
+      type: object
+      additionalProperties: false
+      required: [questionId, answer]
+      properties:
+        questionId:
+          $ref: '#/components/schemas/Uuid'
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    SubmitPracticeRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        One answer per question of the set; duplicates, unknown questions and partial
+        submissions are rejected with 400 VALIDATION_ERROR.
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/PracticeAnswerSubmission'
+        elapsedSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400

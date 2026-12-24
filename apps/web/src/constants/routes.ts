@@ -5,6 +5,7 @@ export const ROUTES = {
   LOGIN: '/login',
   REGISTER: '/register',
   STUDENT_HOME: '/app',
+  STUDENT_PRACTICE: '/app/practice',
   ADMIN_HOME: '/admin',
   ADMIN_STUDENTS: '/admin/students',
   FORBIDDEN: '/403',

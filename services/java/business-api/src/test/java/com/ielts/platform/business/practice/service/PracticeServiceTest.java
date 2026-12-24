@@ -1,0 +1,204 @@
+package com.ielts.platform.business.practice.service;
+
+import com.ielts.platform.business.identity.domain.AuthException;
+import com.ielts.platform.business.identity.security.RoleAuthority;
+import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.practice.domain.PracticeException;
+import com.ielts.platform.business.practice.domain.PracticeSessionRow;
+import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
+import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
+import com.ielts.platform.business.practice.dto.PracticeAnswerSubmission;
+import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
+import com.ielts.platform.business.practice.dto.SubmitPracticeRequest;
+import com.ielts.platform.business.practice.repository.PracticeRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Service-level rules of the practice slice: ownership scoping, whole-set validation, deterministic
+ * grading and the ADR 0004 conditional-submit branches. Persistence is mocked so the assertions
+ * describe the service contract rather than SQL behaviour (that lives in the mapper binding test).
+ */
+class PracticeServiceTest {
+
+    private static final UUID STUDENT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID SESSION_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID QUESTION_SET_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private static final UUID QUESTION_ONE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private static final UUID QUESTION_TWO_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+
+    private PracticeRepository repository;
+    private PracticeService service;
+
+    @BeforeEach
+    void setUp() {
+        repository = mock(PracticeRepository.class);
+        service = new PracticeService(repository, new ObjectMapper());
+        authenticate(UserRole.STUDENT);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("submit grades every answer and returns the score summary")
+    void submitGradesAnswers() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}"),
+                question(QUESTION_TWO_ID, 2, "{\"value\":\"NOT GIVEN\"}")));
+        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
+
+        PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "b"),
+                        new PracticeAnswerSubmission(QUESTION_TWO_ID.toString(), "True")),
+                42));
+
+        assertThat(result.result().correctCount()).isEqualTo(1);
+        assertThat(result.result().totalQuestions()).isEqualTo(2);
+        assertThat(result.result().scorePercent()).isEqualTo(50);
+        assertThat(result.result().status()).isEqualTo(PracticeSessionStatus.SUBMITTED.toDatabase());
+        assertThat(result.items()).hasSize(2);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<com.ielts.platform.business.practice.domain.PracticeAnswerRow>> answersCaptor =
+                ArgumentCaptor.forClass(List.class);
+        verify(repository).createAnswers(answersCaptor.capture());
+        assertThat(answersCaptor.getValue()).hasSize(2);
+        assertThat(answersCaptor.getValue().get(0).correct()).isTrue();
+        assertThat(answersCaptor.getValue().get(1).correct()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a partial submission is rejected instead of scoring missing questions as wrong")
+    void rejectsPartialSubmission() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}")));
+
+        assertThatThrownBy(() -> service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "")), 5)))
+                .isInstanceOf(AuthException.class);
+
+        verify(repository, never()).submitSession(any(), any(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    @DisplayName("a duplicate answer for the same question is rejected")
+    void rejectsDuplicateAnswer() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                question(QUESTION_ONE_ID, 1, "{\"value\":\"A\"}")))
+        ;
+
+        assertThatThrownBy(() -> service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "A"),
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "B")), 5)))
+                .isInstanceOf(AuthException.class);
+    }
+
+    @Test
+    @DisplayName("a session that lost the conditional UPDATE reports a conflict and writes no answer row")
+    void reportsConflictWhenConditionalUpdateLoses() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(question(QUESTION_ONE_ID, 1, "{\"value\":\"A\"}")));
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "A")), 9)))
+                .isInstanceOf(PracticeException.class)
+                .hasMessageContaining("already been submitted");
+
+        verify(repository, never()).createAnswers(any());
+    }
+
+    @Test
+    @DisplayName("an attempt owned by another learner is reported as not found, not forbidden")
+    void hidesForeignSession() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getSession(SESSION_ID.toString()))
+                .isInstanceOf(PracticeException.class)
+                .hasMessageContaining("does not exist");
+    }
+
+    @Test
+    @DisplayName("an ADMIN token cannot use the learner practice API")
+    void rejectsAdminCaller() {
+        authenticate(UserRole.ADMIN);
+
+        assertThatThrownBy(service::listQuestionSets).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("startSession stores an IN_PROGRESS attempt with the authenticated learner")
+    void startSessionUsesAuthenticatedLearner() {
+        when(repository.findQuestionSet(QUESTION_SET_ID)).thenReturn(Optional.of(
+                new com.ielts.platform.business.practice.domain.QuestionSetRow(
+                        QUESTION_SET_ID, "Reading set 1", com.ielts.platform.business.practice.domain.PracticeSkill.READING, "B1", 1)));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(question(QUESTION_ONE_ID, 1, "{\"value\":\"B\"}")));
+
+        service.startSession(new com.ielts.platform.business.practice.dto.StartPracticeRequest(QUESTION_SET_ID.toString()));
+
+        ArgumentCaptor<PracticeSessionRow> captor = ArgumentCaptor.forClass(PracticeSessionRow.class);
+        verify(repository).createSession(captor.capture());
+        assertThat(captor.getValue().userId()).isEqualTo(STUDENT_ID);
+        assertThat(captor.getValue().status()).isEqualTo(PracticeSessionStatus.IN_PROGRESS);
+        assertThat(captor.getValue().totalQuestions()).isEqualTo(1);
+    }
+
+    private static PracticeSessionRow inProgressSession() {
+        return new PracticeSessionRow(
+                SESSION_ID, STUDENT_ID, QUESTION_SET_ID, PracticeSessionStatus.IN_PROGRESS,
+                2, null, null, Instant.parse("2026-12-24T08:00:00Z"), null);
+    }
+
+    private static QuestionRow question(UUID id, int seq, String answerJson) {
+        return new QuestionRow(
+                id, seq, QuestionType.SINGLE_CHOICE,
+                "{\"prompt\":\"Question " + seq + "\",\"options\":[\"A\",\"B\"]}",
+                answerJson,
+                "{\"text\":\"Because.\"}");
+    }
+
+    private static void authenticate(UserRole role) {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "HS256")
+                .claim("sub", STUDENT_ID.toString())
+                .claim("role", role.name())
+                .issuedAt(Instant.parse("2026-12-24T07:00:00Z"))
+                .expiresAt(Instant.parse("2026-12-24T09:00:00Z"))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
+                jwt, List.of(new SimpleGrantedAuthority(RoleAuthority.of(role)))));
+    }
+}

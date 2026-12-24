@@ -20,6 +20,11 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   STUDENT_NOT_FOUND: '该学员不存在或已被移除',
   STUDENT_STATUS_CONFLICT: '该学员状态已被其他管理员修改，已为你刷新最新数据',
   EXPORT_TOO_LARGE: '数据量过大，请先缩小筛选范围',
+  PRACTICE_QUESTION_SET_NOT_FOUND: '该练习组不存在或已下架',
+  PRACTICE_SESSION_NOT_FOUND: '该练习记录不存在',
+  PRACTICE_SESSION_ALREADY_SUBMITTED: '这套题已经提交过，不能重复提交',
+  PRACTICE_SESSION_NOT_SUBMITTED: '这套题还没有提交，先完成答题',
+  PRACTICE_DATA_CORRUPT: '题目内容异常，请联系管理员',
   NETWORK_ERROR: '网络连接异常，请检查网络后重试',
   UNKNOWN_ERROR: '操作失败，请稍后重试',
 }
@@ -35,6 +40,12 @@ export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   status: '请选择有效的学员状态',
   reason: '请填写 1–200 字的停用原因',
   expectedStatus: '请求的状态与当前状态一致，无需变更',
+  questionSetId: '请选择有效的练习组',
+  sessionId: '练习记录无效，请重新开始',
+  answers: '请完成全部题目后再提交',
+  'answers.questionId': '题目与当前练习组不匹配',
+  'answers.answer': '答案不能为空，且不超过 500 字',
+  elapsedSeconds: '答题用时无效',
 }
 
 export const ERROR_CODES = {
@@ -53,6 +64,11 @@ export const ERROR_CODES = {
   STUDENT_NOT_FOUND: 'STUDENT_NOT_FOUND',
   STUDENT_STATUS_CONFLICT: 'STUDENT_STATUS_CONFLICT',
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  PRACTICE_QUESTION_SET_NOT_FOUND: 'PRACTICE_QUESTION_SET_NOT_FOUND',
+  PRACTICE_SESSION_NOT_FOUND: 'PRACTICE_SESSION_NOT_FOUND',
+  PRACTICE_SESSION_ALREADY_SUBMITTED: 'PRACTICE_SESSION_ALREADY_SUBMITTED',
+  PRACTICE_SESSION_NOT_SUBMITTED: 'PRACTICE_SESSION_NOT_SUBMITTED',
+  PRACTICE_DATA_CORRUPT: 'PRACTICE_DATA_CORRUPT',
   NETWORK_ERROR: 'NETWORK_ERROR',
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
 } as const satisfies Record<ClientErrorCode, ClientErrorCode>

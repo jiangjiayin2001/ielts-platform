@@ -10,7 +10,7 @@
 - 使用 Flyway 管理迁移，schema 变更全部经由迁移文件。
 - UTC 存储时间；API 使用 ISO 8601。
 
-## 2. 已建实体（V10，已实测）
+## 2. 已建实体（V10–V12，已实测）
 
 ### 身份
 - `users(id, email, password_hash, role, status, created_at, updated_at)`
@@ -24,6 +24,19 @@
   - `actor_user_id` / `target_user_id` **不设外键**：审计必须比账号活得久
   - 只记"谁对谁做了什么、结果如何"，绝不存密码、哈希、token、完整身份证
 
+### 练习（V12，已实测）
+- `question_sets(id, title, skill, level, content_version, license_status, created_at)`
+  - `skill` ∈ `LISTENING/READING/WRITING/SPEAKING`，`license_status` ∈ `LICENSED/INTERNAL/UNRATED`，均由 CHECK 兜底
+- `questions(id, question_set_id, seq, type, content_json, answer_json, explanation_json, created_at)`
+  - `type` ∈ `SINGLE_CHOICE/TRUE_FALSE_NOT_GIVEN/SHORT_ANSWER`；`UNIQUE(question_set_id, seq)`；`fk → question_sets ON DELETE CASCADE`
+  - 三个 JSON 列：`content_json={prompt,options[]}`、`answer_json={value}`、`explanation_json={text}`
+- `practice_sessions(id, user_id, question_set_id, status, total_questions, correct_count, elapsed_seconds, started_at, submitted_at)`
+  - `status` ∈ `IN_PROGRESS/SUBMITTED`；`correct_count/elapsed_seconds/submitted_at` 提交前为 NULL
+  - `total_questions` 冗余落库：题目集后续改版也不影响已提交记录的可审计性
+- `practice_answers(id, session_id, question_id, answer_json, is_correct, created_at)`
+  - `UNIQUE(session_id, question_id)`：一次作答一题只有一行，重复提交不可能写出第二行
+
+
 ## 3. 规划中的实体（未创建，按阶段迁移）
 
 V11 及以后，按任务实际需要建，不要提前批量建表。
@@ -32,10 +45,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 - `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`
 - `vocabulary_items(id, lemma, phonetic, definition, example, audio_object_key, license_status)`
 - `user_vocabulary(user_id, vocabulary_item_id, status, ease_factor, interval_days, due_at)`
-- `question_sets(id, title, skill, level, content_version, license_status)`
-- `questions(id, question_set_id, type, content_json, answer_json, explanation_json)`
-- `practice_sessions(id, user_id, skill, started_at, submitted_at, score_summary_json)`
-- `practice_answers(id, session_id, question_id, answer_json, is_correct, time_spent_ms)`
+- 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
 
 ### 写作与 AI
 - `writing_submissions(id, user_id, task_type, prompt_id, body, status, created_at)`
@@ -68,8 +78,12 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 - `users(last_login_at)`：按最近登录排序（V11 建）
 - `refresh_tokens(token_hash)` 唯一；`(user_id, expires_at)`；`(family_id)`
 - `audit_logs(actor_user_id, created_at)`、`(target_user_id, created_at)`、`(created_at)`
+- `question_sets(skill, created_at)`：列表按技能筛选 + 创建时间排序（V12 建）
+- `questions(question_set_id, seq)` 唯一：按题号稳定出题（V12 建）
+- `practice_sessions(user_id, started_at)`：学员自己的历史记录（V12 建）；`(question_set_id)` 供内容侧统计
+- `practice_answers(session_id, question_id)` 唯一：一次作答一题一行（V12 建）
 
-时间列统一 `DATETIME(3)`（毫秒精度，应用层用 `Instant` 直读），不用 `TIMESTAMP`。T14-3 已按 `EXPLAIN` 复核：上述索引互不重复，不需要增删。
+时间列统一 `DATETIME(3)`（毫秒精度，应用层用 `Instant` 直读），不用 `TIMESTAMP`。T14-3 已按 `EXPLAIN` 复核：上述索引互不重复，不需要增删。V12 的练习表沿用同一口径：`practice_sessions(user_id, started_at)` 已覆盖"按学员取最近练习"，无需再单独建 `(user_id)`。
 
 后续表的索引必须由 EXPLAIN、数据量和压测验证，不预先堆砌。
 

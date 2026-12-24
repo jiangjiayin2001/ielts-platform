@@ -37,6 +37,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    // 练习页只对学员开放；管理员令牌在后端 /api/v1/practice/** 已被拒绝。
+    path: ROUTES.STUDENT_PRACTICE,
+    name: 'student-practice',
+    component: () => import('../views/PracticeView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: ROUTES.ADMIN_HOME,
     name: 'admin-home',
     component: () => import('../views/AdminHomeView.vue'),

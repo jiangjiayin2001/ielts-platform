@@ -28,11 +28,15 @@
 | T14-2 | 持久层换原生 MyBatis：admin 模块 | W1 | T14-1 | DONE | #24 | `AdminStudentMapper` + `AdminStudentMapper.xml`（列表/计数/详情/两个条件 UPDATE）+ `StudentStatusTypeHandler` + `MyBatisAdminStudentRepository`，删除 `JdbcAdminStudentRepository`；`AdminStudentMapperXmlBindingTest` 8 例覆盖语句注册、resultMap 构造顺序、XML 红线、绑定与 ORDER BY 白名单；Java 164 例 0 失败 |
 | T14-3 | 持久层收口：清理与文档 | W1/D1 | T14-2 | DONE | 本次 | `UuidTypeHandler` 从 `identity.mapper` 归位到 `business.persistence`（两处 XML 引用同步）；`JdbcTemplate` 只剩 `refresh_tokens`、`audit_logs` 与健康探针（ADR 0007 D7.3-b 已登记）；索引按 `EXPLAIN` 复核**无重复无需增删**，结论写进 `docs/04` §5；README 门禁数与持久层说明同步。Java 164 例 0 失败 |
 
+| T15 | 练习切片：题库 + 作答 + 判分（后端） | W1 | T14-3 | DONE | 本次 | V12 四表（CHECK 约束/`DATETIME(3)`/`UNIQUE(session_id,question_id)`）；`practice` 包（domain·mapper+XML·repository·service·dto·api）；5 接口：题库列表/开练/交卷/看结果/重看；交卷为 `IN_PROGRESS→SUBMITTED` 条件 UPDATE，重复交卷 409；`user_id` 只来自 JWT，他人 session 404，ADMIN 403；`PracticeServiceTest` 7 例；Java 171 例 0 失败 |
+| T16 | 练习前端：练习中心页 + 个人空间入口 | W2 | T15 | DONE | 本次 | `/app/practice` 三态页（选题→答题→结果+解析），选项按 A/B/C 规范化回传，未答满禁止交卷；`api/practice.ts`、`constants/practice.ts`、5 个 `PRACTICE_*` 错误码中文映射；Web 12 文件 / 53 例通过 |
+| T17 | 练习 E2E 实测与演示数据 | D1 | T15, T16 | DONE | 本次 | `scripts/dev/seed-practice.sql`（2 套题 5 题，幂等，非迁移）；实测：登录 200 → 题库 200（中文标题）→ 开练 201 → 交卷 200（1/2，逐题对错与正确答案一致）→ 重复交卷 409 → 结果回读 200；匿名 401、ADMIN 403 |
+
 ## 下一迭代（排期待定）
 
 - M1-2 学员资料与账号治理：资料编辑、禁用/启用、审计查询页。
 - M2-1 词汇：词表、收藏、生词本、间隔复习。
-- M2-2 阅读/听力：题库、答题、判分、错题。
+- M2-2 听力：音频题、听力判分、错题本（阅读练习已在 M1-2 落地）。
 
 ## 技术债与前置条件
 
@@ -68,3 +72,5 @@
 | 2026-12-24 | R9 合并：PR #20（T13）squash → `d1ed4f4`；L1 独立复跑 Java 141 例、Web 12 文件 53 例、`ci:check` 0 | L1 |
 | 2026-12-24 | PR #21：根 README 重写；删除 `CODEX.md`、`prompts/`、构建垃圾；修正 docs 中的租户/教师残留措辞 → `702af4d` | L1 |
 | 2026-12-24 | **持久层改判（D21 / ADR 0006）**：改用原生 MyBatis（不引入 MyBatis-Plus），版本实测 `mybatis 3.5.19` + `mybatis-spring(-boot-starter) 4.1.0`；新增 T14-1/2/3 | L1 |
+| 2026-12-24 | T14-1/2/3 合并：PR #23/#24 及持久层收口 → `4ff8fee`（含 PR #28）；identity/admin 全走 MyBatis XML，`JdbcTemplate` 只余 refresh/audit/健康探针；Java 164 例 0 失败 | L1 |
+| 2026-12-24 | T15–T17 完成（分支 `feat/m1-2-practice-backend`）：V12 练习四表 + 5 接口 + 练习页 + 种子数据；Java **171** 例 0 失败、Web 12 文件 53 例通过；E2E 全链路实测通过（含重复交卷 409、ADMIN 403） | L1 |
