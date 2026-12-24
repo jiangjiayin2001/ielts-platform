@@ -19,6 +19,7 @@
 | T06 | 登录页与注册页 | W2 | T05 | DONE | develop | PR #18；注册/登录/学员首页/管理员首页/403/404；不展示后端 message |
 | T07 | 认证接口实现 | W1 | T04 | DONE | develop | PR #18；business 99 例；注册硬编码 STUDENT、轮换+整族撤销+复用检测、登出归属校验、no-store、IP+邮箱限流 |
 | T08 | 学员仪表盘 | W2 | T06, T07 | DONE | #19 | 三块卡片，学习指标占位「M2 上线」，无假数据（R8 交付，PR #19 已合 `b2e02fd`） |
+| T18 | 练习历史（后端只读 + 前端页面） | W1/W2 | T15 | DONE | 本次 | `GET /api/v1/practice/history`：本人已提交、`submitted_at` 倒序、仅 `limit`（20/50，不做 offset）；XML 显式列 + `LEFT JOIN` + 兜底标题；`limit<1`/非数字走 `VALIDATION_ERROR`；前端 `/app/practice/history` 四态页 + 练习中心入口；`PracticeHistoryServiceTest` 4 例；Java 180 例、Web 58 例全绿；真机 E2E：200（1/2 · 50% · 88s）、`limit=999`→200、`limit=0`→400、匿名 401 |
 | T09 | 契约与越权测试 | Q1 | T06, T07 | DONE | 本次 | 练习模块 HTTP 层越权矩阵 `PracticeAuthorizationTest` 5 例：匿名 401 / ADMIN 403 / 跨学员 404（与不存在 session 同文案，不泄露存在性）/ 重复交卷 409 / 未交卷看结果 409；真过滤链 + MockMvc + 内存仓储，不连库；Java 176 例 0 失败 |
 | T10 | E2E 冒烟与文档 | D1 | T07, T08 | DONE | 本次 | `scripts/e2e/smoke.ps1`（14 项：入口/登录/列表脱敏/详情/越权 403/停用/幂等/过期守卫 409/同目标 400/CSV 导出/匿名 401）+ `scripts/dev/create-admin.ps1`（注册+提权，幂等）；`docs/07` §6.1 写清演示与冒烟命令 |
 | T11 | 管理员后台 API（学员管理） | W1 | T07 | DONE | #19 | 4 接口 + V11；脱敏/审计/分页与导出上限走配置；端到端实测停用即撤全族、刷新 401、登录不泄露（R8 交付，PR #19 已合 `b2e02fd`） |
