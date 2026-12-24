@@ -65,7 +65,7 @@ describe('管理员学员详情页', () => {
     expect(wrapper.find('[data-testid="detail-displayName"]').exists()).toBe(false)
   })
 
-  it('展示脱敏资料与活跃会话数，学习数据只显示 M2 占位文案', async () => {
+  it('展示部分隐藏的邮箱与当前有效登录数，学习数据只显示准备中占位文案', async () => {
     stubFetch(async () => mockResponse({ body: successEnvelope({ student: makeDetail() }) }))
     const { wrapper } = await mountDetail()
 
@@ -73,12 +73,12 @@ describe('管理员学员详情页', () => {
     expect(wrapper.get('[data-testid="detail-emailMasked"]').text()).toBe('l***r@example.com')
     expect(wrapper.get('[data-testid="detail-status"]').text()).toBe('正常')
     expect(wrapper.get('[data-testid="detail-role"]').text()).toBe('学员')
-    expect(wrapper.get('[data-testid="detail-timezone"]').text()).toBe('Asia/Shanghai')
-    expect(wrapper.get('[data-testid="detail-locale"]').text()).toBe('zh-CN')
+    expect(wrapper.get('[data-testid="detail-timezone"]').text()).toBe('北京时间')
+    expect(wrapper.get('[data-testid="detail-locale"]').text()).toBe('中文')
     expect(wrapper.get('[data-testid="detail-activeSessionCount"]').text()).toBe('2')
     expect(wrapper.get('[data-testid="detail-createdAt"]').text()).not.toBe('—')
     expect(wrapper.get('[data-testid="learning-placeholder"]').text()).toBe(
-      '学习记录模块尚未上线（M2 计划）',
+      '学习记录功能正在准备中',
     )
     expect(wrapper.findAll('[data-testid="metric-value"]')).toHaveLength(0)
   })

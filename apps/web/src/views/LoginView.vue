@@ -48,7 +48,8 @@ async function onSubmit() {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="login-title">
-      <p class="auth-eyebrow">IELTS Platform</p>
+      <p class="auth-eyebrow">雅思练习平台</p>
+      <RouterLink class="auth-back-home" :to="ROUTES.ROOT">← 回到首页</RouterLink>
       <h1 id="login-title" class="auth-title">欢迎回来</h1>
       <p class="auth-subtitle">使用邮箱和密码登录，继续你的雅思学习之旅。</p>
 
@@ -63,7 +64,7 @@ async function onSubmit() {
           type="email"
           name="email"
           autocomplete="email"
-          placeholder="learner@example.com"
+          placeholder="请输入邮箱"
           required
           :error="fieldErrors.email"
         />

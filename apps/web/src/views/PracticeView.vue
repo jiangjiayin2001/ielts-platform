@@ -41,7 +41,7 @@ const canSubmit = computed(
 
 function resolveErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
-  return '操作失败，请稍后重试'
+  return '操作没成功，请稍后再试'
 }
 
 async function loadQuestionSets() {

@@ -1,3 +1,5 @@
+import { LOCALE_LABELS, type Locale } from '../constants/roles'
+
 /** 统一的时间展示：仅用 Intl.DateTimeFormat，不引入日期库。空值显示占位符。 */
 export const EMPTY_PLACEHOLDER = '—'
 
@@ -29,4 +31,31 @@ export function formatElapsedSeconds(seconds?: number | null): string {
   const minutes = Math.floor(total / 60)
   const remainder = total % 60
   return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+}
+
+/**
+ * 账号时区的中文说法。界面不给普通用户看 IANA 名称（Asia/Shanghai 这类字符串），
+ * 未收录的时区原样显示，避免把用户的数据改错。
+ */
+const TIMEZONE_LABELS: Record<string, string> = {
+  'Asia/Shanghai': '北京时间',
+  'Asia/Hong_Kong': '香港时间',
+  'Asia/Taipei': '台北时间',
+  'Asia/Tokyo': '东京时间',
+  'Asia/Singapore': '新加坡时间',
+  'Europe/London': '伦敦时间',
+  'Europe/Paris': '巴黎时间',
+  'America/New_York': '纽约时间',
+  'Australia/Sydney': '悉尼时间',
+  UTC: '世界标准时间',
+}
+
+export function formatTimezone(value?: string | null): string {
+  if (!value) return EMPTY_PLACEHOLDER
+  return TIMEZONE_LABELS[value] ?? value
+}
+
+export function formatLocale(value?: string | null): string {
+  if (!value) return EMPTY_PLACEHOLDER
+  return LOCALE_LABELS[value as Locale] ?? value
 }

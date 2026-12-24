@@ -40,7 +40,7 @@ describe('errorCodes 中文映射', () => {
   it('按业务要求映射登录与注册错误码', () => {
     expect(formatErrorMessage(ERROR_CODES.INVALID_CREDENTIALS)).toBe('邮箱或密码不正确')
     expect(formatErrorMessage(ERROR_CODES.EMAIL_ALREADY_EXISTS)).toBe('该邮箱已注册，去登录')
-    expect(formatErrorMessage(ERROR_CODES.NETWORK_ERROR)).toBe('网络连接异常，请检查网络后重试')
+    expect(formatErrorMessage(ERROR_CODES.NETWORK_ERROR)).toBe('网络好像不太稳定，请稍后再试')
   })
 
   it('RATE_LIMITED 使用 Retry-After 秒数生成提示', () => {
@@ -50,9 +50,9 @@ describe('errorCodes 中文映射', () => {
     expect(formatErrorMessage(ERROR_CODES.RATE_LIMITED)).toBe('尝试过于频繁，请 60 秒后重试')
   })
 
-  it('未知错误码回落到通用文案并附带 traceId', () => {
-    expect(formatErrorMessage('SOME_NEW_BACKEND_CODE', { traceId: 'trace-abc-123' })).toContain(
-      'traceId: trace-abc-123',
+  it('未知错误码回落到通用文案且不展示技术编号', () => {
+    expect(formatErrorMessage('SOME_NEW_BACKEND_CODE', { traceId: 'trace-abc-123' })).toBe(
+      ERROR_MESSAGES.UNKNOWN_ERROR,
     )
     expect(formatErrorMessage(undefined)).toBe(ERROR_MESSAGES.UNKNOWN_ERROR)
   })
@@ -62,7 +62,7 @@ describe('errorCodes 中文映射', () => {
       { field: 'password', reason: 'Must be between 8 and 72 bytes.' },
       { field: 'email', reason: 'Invalid email format.' },
     ])
-    expect(mapped.password).toBe('密码需为 8–72 字节（UTF-8）')
+    expect(mapped.password).toBe('密码需 8–72 个字符（中文算 3 个）')
     expect(mapped.email).toBe('请输入有效的邮箱地址')
     expect(JSON.stringify(mapped)).not.toContain('Must be between')
   })
@@ -72,7 +72,7 @@ describe('errorCodes 中文映射', () => {
       '该学员状态已被其他管理员修改，已为你刷新最新数据',
     )
     const mapped = mapFieldErrors([{ field: 'expectedStatus', reason: 'Must differ from status.' }])
-    expect(mapped.expectedStatus).toBe('请求的状态与当前状态一致，无需变更')
+    expect(mapped.expectedStatus).toBe('这个状态没有变化，无需重复操作')
     expect(JSON.stringify(mapped)).not.toContain('Must differ')
   })
 })

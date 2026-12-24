@@ -6,7 +6,7 @@ import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
-import { EMPTY_PLACEHOLDER } from '../utils/format'
+import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -14,7 +14,7 @@ const auth = useAuthStore()
 const accountEmail = computed(() => auth.user?.email ?? EMPTY_PLACEHOLDER)
 const accountTimezone = computed(() => {
   const user = auth.user
-  return user && 'timezone' in user ? user.timezone : EMPTY_PLACEHOLDER
+  return user && 'timezone' in user ? formatTimezone(user.timezone) : EMPTY_PLACEHOLDER
 })
 const accountRole = computed(() => roleLabel(auth.role))
 
@@ -36,7 +36,7 @@ async function onLogout() {
 <template>
   <main class="student-home">
     <header class="student-home__header">
-      <p class="auth-eyebrow">IELTS Platform</p>
+      <p class="auth-eyebrow">雅思练习平台</p>
       <h1 class="auth-title">个人学习空间</h1>
     </header>
 
@@ -84,7 +84,7 @@ async function onLogout() {
           <strong class="metric-value" data-testid="metric-value">{{ EMPTY_PLACEHOLDER }}</strong>
         </div>
       </div>
-      <p class="home-hint">学习模块将在 M2 上线</p>
+      <p class="home-hint">更多学习功能正在准备中</p>
     </section>
 
     <section
@@ -117,7 +117,7 @@ async function onLogout() {
           :key="action"
           type="button"
           disabled
-          title="M2 上线后开放"
+          title="功能正在准备中，敬请期待"
           data-testid="quick-action"
         >
           {{ action }}

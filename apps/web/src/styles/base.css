@@ -216,3 +216,14 @@ a:hover {
   font-size: 0.82rem;
   font-weight: 700;
 }
+
+.auth-back-home {
+  display: inline-block;
+  margin: 0 0 1rem;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+}
+
+.auth-back-home:hover {
+  color: var(--color-primary);
+}

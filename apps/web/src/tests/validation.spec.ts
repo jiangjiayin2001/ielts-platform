@@ -13,13 +13,13 @@ describe('前端表单校验', () => {
     expect(utf8ByteLength('Ielts2026!')).toBe(10)
     expect(utf8ByteLength('一二三四五六七八')).toBe(24)
 
-    expect(validatePasswordBytes('abc1234')).toBe('密码需为 8–72 字节（UTF-8）') // 7 字节，拒绝
+    expect(validatePasswordBytes('abc1234')).toBe('密码需 8–72 个字符（中文算 3 个）') // 7 字节，拒绝
     expect(validatePasswordBytes('abc12345')).toBeNull() // 8 字节，通过
     expect(validatePasswordBytes('一二三')).toBeNull() // 3 字符 = 9 字节，通过
     expect(validatePasswordBytes('一二三四五六七八')).toBeNull() // 8 汉字 = 24 字节
     expect(validatePasswordBytes('一'.repeat(24))).toBeNull() // 72 字节，通过
-    expect(validatePasswordBytes('一'.repeat(25))).toBe('密码需为 8–72 字节（UTF-8）') // 75 字节，拒绝
-    expect(validatePasswordBytes('a'.repeat(73))).toBe('密码需为 8–72 字节（UTF-8）')
+    expect(validatePasswordBytes('一'.repeat(25))).toBe('密码需 8–72 个字符（中文算 3 个）') // 75 字节，拒绝
+    expect(validatePasswordBytes('a'.repeat(73))).toBe('密码需 8–72 个字符（中文算 3 个）')
   })
 
   it('校验邮箱、昵称与两次密码一致性', () => {

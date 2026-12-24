@@ -11,11 +11,9 @@ const auth = useAuthStore()
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="forbidden-title">
-      <p class="auth-eyebrow">403</p>
+      <p class="auth-eyebrow">无法访问</p>
       <h1 id="forbidden-title" class="auth-title">无权限</h1>
-      <p class="auth-subtitle">
-        当前账号无权访问该页面。前端拦截仅用于体验，真正的权限校验由后端执行。
-      </p>
+      <p class="auth-subtitle">当前账号无权访问该页面，如需帮助请联系管理员。</p>
       <p class="auth-footer">
         <RouterLink :to="auth.isAuthenticated ? homePathForRole(auth.role) : ROUTES.LOGIN">
           返回首页

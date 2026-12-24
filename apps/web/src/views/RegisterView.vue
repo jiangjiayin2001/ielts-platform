@@ -6,7 +6,14 @@ import { ApiClientError } from '../api/http'
 import AppButton from '../components/AppButton.vue'
 import AppField from '../components/AppField.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../constants/errorCodes'
-import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, LOCALES, type Locale } from '../constants/roles'
+import {
+  DEFAULT_LOCALE,
+  DEFAULT_TIMEZONE,
+  LOCALE_LABELS,
+  LOCALES,
+  TIMEZONE_OPTIONS,
+  type Locale,
+} from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import {
@@ -75,7 +82,8 @@ async function onSubmit() {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="register-title">
-      <p class="auth-eyebrow">IELTS Platform</p>
+      <p class="auth-eyebrow">雅思练习平台</p>
+      <RouterLink class="auth-back-home" :to="ROUTES.ROOT">← 回到首页</RouterLink>
       <h1 id="register-title" class="auth-title">创建账号</h1>
       <p class="auth-subtitle">注册后即刻开启个人学习空间，所有数据仅属于你自己。</p>
 
@@ -93,7 +101,7 @@ async function onSubmit() {
           type="email"
           name="email"
           autocomplete="email"
-          placeholder="learner@example.com"
+          placeholder="请输入邮箱"
           required
           :error="fieldErrors.email"
         />
@@ -115,7 +123,7 @@ async function onSubmit() {
           type="password"
           name="password"
           autocomplete="new-password"
-          placeholder="8–72 字节（UTF-8）"
+          placeholder="8–72 个字符（中文算 3 个）"
           required
           :error="fieldErrors.password"
         />
@@ -134,19 +142,24 @@ async function onSubmit() {
         <details class="advanced-panel">
           <summary>高级设置（时区与语言）</summary>
           <div class="advanced-grid">
-            <AppField
-              v-model="form.timezone"
-              label="时区（IANA）"
-              type="text"
-              name="timezone"
-              :hint="`默认 ${DEFAULT_TIMEZONE}`"
-              :error="fieldErrors.timezone"
-            />
+            <div class="app-field">
+              <label class="app-field__label" for="register-timezone">时区</label>
+              <select id="register-timezone" v-model="form.timezone" class="app-field__input">
+                <option v-for="item in TIMEZONE_OPTIONS" :key="item.value" :value="item.value">
+                  {{ item.label }}
+                </option>
+              </select>
+              <p v-if="fieldErrors.timezone" class="app-field__error" role="alert">
+                {{ fieldErrors.timezone }}
+              </p>
+            </div>
 
             <div class="app-field">
               <label class="app-field__label" for="register-locale">语言</label>
               <select id="register-locale" v-model="form.locale" class="app-field__input">
-                <option v-for="item in LOCALES" :key="item" :value="item">{{ item }}</option>
+                <option v-for="item in LOCALES" :key="item" :value="item">
+                  {{ LOCALE_LABELS[item] }}
+                </option>
               </select>
               <p v-if="fieldErrors.locale" class="app-field__error" role="alert">
                 {{ fieldErrors.locale }}
