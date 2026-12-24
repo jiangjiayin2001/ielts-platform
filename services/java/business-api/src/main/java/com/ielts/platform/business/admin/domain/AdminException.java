@@ -52,6 +52,11 @@ public final class AdminException extends RuntimeException {
         );
     }
 
+    /** Factory for domain-specific admin codes declared outside the frozen student vocabulary. */
+    public static AdminException of(HttpStatus status, String code, String message) {
+        return new AdminException(status, code, message, List.of());
+    }
+
     public HttpStatus status() {
         return status;
     }

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
-import { EMPTY_PLACEHOLDER } from '../utils/format'
+import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -14,7 +14,7 @@ const auth = useAuthStore()
 const accountEmail = computed(() => auth.user?.email ?? EMPTY_PLACEHOLDER)
 const accountTimezone = computed(() => {
   const user = auth.user
-  return user && 'timezone' in user ? user.timezone : EMPTY_PLACEHOLDER
+  return user && 'timezone' in user ? formatTimezone(user.timezone) : EMPTY_PLACEHOLDER
 })
 const accountRole = computed(() => roleLabel(auth.role))
 
@@ -36,7 +36,7 @@ async function onLogout() {
 <template>
   <main class="student-home">
     <header class="student-home__header">
-      <p class="auth-eyebrow">IELTS Platform</p>
+      <p class="auth-eyebrow">雅思练习平台</p>
       <h1 class="auth-title">个人学习空间</h1>
     </header>
 
@@ -84,7 +84,25 @@ async function onLogout() {
           <strong class="metric-value" data-testid="metric-value">{{ EMPTY_PLACEHOLDER }}</strong>
         </div>
       </div>
-      <p class="home-hint">学习模块将在 M2 上线</p>
+      <p class="home-hint">更多学习功能正在准备中</p>
+    </section>
+
+    <section
+      class="home-card"
+      aria-labelledby="practice-entry-title"
+      data-testid="practice-entry-card"
+    >
+      <h2 id="practice-entry-title" class="home-card__title">练习</h2>
+      <p class="home-hint">阅读判断题与单选题已开放，答完立即出分并给出解析。</p>
+      <div class="quick-actions">
+        <RouterLink
+          class="practice-link"
+          :to="ROUTES.STUDENT_PRACTICE"
+          data-testid="practice-entry"
+        >
+          进入练习中心
+        </RouterLink>
+      </div>
     </section>
 
     <section
@@ -99,7 +117,7 @@ async function onLogout() {
           :key="action"
           type="button"
           disabled
-          title="M2 上线后开放"
+          title="功能正在准备中，敬请期待"
           data-testid="quick-action"
         >
           {{ action }}
@@ -178,5 +196,21 @@ async function onLogout() {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 0.75rem;
+}
+
+.practice-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem 1rem;
+  color: var(--color-on-accent, #fff);
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--color-accent, #4f46e5);
+  border-radius: var(--radius-md);
+}
+
+.practice-link:hover {
+  background: var(--color-accent-strong, #4338ca);
 }
 </style>

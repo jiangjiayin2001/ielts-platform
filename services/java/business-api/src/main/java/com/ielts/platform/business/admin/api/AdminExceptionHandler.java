@@ -12,10 +12,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Maps admin-management error codes (STUDENT_NOT_FOUND, EXPORT_TOO_LARGE,
- * STUDENT_STATUS_CONFLICT) raised as {@link AdminException}. Validation errors and self-target
- * FORBIDDEN reuse the shared {@code AuthException} + global handlers instead of duplicating
- * their mapping here.
+ * Maps admin-management error codes raised as {@link AdminException}, including
+ * {@code AdminPracticeErrorCodes}. Validation errors and self-target FORBIDDEN reuse the shared
+ * {@code AuthException} + global handlers instead of duplicating their mapping here.
  */
 @RestControllerAdvice
 public class AdminExceptionHandler {

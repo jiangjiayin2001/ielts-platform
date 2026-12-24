@@ -17,7 +17,7 @@ import {
 import { ERROR_CODES, formatErrorMessage } from '../../constants/errorCodes'
 import { roleLabel } from '../../constants/roles'
 import { ROUTES } from '../../constants/routes'
-import { EMPTY_PLACEHOLDER, formatDateTime } from '../../utils/format'
+import { EMPTY_PLACEHOLDER, formatDateTime, formatLocale, formatTimezone } from '../../utils/format'
 
 const route = useRoute()
 
@@ -170,7 +170,7 @@ async function submitStatus(payload: {
       role="alert"
       data-testid="student-not-found"
     >
-      <p class="auth-eyebrow">404</p>
+      <p class="auth-eyebrow">没有找到</p>
       <h1 class="auth-title">未找到学员</h1>
       <p class="auth-subtitle" data-testid="not-found-message">该学员不存在或已被移除</p>
       <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_STUDENTS">
@@ -237,7 +237,7 @@ async function submitStatus(payload: {
 
         <dl class="detail-grid">
           <div class="detail-row">
-            <dt>邮箱（脱敏）</dt>
+            <dt>邮箱（部分隐藏）</dt>
             <dd data-testid="detail-emailMasked">{{ student.emailMasked }}</dd>
           </div>
           <div class="detail-row">
@@ -246,11 +246,11 @@ async function submitStatus(payload: {
           </div>
           <div class="detail-row">
             <dt>时区</dt>
-            <dd data-testid="detail-timezone">{{ student.timezone }}</dd>
+            <dd data-testid="detail-timezone">{{ formatTimezone(student.timezone) }}</dd>
           </div>
           <div class="detail-row">
             <dt>语言</dt>
-            <dd data-testid="detail-locale">{{ student.locale }}</dd>
+            <dd data-testid="detail-locale">{{ formatLocale(student.locale) }}</dd>
           </div>
           <div class="detail-row">
             <dt>注册时间</dt>
@@ -263,7 +263,7 @@ async function submitStatus(payload: {
             </dd>
           </div>
           <div class="detail-row">
-            <dt>活跃会话数</dt>
+            <dt>当前有效登录数</dt>
             <dd data-testid="detail-activeSessionCount">{{ student.activeSessionCount }}</dd>
           </div>
         </dl>
@@ -272,7 +272,7 @@ async function submitStatus(payload: {
       <section class="detail-card" aria-labelledby="learning-section-title">
         <h2 id="learning-section-title" class="section-title">学习数据</h2>
         <div class="placeholder-card" data-testid="learning-placeholder">
-          学习记录模块尚未上线（M2 计划）
+          学习记录功能正在准备中
         </div>
       </section>
     </template>

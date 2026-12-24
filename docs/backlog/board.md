@@ -19,7 +19,8 @@
 | T06 | 登录页与注册页 | W2 | T05 | DONE | develop | PR #18；注册/登录/学员首页/管理员首页/403/404；不展示后端 message |
 | T07 | 认证接口实现 | W1 | T04 | DONE | develop | PR #18；business 99 例；注册硬编码 STUDENT、轮换+整族撤销+复用检测、登出归属校验、no-store、IP+邮箱限流 |
 | T08 | 学员仪表盘 | W2 | T06, T07 | DONE | #19 | 三块卡片，学习指标占位「M2 上线」，无假数据（R8 交付，PR #19 已合 `b2e02fd`） |
-| T09 | 契约与越权测试 | Q1 | T06, T07 | TODO | — | 覆盖矩阵：401/403/409/429/轮换/复用 |
+| T18 | 练习历史（后端只读 + 前端页面） | W1/W2 | T15 | DONE | 本次 | `GET /api/v1/practice/history`：本人已提交、`submitted_at` 倒序、仅 `limit`（20/50，不做 offset）；XML 显式列 + `LEFT JOIN` + 兜底标题；`limit<1`/非数字走 `VALIDATION_ERROR`；前端 `/app/practice/history` 四态页 + 练习中心入口；`PracticeHistoryServiceTest` 4 例；Java 180 例、Web 58 例全绿；真机 E2E：200（1/2 · 50% · 88s）、`limit=999`→200、`limit=0`→400、匿名 401 |
+| T09 | 契约与越权测试 | Q1 | T06, T07 | DONE | 本次 | 练习模块 HTTP 层越权矩阵 `PracticeAuthorizationTest` 5 例：匿名 401 / ADMIN 403 / 跨学员 404（与不存在 session 同文案，不泄露存在性）/ 重复交卷 409 / 未交卷看结果 409；真过滤链 + MockMvc + 内存仓储，不连库；Java 176 例 0 失败 |
 | T10 | E2E 冒烟与文档 | D1 | T07, T08 | DONE | 本次 | `scripts/e2e/smoke.ps1`（14 项：入口/登录/列表脱敏/详情/越权 403/停用/幂等/过期守卫 409/同目标 400/CSV 导出/匿名 401）+ `scripts/dev/create-admin.ps1`（注册+提权，幂等）；`docs/07` §6.1 写清演示与冒烟命令 |
 | T11 | 管理员后台 API（学员管理） | W1 | T07 | DONE | #19 | 4 接口 + V11；脱敏/审计/分页与导出上限走配置；端到端实测停用即撤全族、刷新 401、登录不泄露（R8 交付，PR #19 已合 `b2e02fd`） |
 | T12 | 管理员后台前端（学员管理页） | W2 | T11, T05 | DONE | #19 | 列表（搜索/筛选/排序/分页/URL 同步）+ 详情 + 停用/启用（必填原因）+ 导出；仅 ADMIN 入口（R8 交付，PR #19 已合 `b2e02fd`） |
@@ -28,11 +29,22 @@
 | T14-2 | 持久层换原生 MyBatis：admin 模块 | W1 | T14-1 | DONE | #24 | `AdminStudentMapper` + `AdminStudentMapper.xml`（列表/计数/详情/两个条件 UPDATE）+ `StudentStatusTypeHandler` + `MyBatisAdminStudentRepository`，删除 `JdbcAdminStudentRepository`；`AdminStudentMapperXmlBindingTest` 8 例覆盖语句注册、resultMap 构造顺序、XML 红线、绑定与 ORDER BY 白名单；Java 164 例 0 失败 |
 | T14-3 | 持久层收口：清理与文档 | W1/D1 | T14-2 | DONE | 本次 | `UuidTypeHandler` 从 `identity.mapper` 归位到 `business.persistence`（两处 XML 引用同步）；`JdbcTemplate` 只剩 `refresh_tokens`、`audit_logs` 与健康探针（ADR 0007 D7.3-b 已登记）；索引按 `EXPLAIN` 复核**无重复无需增删**，结论写进 `docs/04` §5；README 门禁数与持久层说明同步。Java 164 例 0 失败 |
 
+| T15 | 练习切片：题库 + 作答 + 判分（后端） | W1 | T14-3 | DONE | 本次 | V12 四表（CHECK 约束/`DATETIME(3)`/`UNIQUE(session_id,question_id)`）；`practice` 包（domain·mapper+XML·repository·service·dto·api）；5 接口：题库列表/开练/交卷/看结果/重看；交卷为 `IN_PROGRESS→SUBMITTED` 条件 UPDATE，重复交卷 409；`user_id` 只来自 JWT，他人 session 404，ADMIN 403；`PracticeServiceTest` 7 例；Java 171 例 0 失败 |
+| T16 | 练习前端：练习中心页 + 个人空间入口 | W2 | T15 | DONE | 本次 | `/app/practice` 三态页（选题→答题→结果+解析），选项按 A/B/C 规范化回传，未答满禁止交卷；`api/practice.ts`、`constants/practice.ts`、5 个 `PRACTICE_*` 错误码中文映射；Web 12 文件 / 53 例通过 |
+| T17 | 练习 E2E 实测与演示数据 | D1 | T15, T16 | DONE | 本次 | `scripts/dev/seed-practice.sql`（2 套题 5 题，幂等，非迁移）；实测：登录 200 → 题库 200（中文标题）→ 开练 201 → 交卷 200（1/2，逐题对错与正确答案一致）→ 重复交卷 409 → 结果回读 200；匿名 401、ADMIN 403 |
+| T19 | 管理员题库管理（后端首批 + 契约） | W1 | T14-3 | DONE | 本次 | `/api/v1/admin/practice` 4 个操作（列表/新建/详情/追加题目）；level 必填 A1–C2、无哨兵值；`QuestionPayloadValidator` 入库前校验 JSON 结构；追加题目锁父行分配 seq、唯一键冲突 409；审计动作 `ADMIN_QUESTION_SET_CREATE`/`ADMIN_QUESTION_CREATE`；契约补 AdminPractice tag + 3 路径 + 10 schema；Java **219** 例 0 失败 |
+| T20 | 对外首页与全站文案去技术术语 | W2 | T06 | DONE | 本次 | `LandingView` 滚动叙事首页（纯 CSS/SVG、`IntersectionObserver` 淡入、进度条、`prefers-reduced-motion` 降级）；根路径改为首页；密码提示改「8–72 个字符（中文算 3 个）」；注册页时区/语言改中文下拉；账号页与后台详情的时区/语言按中文展示；未知错误不再展示 traceId；契约 `scorePercent` 非法 `nullable` 修正；Web 14 文件 / **64 例**通过 |
+| T21 | 管理员题库前端页（列表/新建/详情/追加题目） | W2 | T19 | DONE | 本次 | 列表（防抖搜索、条数、空态、失败重试）+ 新建对话框 + 详情页追加题目（单选动态 A–F、判断三选一、简答、解析、409 自动刷新）；管理员入口卡；Web **16 文件 / 77 例**通过；顺带修真实判分 bug：判断题/标签式单选题按选项标签作答永远判错，改为标签↔原文容忍匹配（Java **223** 例 0 失败），冒烟 30 项全 PASS |
+| T22 | 练习链路性能：索引 + 排序 + 只读事务 | W1 | T18 | DONE | 本次 | V13 建 `practice_sessions(user_id, status, submitted_at, id)` 复合索引，历史查询走索引、免临时表；`selectSubmittedHistory` 去掉 `CASE WHEN` 改 `submitted_at DESC, id DESC` 消除 filesort；`AdminPracticeService.getQuestionSet` 补 `@Transactional(readOnly = true)`；Java **226** 例 0 失败 |
+| T23 | 练习链路性能：题库短缓存 + 交卷复用判分行 | W1 | T22 | DONE | 本次 | `practice/cache/QuestionSetCache`（Redis、TTL 60s、读写与失效全部吞异常降级、空列表也缓存防穿透）；学员列题库命中不查库，管理员建题/加题后主动失效；`buildResult` 增 `answersOverride` 重载，交卷复用刚判分的行、少一次 `findAnswers` 回查；Java **232** 例 0 失败 |
+| T24 | 接口文档页（Swagger UI）与前端静态资源优化 | W2 | T21 | DONE | 本次 | `/docs` 页懒加载 `swagger-ui-dist`（独立 1.8MB chunk），契约唯一来源 `contracts/openapi/platform.yaml`（开发态 Vite 中间件直出，镜像内由 nginx 直出 `no-store`）；管理员入口卡「接口文档」；nginx 开 gzip 且 `/assets/` 保持一年 immutable；实测渲染 **20 个 operation**；Web **17 文件 / 79 例**通过 |
+| FIX-1 | 登录 403「Invalid CORS request」与管理员显示名乱码 | W1 | T07 | DONE | 本次 | 开发态 CORS 只放白名单 `localhost:5173`，用 `127.0.0.1:5173` 打开时登录被 403 拦下、前端显示成「当前账号不能访问这里」→ 改为同时放行 `localhost` 与 `127.0.0.1`；`user_profiles.display_name` 早期经 GBK 传参写成 `?????`，改为「平台管理员」并同步脚本默认值 |
+
 ## 下一迭代（排期待定）
 
 - M1-2 学员资料与账号治理：资料编辑、禁用/启用、审计查询页。
 - M2-1 词汇：词表、收藏、生词本、间隔复习。
-- M2-2 阅读/听力：题库、答题、判分、错题。
+- M2-2 听力：音频题、听力判分、错题本（阅读练习已在 M1-2 落地）。
 
 ## 技术债与前置条件
 
@@ -48,6 +60,11 @@
 | L8 | 重建镜像的构建上下文是 `services/java`，易错（docs/07 §5.1） | P2 | 已固化 |
 | L9 | 12 个 Dependabot 分支未评估 | P3 | 维护窗口 |
 | L10 | Actions 免费并发 5，PR 的 CI 结论常未回读 | P2 | 合并前必查 |
+| L11 | 练习历史缺 `(user_id, status, submitted_at)` 索引 | P3 | 已关闭：T22 由 V13 补复合索引并去掉 `CASE WHEN` 排序 |
+| L12 | `@PreAuthorize` 抛出的 `AccessDeniedException` 无 `@RestControllerAdvice` 映射 | P2 | 过滤链若放松会兜底 500 |
+| L13 | 管理端 `getQuestionSet` 两条查询不在同一事务 | P3 | 已关闭：T22 补 `@Transactional(readOnly = true)` |
+| L14 | 冒烟脚本每次留下 `e2e+` 学员与「E2E 冒烟题库」，无删除接口只能 SQL 清理 | P3 | 演示库可容忍，生产前补治理脚本 |
+| L15 | 非业务 403（如跨域被拒）也走「当前账号不能访问这里」文案，对零 IT 用户有误导 | P3 | 待产品确认文案与引导按钮 |
 
 ## 变更记录
 
@@ -68,3 +85,13 @@
 | 2026-12-24 | R9 合并：PR #20（T13）squash → `d1ed4f4`；L1 独立复跑 Java 141 例、Web 12 文件 53 例、`ci:check` 0 | L1 |
 | 2026-12-24 | PR #21：根 README 重写；删除 `CODEX.md`、`prompts/`、构建垃圾；修正 docs 中的租户/教师残留措辞 → `702af4d` | L1 |
 | 2026-12-24 | **持久层改判（D21 / ADR 0006）**：改用原生 MyBatis（不引入 MyBatis-Plus），版本实测 `mybatis 3.5.19` + `mybatis-spring(-boot-starter) 4.1.0`；新增 T14-1/2/3 | L1 |
+| 2026-12-24 | T14-1/2/3 合并：PR #23/#24 及持久层收口 → `4ff8fee`（含 PR #28）；identity/admin 全走 MyBatis XML，`JdbcTemplate` 只余 refresh/audit/健康探针；Java 164 例 0 失败 | L1 |
+| 2026-12-24 | T15–T17 完成（分支 `feat/m1-2-practice-backend`）：V12 练习四表 + 5 接口 + 练习页 + 种子数据；Java **171** 例 0 失败、Web 12 文件 53 例通过；E2E 全链路实测通过（含重复交卷 409、ADMIN 403） | L1 |
+| 2026-12-25 | T19 管理员题库后端首批 + 契约：level 必填、JSON 结构校验、锁父行分 seq；Java 219 例 0 失败 | L1 |
+| 2026-12-25 | T20 对外首页与文案去术语：滚动叙事 LandingView、密码/时区提示改人话、未知错误不抛 traceId；Web 14 文件 64 例通过 | L1 |
+| 2026-12-25 | T21 管理员题库前端页落地，并修判分容忍匹配（判断题/标签式单选不再永远判错）；Java 223 例、Web 16 文件 77 例、冒烟 30 项全 PASS | L1 |
+| 2026-12-25 | 文档收口：删 `milestones/README.md`（计划快照与现状矛盾）、collab 02/04 并入 05 附录；`docs/04` 冻结口径更新为 V1–V12 | L1 |
+| 2026-12-25 | T22 性能：V13 复合索引 + 历史查询去 filesort + 只读事务，关闭 L11/L13；Java 226 例 0 失败 | L1 |
+| 2026-12-25 | T24 接口文档页：`/docs` 懒加载 Swagger UI、契约由 Vite/nginx 直出、nginx 开 gzip；实测 20 个 operation，Web 17 文件 79 例 | L1 |
+| 2026-12-25 | T23 性能：题库 Redis 短缓存（60s、降级静默）+ 交卷复用判分行；Java **232** 例 0 失败 | L1 |
+| 2026-12-25 | FIX-1：登录 403（开发态 CORS 未放 `127.0.0.1`）+ 管理员显示名乱码；修后 `127.0.0.1:5173` 登录直达 `/admin`，冒烟 30 项全 PASS | L1 |

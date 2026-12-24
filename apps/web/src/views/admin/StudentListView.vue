@@ -369,7 +369,7 @@ onBeforeUnmount(clearSearchTimer)
             type="search"
             name="query"
             maxlength="100"
-            placeholder="昵称或脱敏邮箱"
+            placeholder="输入昵称或邮箱"
             data-testid="search-input"
             @input="onSearchInput"
             @keyup.enter="onSearchEnter"
@@ -387,7 +387,7 @@ onBeforeUnmount(clearSearchTimer)
           >
             <option value="">全部</option>
             <option v-for="status in STUDENT_STATUSES" :key="status" :value="status">
-              {{ STUDENT_STATUS_LABELS[status] }}（{{ status }}）
+              {{ STUDENT_STATUS_LABELS[status] }}
             </option>
           </select>
         </label>
@@ -401,7 +401,7 @@ onBeforeUnmount(clearSearchTimer)
             :disabled="isLoading"
             @click="openExportDialog"
           >
-            导出 CSV
+            导出学员名单
           </AppButton>
         </div>
       </div>
@@ -586,8 +586,8 @@ onBeforeUnmount(clearSearchTimer)
 
     <AppConfirmDialog
       :open="exportDialogOpen"
-      title="导出学员 CSV"
-      description="将按当前搜索关键字与状态筛选导出脱敏学员列表，是否继续？"
+      title="导出学员名单"
+      description="将按当前搜索内容和账号状态导出学员名单，邮箱会隐藏部分字符，是否继续？"
       confirm-text="确认导出"
       :loading="exportSubmitting"
       @confirm="confirmExport"

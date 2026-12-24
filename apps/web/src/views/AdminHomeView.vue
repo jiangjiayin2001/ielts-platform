@@ -18,14 +18,26 @@ async function onLogout() {
 <template>
   <main class="page-shell">
     <section class="dashboard-card" aria-labelledby="admin-home-title">
-      <p class="auth-eyebrow">IELTS Platform</p>
+      <p class="auth-eyebrow">雅思练习平台</p>
       <h1 id="admin-home-title" class="auth-title">管理员工作台</h1>
       <p class="auth-subtitle">从下方入口进入管理功能。</p>
 
       <nav class="dashboard-entries" aria-label="管理功能入口">
         <RouterLink class="entry-card" :to="ROUTES.ADMIN_STUDENTS" data-testid="students-entry">
           <strong class="entry-card__title">学员管理</strong>
-          <span class="entry-card__desc">查看学员列表、搜索筛选、停用或启用账号、导出 CSV。</span>
+          <span class="entry-card__desc"
+            >查看学员列表、搜索筛选、停用或启用账号、导出学员名单。</span
+          >
+        </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_PRACTICE" data-testid="practice-entry">
+          <strong class="entry-card__title">题库管理</strong>
+          <span class="entry-card__desc">新建题目集、添加题目，管理学员练习内容。</span>
+        </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.API_DOCS" data-testid="api-docs-entry">
+          <strong class="entry-card__title">接口文档</strong>
+          <span class="entry-card__desc"
+            >查看平台所有接口的参数与返回示例，可直接复制或下载契约文件。</span
+          >
         </RouterLink>
       </nav>
 

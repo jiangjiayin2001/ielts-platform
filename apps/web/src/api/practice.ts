@@ -1,0 +1,116 @@
+import { request } from './http'
+
+/** 练习相关类型，字段与 contracts/openapi/platform.yaml 的 Practice tag 一一对应。 */
+export interface QuestionSetSummary {
+  id: string
+  title: string
+  skill: 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
+  level: string
+  questionCount: number
+}
+
+export interface PracticeQuestion {
+  id: string
+  seq: number
+  type: 'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER'
+  prompt: string
+  options: string[]
+}
+
+export interface PracticeSession {
+  id: string
+  questionSetId: string
+  status: 'IN_PROGRESS' | 'SUBMITTED'
+  startedAt: string
+  submittedAt: string | null
+  totalQuestions: number
+  correctCount: number | null
+  elapsedSeconds: number | null
+  scorePercent: number | null
+}
+
+export interface PracticeSessionData {
+  session: PracticeSession
+  questions: PracticeQuestion[]
+}
+
+export interface PracticeResultItem {
+  questionId: string
+  seq: number
+  prompt: string
+  givenAnswer: string | null
+  correctAnswer: string
+  correct: boolean
+  explanation: string | null
+}
+
+export interface PracticeResultData {
+  result: {
+    sessionId: string
+    status: 'SUBMITTED'
+    submittedAt: string
+    totalQuestions: number
+    correctCount: number
+    scorePercent: number
+    elapsedSeconds: number | null
+  }
+  items: PracticeResultItem[]
+}
+
+export interface SubmitAnswer {
+  questionId: string
+  answer: string
+}
+
+export interface PracticeHistoryItem {
+  sessionId: string
+  questionSetTitle: string
+  submittedAt: string
+  totalQuestions: number
+  correctCount: number
+  scorePercent: number | null
+  elapsedSeconds: number
+}
+
+export interface PracticeHistoryData {
+  items: PracticeHistoryItem[]
+}
+
+/** 学员练习接口：路径与字段严格对齐 OpenAPI 契约，userId 永远由后端从令牌取。 */
+export const practiceApi = {
+  async listQuestionSets(): Promise<QuestionSetSummary[]> {
+    const envelope = await request<{ items: QuestionSetSummary[] }>('/v1/practice/question-sets', {
+      method: 'GET',
+    })
+    return envelope.data.items
+  },
+
+  async startSession(questionSetId: string): Promise<PracticeSessionData> {
+    const envelope = await request<PracticeSessionData>('/v1/practice/sessions', {
+      method: 'POST',
+      body: { questionSetId },
+    })
+    return envelope.data
+  },
+
+  async submitSession(
+    sessionId: string,
+    answers: SubmitAnswer[],
+    elapsedSeconds: number,
+  ): Promise<PracticeResultData> {
+    const envelope = await request<PracticeResultData>(
+      `/v1/practice/sessions/${encodeURIComponent(sessionId)}/submit`,
+      { method: 'POST', body: { answers, elapsedSeconds } },
+    )
+    return envelope.data
+  },
+}
+
+/** 学员本人已交卷的练习历史，limit 与契约一致（默认 20，最大 50）。 */
+export async function fetchPracticeHistory(limit = 20): Promise<PracticeHistoryData> {
+  const envelope = await request<PracticeHistoryData>(
+    `/v1/practice/history?limit=${encodeURIComponent(String(limit))}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}

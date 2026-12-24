@@ -13,7 +13,7 @@
 |---|---|---|
 | 知道产品做什么、给谁做、有哪些功能 | [01-PROJECT-CHARTER.md](01-PROJECT-CHARTER.md) | 规划（2026-12-24 已并入原 02-PRD） |
 | 知道系统怎么分层、服务怎么切 | [03-ARCHITECTURE.md](03-ARCHITECTURE.md) | 有效 |
-| 知道表怎么设计、数据谁能看 | [04-DATABASE-DESIGN.md](04-DATABASE-DESIGN.md) | 有效（以 V10 迁移为准） |
+| 知道表怎么设计、数据谁能看 | [04-DATABASE-DESIGN.md](04-DATABASE-DESIGN.md) | 有效（以 V12 迁移为准） |
 | 写接口、对齐字段与错误码 | [05-API-CONTRACTS.md](05-API-CONTRACTS.md) | **冻结**（事实源是 `contracts/openapi/platform.yaml`） |
 | 查安全红线（鉴权、管理员访问、密钥） | [06-SECURITY.md](06-SECURITY.md) | 有效 |
 | 把本地环境跑起来、看分支与环境、跑测试门禁 | [07-DEV-ENVIRONMENT.md](07-DEV-ENVIRONMENT.md) | 有效（已并入原 10、13） |
@@ -22,7 +22,7 @@
 | 知道先做哪一步 | [11-ROADMAP.md](11-ROADMAP.md) | 规划 |
 | 现在做到哪了 | [backlog/board.md](backlog/board.md) | **有效（状态唯一源）** |
 | 查某个技术决策为什么这么定 | [adr/](adr/)（0001–0007：单仓与服务边界、认证令牌、并发与幂等、持久层选型、改用原生 MyBatis、分层与索引基线） | **冻结** |
-| 多个 AI agent 怎么协作 | [../collab/README.md](../collab/README.md) + [../collab/05-协作流程手册.md](../collab/05-协作流程手册.md) | 有效 |
+| 多个 AI agent 怎么协作 | [../collab/README.md](../collab/README.md) + [../collab/05-协作流程手册.md](../collab/05-协作流程手册.md)（附录含派单模板与踩坑） | 有效 |
 | 接一个具体开发任务 | [backlog/board.md](backlog/board.md) → 对应任务卡 | 有效 |
 
 ## 二、目录结构
@@ -41,7 +41,7 @@ docs/
 ├── 11-ROADMAP.md                # 产品：分阶段路线
 ├── adr/                         # 决策记录（0000 模板 + 0001–0007）
 ├── backlog/                     # 任务看板与任务卡（状态唯一源）
-└── milestones/                  # M0 历史：计划（README）+ 验收报告存档（合并件），只读
+└── milestones/                  # M0 历史：验收报告存档（合并件），只读
 ```
 
 编号跳过 02、10、12、13 是刻意的：它们已被合并或迁移，编号不复用，避免旧链接和旧记忆指错地方。
@@ -72,3 +72,4 @@ docs/
 | 2026-12-24 | `02-PRD.md` 并入 `01`；`10-TESTING-QUALITY.md`、`13-BRANCHING-AND-ENVIRONMENTS.md` 并入 `07`；`12-MULTI-AGENT-WORKFLOW.md` 迁至 `collab/05-协作流程手册.md`；9 份 M0 报告合并为 `milestones/M0-历史存档.md` |
 | 2026-12-24 | 产品范围删除教师/机构/多租户，角色收敛为 STUDENT + ADMIN，`04`、`06` 按新模型重写 |
 | 2026-12-24 | 根目录 `README.md` 重写（状态、能力、门禁、文档地图按现状重排）；删除过期的 `CODEX.md`（有效约束并入 `AGENTS.md`）与 `prompts/` 早期派单提示词；清理 `tmp/` 构建垃圾与 `milestones` 下的执行日志 |
+| 2026-12-25 | 删除 `milestones/README.md`（2026-12-23 的计划快照，其中的"当前架构/当前状态"与代码矛盾，现状以本页与 `backlog/board.md` 为准）；`collab/02-派单模板.md`、`collab/04-踩坑与命令.md` 并入 `collab/05-协作流程手册.md` 附录 A/B |

@@ -47,21 +47,21 @@ describe('学员首页仪表盘', () => {
     expect(labels).toEqual(['词汇', '阅读', '口语'])
 
     const overview = wrapper.get('[data-testid="overview-card"]')
-    expect(overview.text()).toContain('学习模块将在 M2 上线')
-    expect(overview.text().replace('M2', '')).not.toMatch(/\d/)
+    expect(overview.text()).toContain('更多学习功能正在准备中')
+    expect(overview.text()).not.toMatch(/\d/)
     expect(overview.find('progress').exists()).toBe(false)
     expect(overview.find('meter').exists()).toBe(false)
     expect(overview.find('[role="progressbar"]').exists()).toBe(false)
   })
 
-  it('快捷入口三个按钮均为禁用状态并提示 M2 上线后开放', async () => {
+  it('快捷入口三个按钮均为禁用状态并提示功能正在准备中', async () => {
     const { wrapper } = await mountHome()
     const actions = wrapper.findAll('[data-testid="quick-action"]')
     expect(actions).toHaveLength(3)
     expect(actions.map((item) => item.text())).toEqual(['开始背单词', '阅读训练', '口语练习'])
     for (const action of actions) {
       expect(action.attributes('disabled')).toBeDefined()
-      expect(action.attributes('title')).toBe('M2 上线后开放')
+      expect(action.attributes('title')).toBe('功能正在准备中，敬请期待')
     }
   })
 
@@ -72,7 +72,7 @@ describe('学员首页仪表盘', () => {
     expect(wrapper.get('[data-testid="display-name"]').text()).toBe('小明')
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe('learner@example.com')
     expect(wrapper.get('[data-testid="role"]').text()).toBe('学员')
-    expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('Asia/Shanghai')
+    expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
 
     await wrapper.get('[data-testid="logout-button"]').trigger('click')
     await flushPromises()

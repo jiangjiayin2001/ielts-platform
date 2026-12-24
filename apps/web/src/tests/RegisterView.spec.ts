@@ -58,7 +58,7 @@ describe('RegisterView', () => {
     await wrapper.get('form').trigger('submit')
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('密码需为 8–72 字节（UTF-8）')
+    expect(wrapper.text()).toContain('密码需 8–72 个字符（中文算 3 个）')
   })
 
   it('两次密码不一致时阻止提交', async () => {
@@ -104,6 +104,6 @@ describe('RegisterView', () => {
       ERROR_MESSAGES.EMAIL_ALREADY_EXISTS,
     )
     expect(wrapper.text()).not.toContain('Sensitive English')
-    expect(wrapper.get('a').attributes('href')).toBe(ROUTES.LOGIN)
+    expect(wrapper.get('[data-testid="form-error"] a').attributes('href')).toBe(ROUTES.LOGIN)
   })
 })

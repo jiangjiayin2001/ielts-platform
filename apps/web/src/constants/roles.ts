@@ -18,6 +18,27 @@ export type Locale = (typeof LOCALES)[number]
 export const DEFAULT_LOCALE: Locale = 'zh-CN'
 export const DEFAULT_TIMEZONE = 'Asia/Shanghai'
 
+/** 语言的中文说法；界面不直接暴露 zh-CN / en-US 这类代码。 */
+export const LOCALE_LABELS: Record<Locale, string> = {
+  'zh-CN': '中文',
+  'en-US': '英文',
+}
+
+/**
+ * 注册页可选的常用时区。值仍是 IANA 名称（后端按 IANA 存储），用户看到的是中文说法，
+ * 这样既避免硬编码散落在模板里，也不让普通用户手填 Asia/Shanghai。
+ */
+export const TIMEZONE_OPTIONS = [
+  { value: 'Asia/Shanghai', label: '北京时间' },
+  { value: 'Asia/Hong_Kong', label: '香港时间' },
+  { value: 'Asia/Taipei', label: '台北时间' },
+  { value: 'Asia/Tokyo', label: '东京时间' },
+  { value: 'Asia/Singapore', label: '新加坡时间' },
+  { value: 'Europe/London', label: '伦敦时间' },
+  { value: 'America/New_York', label: '纽约时间' },
+  { value: 'Australia/Sydney', label: '悉尼时间' },
+] as const
+
 export function isUserRole(value: unknown): value is UserRole {
   return typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value)
 }

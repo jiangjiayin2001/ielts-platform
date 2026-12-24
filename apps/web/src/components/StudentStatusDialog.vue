@@ -52,7 +52,7 @@ const title = computed(() => (isSuspend.value ? '停用学员账号' : '启用�
 const description = computed(() => {
   if (!props.student) return ''
   return isSuspend.value
-    ? `停用后「${props.student.displayName}」将无法登录，现有会话会立即失效。`
+    ? `停用后「${props.student.displayName}」将无法登录，已登录的设备也会立即退出。`
     : `启用后「${props.student.displayName}」可以重新登录。`
 })
 
@@ -93,7 +93,7 @@ function onSubmit() {
           name="reason"
           rows="3"
           :maxlength="SUSPEND_REASON_MAX_LENGTH"
-          placeholder="请填写停用原因（1–200 字），将记入审计日志"
+          placeholder="请填写停用原因（1–200 字）"
           data-testid="suspend-reason"
           :aria-invalid="Boolean(error)"
         />

@@ -13,9 +13,10 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V11）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
-| M1-1 身份与管理员学员管理 | 收尾 | 认证、令牌、限流、管理员学员管理 API + 后台页面已完成；剩 T09 越权测试矩阵、T10 E2E 冒烟 |
-| M1-2 起（练习、题库、AI 评分） | 未开始 | 见 `docs/11-ROADMAP.md` |
+| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V13）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M1-1 身份与管理员学员管理 | 收尾 | 认证、令牌、限流、管理员学员管理 API + 后台页面已完成；剩 T09 越权测试矩阵 |
+| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表 + V13 索引、6 个练习接口、学员练习页（选题→答题→交卷→看分+解析）、管理员题库管理页、接口文档页 `/docs`、E2E/冒烟 30 项已实测 |
+| M1-3 起（AI 评分、听力/写作） | 未开始 | 见 `docs/11-ROADMAP.md` |
 
 任务级状态**只看** [`docs/backlog/board.md`](docs/backlog/board.md)，本页不复述。
 
@@ -32,16 +33,23 @@
 - 状态变更并发安全：可选 `expectedStatus` 条件更新，冲突返回 `409 STUDENT_STATUS_CONFLICT`，重复提交幂等
 - CSV 导出（带 BOM，行数上限 5000）、审计日志、仪表盘统计
 
+**学员练习**
+- 题库：`question_sets` + `questions`（判断题 / 单选题 / 简答题，内容存 JSON）
+- 接口：列题库、开练、交卷、看结果、重看某次作答，共 5 个，全部只走学员令牌
+- 并发安全：交卷是 `IN_PROGRESS → SUBMITTED` 条件 UPDATE，重复交卷 `409 PRACTICE_SESSION_ALREADY_SUBMITTED`
+- 越权：`user_id` 只来自 JWT，他人 session 一律 `404`；ADMIN 令牌访问练习接口 `403`
+- 演示数据：`scripts/dev/seed-practice.sql`（2 套题 5 道题，幂等）
+
 **平台底线**
 - 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
 - 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
 - `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`
-- Flyway 迁移只增不改，`V1`–`V11` 已冻结
+- Flyway 迁移只增不改，`V1`–`V11` 已冻结；V12 新增练习四表，V13 补练习历史复合索引
 
 ## 三、尚未实现
 
-- 练习业务：题库、听力/阅读/写作/口语练习、作答记录与报告
 - AI 能力：真实模型调用、自动评分、异步任务（RocketMQ / Outbox / AI Worker）
+- 练习扩展：听力音频、写作批改、口语录音；成绩趋势与错题本
 - 文件上传与对象存储、消息通知
 - 生产部署：ACK / ACR / RDS / 生产 TLS（`docs/08-ALIYUN-DEPLOYMENT.md` 为规划稿）
 
@@ -119,8 +127,9 @@ docker compose up -d --wait
 docker compose ps
 
 # 5. 访问
-# http://localhost:5173                  Web
+# http://localhost:5173                  Web（127.0.0.1:5173 也可，两端都已放行）
 # http://localhost:5173/api/v1/health    链路连通性
+# http://localhost:5173/docs             接口文档（Swagger UI，只读）
 ```
 
 停止用 `docker compose stop`。**禁止 `docker compose down -v`**，它会删掉 MySQL 数据卷。
@@ -138,7 +147,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-24 实测）：Java `business-api` **164** 例通过；Web **12 文件 / 53** 例通过；`ci:check` 退出码 0。
+当前基线（2026-12-25 实测）：Java `business-api` **232** 例通过；Web **17 文件 / 79** 例通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

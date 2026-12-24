@@ -14,27 +14,54 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   RATE_LIMITED: '尝试过于频繁，请 {seconds} 秒后重试',
   INTERNAL_ERROR: '服务暂时不可用，请稍后重试',
   SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试',
-  NOT_FOUND: '请求的资源不存在',
-  METHOD_NOT_ALLOWED: '不支持该请求方式',
-  FORBIDDEN: '无权限访问该资源',
+  NOT_FOUND: '没有找到你要看的内容',
+  METHOD_NOT_ALLOWED: '这个操作暂时无法完成',
+  FORBIDDEN: '当前账号不能访问这里',
   STUDENT_NOT_FOUND: '该学员不存在或已被移除',
   STUDENT_STATUS_CONFLICT: '该学员状态已被其他管理员修改，已为你刷新最新数据',
   EXPORT_TOO_LARGE: '数据量过大，请先缩小筛选范围',
-  NETWORK_ERROR: '网络连接异常，请检查网络后重试',
-  UNKNOWN_ERROR: '操作失败，请稍后重试',
+  PRACTICE_QUESTION_SET_NOT_FOUND: '该练习组不存在或已下架',
+  PRACTICE_SESSION_NOT_FOUND: '该练习记录不存在',
+  PRACTICE_SESSION_ALREADY_SUBMITTED: '这套题已经提交过，不能重复提交',
+  PRACTICE_SESSION_NOT_SUBMITTED: '这套题还没有提交，先完成答题',
+  PRACTICE_DATA_CORRUPT: '题目内容异常，请联系管理员',
+  ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND: '这套题目集不存在或已被移除',
+  ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT: '题目集刚被其他人改过，正在刷新',
+  NETWORK_ERROR: '网络好像不太稳定，请稍后再试',
+  UNKNOWN_ERROR: '操作没成功，请稍后再试',
 }
 
 /** 字段级校验错误中文提示（按 details[].field 定位，不展示后端英文 reason）。 */
 export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   email: '请输入有效的邮箱地址',
-  password: '密码需为 8–72 字节（UTF-8）',
+  password: '密码需 8–72 个字符（中文算 3 个）',
   displayName: '昵称需为 1–50 个字符',
   timezone: '请选择有效的时区',
   locale: '请选择有效的语言',
   refreshToken: '登录状态已失效，请重新登录',
   status: '请选择有效的学员状态',
   reason: '请填写 1–200 字的停用原因',
-  expectedStatus: '请求的状态与当前状态一致，无需变更',
+  expectedStatus: '这个状态没有变化，无需重复操作',
+  questionSetId: '请选择有效的练习组',
+  sessionId: '练习记录无效，请重新开始',
+  answers: '请完成全部题目后再提交',
+  'answers.questionId': '题目与当前练习组不匹配',
+  'answers.answer': '答案不能为空，且不超过 500 字',
+  elapsedSeconds: '答题用时无效',
+  title: '请填写题目集标题，且不超过 120 个字',
+  skill: '请选择技能',
+  level: '请选择等级',
+  licenseStatus: '请选择许可状态',
+  limit: '每页条数无效，请重新选择',
+  keyword: '搜索内容不能超过 100 个字',
+  type: '请选择题型',
+  content: '题目内容格式不对，请检查题干和选项',
+  'content.prompt': '请填写题干',
+  'content.options': '请至少填写两个不为空的选项内容',
+  answer: '正确答案格式不对，请重新选择',
+  'answer.value': '请选择或填写有效的正确答案',
+  explanation: '解析格式不对，请检查后重试',
+  'explanation.text': '请填写解析内容',
 }
 
 export const ERROR_CODES = {
@@ -53,6 +80,13 @@ export const ERROR_CODES = {
   STUDENT_NOT_FOUND: 'STUDENT_NOT_FOUND',
   STUDENT_STATUS_CONFLICT: 'STUDENT_STATUS_CONFLICT',
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  PRACTICE_QUESTION_SET_NOT_FOUND: 'PRACTICE_QUESTION_SET_NOT_FOUND',
+  PRACTICE_SESSION_NOT_FOUND: 'PRACTICE_SESSION_NOT_FOUND',
+  PRACTICE_SESSION_ALREADY_SUBMITTED: 'PRACTICE_SESSION_ALREADY_SUBMITTED',
+  PRACTICE_SESSION_NOT_SUBMITTED: 'PRACTICE_SESSION_NOT_SUBMITTED',
+  PRACTICE_DATA_CORRUPT: 'PRACTICE_DATA_CORRUPT',
+  ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND: 'ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND',
+  ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT: 'ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT',
   NETWORK_ERROR: 'NETWORK_ERROR',
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
 } as const satisfies Record<ClientErrorCode, ClientErrorCode>
@@ -66,19 +100,13 @@ export interface FormatMessageOptions {
   traceId?: string
 }
 
-/** 把后端错误码统一映射为中文文案；未知错误回落到通用文案并附 traceId。 */
+/** 把后端错误码统一映射为中文文案；未知错误回落到通用文案，不展示技术编号。 */
 export function formatErrorMessage(code: unknown, options: FormatMessageOptions = {}): string {
   const known = isClientErrorCode(code)
   const resolvedCode: ClientErrorCode = known ? code : 'UNKNOWN_ERROR'
   const template = ERROR_MESSAGES[resolvedCode]
   const seconds = options.retryAfterSeconds ?? 60
-  const message = template.replace('{seconds}', String(seconds))
-
-  if (known && resolvedCode !== 'UNKNOWN_ERROR') {
-    return message
-  }
-
-  return options.traceId ? `${message}（traceId: ${options.traceId}）` : message
+  return template.replace('{seconds}', String(seconds))
 }
 
 /** 从 VALIDATION_ERROR 的 details 中提取字段 → 中文提示映射。 */

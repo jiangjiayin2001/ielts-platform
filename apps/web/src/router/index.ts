@@ -14,9 +14,9 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   {
-    // 根路径不留白：直接交给登录页，已登录用户由 guestOnly 守卫转去角色首页。
+    // 首页只做介绍，进不进入系统由页面上的按钮决定。
     path: ROUTES.ROOT,
-    redirect: ROUTES.LOGIN,
+    component: () => import('../views/LandingView.vue'),
   },
   {
     path: ROUTES.LOGIN,
@@ -37,6 +37,20 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    // 练习页只对学员开放；管理员令牌在后端 /api/v1/practice/** 已被拒绝。
+    path: ROUTES.STUDENT_PRACTICE,
+    name: 'student-practice',
+    component: () => import('../views/PracticeView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    // 练习历史与练习页同款守卫：只需登录，后端按令牌限定为本人已交卷记录。
+    path: ROUTES.STUDENT_PRACTICE_HISTORY,
+    name: 'student-practice-history',
+    component: () => import('../views/PracticeHistoryView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: ROUTES.ADMIN_HOME,
     name: 'admin-home',
     component: () => import('../views/AdminHomeView.vue'),
@@ -53,6 +67,24 @@ export const routes: RouteRecordRaw[] = [
     name: 'admin-student-detail',
     component: () => import('../views/admin/StudentDetailView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_PRACTICE,
+    name: 'admin-practice',
+    component: () => import('../views/admin/AdminPracticeListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_PRACTICE_DETAIL,
+    name: 'admin-practice-detail',
+    component: () => import('../views/admin/AdminPracticeDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    // 接口文档公开可读：契约里本来就写明了鉴权方式，前端不需要再拦。
+    path: ROUTES.API_DOCS,
+    name: 'api-docs',
+    component: () => import('../views/ApiDocsView.vue'),
   },
   {
     path: ROUTES.FORBIDDEN,

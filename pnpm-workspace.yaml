@@ -1,2 +1,5 @@
 packages:
   - "apps/*"
+allowBuilds:
+  # @scarf/scarf 是 swagger-ui-dist 带进来的匿名统计脚本，禁止执行（隐私与可复现性要求）。
+  '@scarf/scarf': false
