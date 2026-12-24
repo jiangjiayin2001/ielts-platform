@@ -1,0 +1,92 @@
+import type { Locale, UserRole } from '../constants/roles'
+
+/** 与 contracts/openapi/platform.yaml 的 ErrorCode 枚举逐项对齐。 */
+export type ApiErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'EMAIL_ALREADY_EXISTS'
+  | 'INVALID_CREDENTIALS'
+  | 'UNAUTHORIZED'
+  | 'TOKEN_EXPIRED'
+  | 'TOKEN_REVOKED'
+  | 'RATE_LIMITED'
+  | 'INTERNAL_ERROR'
+  | 'SERVICE_UNAVAILABLE'
+  | 'NOT_FOUND'
+  | 'METHOD_NOT_ALLOWED'
+  | 'FORBIDDEN'
+
+export interface ApiMeta {
+  traceId: string
+}
+
+export interface ApiEnvelope<T> {
+  data: T
+  meta: ApiMeta
+}
+
+export interface ApiErrorDetail {
+  field?: string
+  reason?: string
+  [key: string]: unknown
+}
+
+export interface ApiErrorPayload {
+  code: ApiErrorCode
+  message: string
+  details: ApiErrorDetail[]
+  traceId: string
+}
+
+export interface ErrorEnvelope {
+  error: ApiErrorPayload
+}
+
+export interface UserSummary {
+  id: string
+  email: string
+  displayName: string
+  status: string
+  role: UserRole
+  createdAt: string
+}
+
+export interface MeUser extends UserSummary {
+  timezone: string
+  locale: Locale
+}
+
+export interface MeResponse {
+  user: MeUser
+}
+
+export interface AuthTokens {
+  accessToken: string
+  accessTokenExpiresIn: number
+  refreshToken: string
+  refreshTokenExpiresAt: string
+}
+
+export interface AuthSession extends AuthTokens {
+  user: UserSummary
+}
+
+export interface RegisterRequest {
+  email: string
+  password: string
+  displayName: string
+  timezone?: string
+  locale?: Locale
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+export interface RefreshRequest {
+  refreshToken: string
+}
+
+export interface LogoutRequest {
+  refreshToken: string
+}

@@ -1,0 +1,23 @@
+/** 前端路由路径唯一来源，禁止在组件或 store 中硬编码路径字面量。 */
+export const ROUTES = {
+  LOGIN: '/login',
+  REGISTER: '/register',
+  STUDENT_HOME: '/app',
+  ADMIN_HOME: '/admin',
+  FORBIDDEN: '/forbidden',
+  NOT_FOUND: '/not-found',
+} as const
+
+export const AUTH_ROUTES = [ROUTES.LOGIN, ROUTES.REGISTER] as const
+
+export function isAuthRoute(path: string): boolean {
+  return (AUTH_ROUTES as readonly string[]).includes(path)
+}
+
+/** 仅允许站内绝对路径作为 redirect，避免开放重定向。 */
+export function safeRedirectPath(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//')) {
+    return null
+  }
+  return raw
+}

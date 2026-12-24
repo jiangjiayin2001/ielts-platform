@@ -1,0 +1,89 @@
+import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
+
+import { ROUTES } from '../constants/routes'
+import { homePathForRole, ROLE_ADMIN, type UserRole } from '../constants/roles'
+import { useAuthStore } from '../stores/auth'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    requiresAuth?: boolean
+    requiredRole?: UserRole
+    guestOnly?: boolean
+  }
+}
+
+export const routes: RouteRecordRaw[] = [
+  {
+    path: ROUTES.LOGIN,
+    name: 'login',
+    component: () => import('../views/LoginView.vue'),
+    meta: { guestOnly: true },
+  },
+  {
+    path: ROUTES.REGISTER,
+    name: 'register',
+    component: () => import('../views/RegisterView.vue'),
+    meta: { guestOnly: true },
+  },
+  {
+    path: ROUTES.STUDENT_HOME,
+    name: 'student-home',
+    component: () => import('../views/StudentHomeView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: ROUTES.ADMIN_HOME,
+    name: 'admin-home',
+    component: () => import('../views/AdminHomeView.vue'),
+    meta: { requiresAuth: true, requiredRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.FORBIDDEN,
+    name: 'forbidden',
+    component: () => import('../views/ForbiddenView.vue'),
+  },
+  {
+    path: ROUTES.NOT_FOUND,
+    name: 'not-found',
+    component: () => import('../views/NotFoundView.vue'),
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'catch-all',
+    component: () => import('../views/NotFoundView.vue'),
+  },
+]
+
+export function createAppRouter(history: RouterHistory = createWebHistory()) {
+  const instance = createRouter({ history, routes })
+
+  instance.beforeEach(async (to) => {
+    const auth = useAuthStore()
+
+    if (to.meta.guestOnly) {
+      return auth.isAuthenticated ? { path: homePathForRole(auth.role) } : true
+    }
+
+    if (!to.meta.requiresAuth) return true
+
+    // 页面刷新后 accessToken 仅存内存，需凭 localStorage 中的 refreshToken 还原会话。
+    if (!auth.isAuthenticated) {
+      await auth.restoreSession()
+    }
+
+    if (!auth.isAuthenticated) {
+      return { path: ROUTES.LOGIN, query: { redirect: to.fullPath } }
+    }
+
+    // 前端角色拦截仅用于体验，真正的权限边界在后端（/api/v1/admin/** 要求 ADMIN）。
+    if (to.meta.requiredRole && auth.role !== to.meta.requiredRole) {
+      return { path: ROUTES.FORBIDDEN }
+    }
+
+    return true
+  })
+
+  return instance
+}
+
+export const router = createAppRouter()
