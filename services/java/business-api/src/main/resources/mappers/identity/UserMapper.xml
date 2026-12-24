@@ -16,7 +16,7 @@
     <resultMap id="UserResultMap" type="com.ielts.platform.business.identity.domain.UserAccount" autoMapping="false">
         <constructor>
             <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
-                   typeHandler="com.ielts.platform.business.identity.mapper.UuidTypeHandler"/>
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="email" javaType="java.lang.String" jdbcType="VARCHAR" name="email"/>
             <arg column="password_hash" javaType="java.lang.String" jdbcType="VARCHAR" name="passwordHash"/>
             <arg column="role" javaType="com.ielts.platform.business.identity.security.UserRole" jdbcType="VARCHAR" name="role"/>
@@ -48,7 +48,7 @@
     <insert id="insert" parameterType="com.ielts.platform.business.identity.domain.UserAccount">
         INSERT INTO users (id, email, password_hash, role, status, created_at, updated_at)
         VALUES (
-            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.identity.mapper.UuidTypeHandler},
+            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler},
             #{email, jdbcType=VARCHAR},
             #{passwordHash, jdbcType=VARCHAR},
             #{role, jdbcType=VARCHAR},
@@ -61,7 +61,7 @@
     <insert id="insertProfile" parameterType="com.ielts.platform.business.identity.domain.UserAccount">
         INSERT INTO user_profiles (user_id, display_name, `timezone`, locale, created_at, updated_at)
         VALUES (
-            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.identity.mapper.UuidTypeHandler},
+            #{id, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler},
             #{displayName, jdbcType=VARCHAR},
             #{timezone, jdbcType=VARCHAR},
             #{locale, jdbcType=VARCHAR},

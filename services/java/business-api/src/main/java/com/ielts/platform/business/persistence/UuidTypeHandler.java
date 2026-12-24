@@ -1,4 +1,4 @@
-package com.ielts.platform.business.identity.mapper;
+package com.ielts.platform.business.persistence;
 
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
@@ -12,8 +12,12 @@ import java.util.UUID;
 /**
  * MyBatis has no built-in handler for {@link UUID}, and the schema stores identifiers as
  * {@code CHAR(36)} (V10). This handler binds a UUID as its canonical string form and parses it
- * back on read. It is referenced explicitly from {@code UserMapper.xml} so no global
- * type-handler registration or extra MyBatis configuration key is required.
+ * back on read.
+ *
+ * <p>It lives in the shared {@code persistence} package because more than one module maps
+ * {@code users.id} ({@code mappers/identity/UserMapper.xml}, {@code mappers/admin/AdminStudentMapper.xml}).
+ * It is referenced explicitly as {@code typeHandler=...} so no global registration or extra
+ * MyBatis configuration key is required.
  */
 public class UuidTypeHandler extends BaseTypeHandler<UUID> {
 

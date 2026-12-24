@@ -39,7 +39,7 @@
                autoMapping="false">
         <constructor>
             <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
-                   typeHandler="com.ielts.platform.business.identity.mapper.UuidTypeHandler"/>
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="email" javaType="java.lang.String" jdbcType="VARCHAR" name="email"/>
             <arg column="display_name" javaType="java.lang.String" jdbcType="VARCHAR" name="displayName"/>
             <arg column="status" javaType="com.ielts.platform.business.admin.domain.StudentStatus"

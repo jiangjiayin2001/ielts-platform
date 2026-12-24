@@ -64,8 +64,12 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 - `users(email)` 唯一
 - `users(role, created_at)`：管理员按角色分页列学员
+- `users(status, created_at)`：管理员按状态筛选 + 创建时间排序（V11 建，InnoDB 二级索引隐式带主键 `id`，等价于 `(status, created_at, id)`）
+- `users(last_login_at)`：按最近登录排序（V11 建）
 - `refresh_tokens(token_hash)` 唯一；`(user_id, expires_at)`；`(family_id)`
 - `audit_logs(actor_user_id, created_at)`、`(target_user_id, created_at)`、`(created_at)`
+
+时间列统一 `DATETIME(3)`（毫秒精度，应用层用 `Instant` 直读），不用 `TIMESTAMP`。T14-3 已按 `EXPLAIN` 复核：上述索引互不重复，不需要增删。
 
 后续表的索引必须由 EXPLAIN、数据量和压测验证，不预先堆砌。
 

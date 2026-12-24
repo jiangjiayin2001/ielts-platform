@@ -55,7 +55,7 @@
 | AI 服务 | Python + FastAPI | 3.12.16 / 0.165.x |
 | 数据库 | MySQL + Flyway | 8.4 |
 | 缓存 | Redis | 8.2 |
-| 持久层 | MyBatis 原生（3.5.x + mybatis-spring 4.1.x，见 `docs/adr/0006-*`；JdbcTemplate 仅留作报表导出） | — |
+| 持久层 | MyBatis 原生（3.5.x + mybatis-spring 4.1.x，见 `docs/adr/0006-*`；JdbcTemplate 只剩两处过渡期 + 健康探针，边界见 `docs/adr/0007-*` D7.3-b） | — |
 | 构建 | pnpm Workspace + Maven Wrapper | 11.25.0 / 3.9.4 |
 | 运行时 | Node.js / JDK | 24.19.0 / 21.0.4 |
 
@@ -138,7 +138,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-24 实测）：Java `business-api` **156** 例通过；Web **12 文件 / 53** 例通过；`ci:check` 退出码 0。
+当前基线（2026-12-24 实测）：Java `business-api` **164** 例通过；Web **12 文件 / 53** 例通过；`ci:check` 退出码 0。
 
 规则：**没实际运行的命令，不许写“通过”**。
 
