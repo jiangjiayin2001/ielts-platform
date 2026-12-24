@@ -94,11 +94,12 @@ paths:
       tags:
         - Auth
       operationId: registerUser
-      summary: Register an account and create its personal space
+      summary: Register a student account
       description: >-
-        Registers a user and creates users, user_profiles, tenants
-        (type=PERSONAL), tenant_memberships and the default OWNER role in a
-        single transaction. The password is stored as BCrypt with cost 12.
+        Registers a user and inserts rows into users and user_profiles in a
+        single transaction. users.role is always written as STUDENT: the request
+        body never carries a role, so an anonymous caller cannot register an
+        administrator. The password is stored as BCrypt with cost 12.
         Returns a 15-minute HS256 JWT access token and a 30-day opaque refresh
         token; the refresh plaintext appears only once and the server stores
         only its SHA-256 hex digest.
@@ -118,7 +119,7 @@ paths:
               locale: zh-CN
       responses:
         '201':
-          description: Account and personal space created.
+          description: Account created.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -137,11 +138,8 @@ paths:
                     email: learner@example.com
                     displayName: 小明
                     status: ACTIVE
+                    role: STUDENT
                     createdAt: '2026-12-24T08:00:00Z'
-                  tenant:
-                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
-                    name: 小明的个人空间
-                    type: PERSONAL
                   accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3ZjJjOWUxOC0zYjVhLTRkNmYtOWMyMS0wYThlNWIxZDRmMzMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
                   accessTokenExpiresIn: 900
                   refreshToken: 8Kx7mPq2Rv9Tn4Ws3Yz6Ab1Cd0Ef5Gh7Jk8Lm2Np4Q
@@ -165,7 +163,7 @@ paths:
       summary: Authenticate with email and password
       description: >-
         Verifies the password with BCrypt (cost 12) and issues a new access /
-        refresh token pair plus the user's personal tenant. Unknown email and
+        refresh token pair. Unknown email and
         wrong password MUST return the same status, the same code
         INVALID_CREDENTIALS and the same message to prevent account enumeration.
       parameters:
@@ -200,11 +198,8 @@ paths:
                     email: learner@example.com
                     displayName: 小明
                     status: ACTIVE
+                    role: STUDENT
                     createdAt: '2026-12-24T08:00:00Z'
-                  tenant:
-                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
-                    name: 小明的个人空间
-                    type: PERSONAL
                   accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3ZjJjOWUxOC0zYjVhLTRkNmYtOWMyMS0wYThlNWIxZDRmMzMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
                   accessTokenExpiresIn: 900
                   refreshToken: 3Lm9Qw7Er2Ty6Ui1Op5As8Df4Gh0Jk6Nz1Xc5Vb8Mq2W
@@ -356,18 +351,18 @@ paths:
       tags:
         - Me
       operationId: getCurrentUser
-      summary: Get the current user, personal space, roles and permissions
+      summary: Get the current user and role
       description: >-
-        Returns the authenticated user, their personal tenant, role codes and
-        effective permission codes. 403 is intentionally not used because this
-        endpoint has no cross-resource authorization scenario.
+        Returns the authenticated user with the role read from the database (not
+        from the possibly stale JWT claim). 403 is intentionally not used because
+        this endpoint has no cross-resource authorization scenario.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeaderParam'
       responses:
         '200':
-          description: Current user profile and personal space.
+          description: Current user profile.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -386,16 +381,10 @@ paths:
                     email: learner@example.com
                     displayName: 小明
                     status: ACTIVE
+                    role: STUDENT
                     timezone: Asia/Shanghai
                     locale: zh-CN
                     createdAt: '2026-12-24T08:00:00Z'
-                  tenant:
-                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
-                    name: 小明的个人空间
-                    type: PERSONAL
-                  roles:
-                    - OWNER
-                  permissions: []
                 meta:
                   traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '401':
@@ -441,8 +430,9 @@ components:
       bearerFormat: JWT
       description: >-
         HS256 JWT access token valid for 900 seconds (15 minutes), issued by
-        register or login. Claims: sub=userId, tid=tenantId, jti, iat, exp,
-        iss=ielts-platform, aud=ielts-web.
+        register or login. Claims: sub=userId, role=STUDENT|ADMIN, jti, iat,
+        exp, iss=ielts-platform, aud=ielts-web. There is no tid claim: the
+        product has no tenant concept.
 
   parameters:
     RequestIdHeaderParam:
@@ -674,13 +664,18 @@ components:
       examples:
         - ACTIVE
 
-    TenantType:
+    UserRole:
       type: string
       enum:
-        - PERSONAL
-        - ORG
+        - STUDENT
+        - ADMIN
+      description: >-
+        The single role stored in users.role. STUDENT is the only role that
+        self-service registration can produce; ADMIN is provisioned by an
+        operator. Role names are the only role source: there are no per-tenant
+        or per-permission role sets.
       examples:
-        - PERSONAL
+        - STUDENT
 
     RefreshTokenValue:
       type: string
@@ -869,6 +864,7 @@ components:
         - email
         - displayName
         - status
+        - role
         - createdAt
       properties:
         id:
@@ -881,27 +877,10 @@ components:
           maxLength: 50
         status:
           $ref: '#/components/schemas/UserStatus'
+        role:
+          $ref: '#/components/schemas/UserRole'
         createdAt:
           $ref: '#/components/schemas/UtcDateTime'
-
-    TenantSummary:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - name
-        - type
-      properties:
-        id:
-          $ref: '#/components/schemas/Uuid'
-        name:
-          type: string
-          minLength: 1
-          maxLength: 100
-          examples:
-            - 小明的个人空间
-        type:
-          $ref: '#/components/schemas/TenantType'
 
     AuthTokens:
       type: object
@@ -915,7 +894,7 @@ components:
         accessToken:
           type: string
           minLength: 1
-          description: HS256 JWT with sub, tid, jti, iat, exp, iss and aud claims.
+          description: HS256 JWT with sub, role, jti, iat, exp, iss and aud claims.
         accessTokenExpiresIn:
           type: integer
           const: 900
@@ -930,7 +909,6 @@ components:
       additionalProperties: false
       required:
         - user
-        - tenant
         - accessToken
         - accessTokenExpiresIn
         - refreshToken
@@ -938,12 +916,10 @@ components:
       properties:
         user:
           $ref: '#/components/schemas/UserSummary'
-        tenant:
-          $ref: '#/components/schemas/TenantSummary'
         accessToken:
           type: string
           minLength: 1
-          description: HS256 JWT with sub, tid, jti, iat, exp, iss and aud claims.
+          description: HS256 JWT with sub, role, jti, iat, exp, iss and aud claims.
         accessTokenExpiresIn:
           type: integer
           const: 900
@@ -961,6 +937,7 @@ components:
         - email
         - displayName
         - status
+        - role
         - timezone
         - locale
         - createdAt
@@ -975,6 +952,8 @@ components:
           maxLength: 50
         status:
           $ref: '#/components/schemas/UserStatus'
+        role:
+          $ref: '#/components/schemas/UserRole'
         timezone:
           type: string
           minLength: 1
@@ -991,31 +970,9 @@ components:
       description: The data object of GET /api/v1/me.
       required:
         - user
-        - tenant
-        - roles
-        - permissions
       properties:
         user:
           $ref: '#/components/schemas/MeUser'
-        tenant:
-          $ref: '#/components/schemas/TenantSummary'
-        roles:
-          type: array
-          items:
-            type: string
-            minLength: 1
-            maxLength: 64
-          examples:
-            - - OWNER
-        permissions:
-          type: array
-          description: Effective permission codes resolved from the membership roles.
-          items:
-            type: string
-            minLength: 1
-            maxLength: 128
-          examples:
-            - []
 
     AuthSessionEnvelope:
       type: object

@@ -12,7 +12,7 @@
 3. `docs/README.md`（文档导航：每篇的状态与写权限，避免把"规划"当"现状"）
 4. `docs/backlog/board.md`（当前迭代状态）+ `docs/11-ROADMAP.md`（阶段目标）
 5. 自己的任务卡（`docs/backlog/` 下）
-6. 任务涉及领域文档：`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/10-TESTING-QUALITY.md`
+6. 任务涉及领域文档：`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/07-DEV-ENVIRONMENT.md`（测试门禁已并入）
 7. `contracts/openapi/platform.yaml`（接口契约）
 8. 决策背景：`docs/adr/`（已 Accepted 的决策不得擅自推翻）
 
@@ -59,7 +59,7 @@ M1 阶段后端保持单车道：`pom.xml`、`application.yml`、Flyway 版本�
 - 开发集成分支：`develop`（默认分支，所有 `feature/*` 合入这里）。
 - 任务分支：`feature/<任务ID>`，例如 `feature/m1-1-t04`；线上问题用 `hotfix/<任务ID>`。
 - 发布分支：`release/vX.Y.Z`，从 `develop` 切出，验收通过后合入 `main` 并打标签。
-- 完整模型见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
+- 完整模型见 `docs/07-DEV-ENVIRONMENT.md`（分支与环境已并入）。
 - 新克隆仓库后执行 `.\scripts\dev\setup-git.ps1` 启用 `pre-push` 钩子：直接推送 `main` / `develop` 会被拒绝。
 - 每个写代码的任务使用独立 worktree：
 
@@ -196,4 +196,4 @@ corepack pnpm ci:check
 - 当前里程碑：**M0 收尾 → M1 身份与租户**。
 - 任务看板：`docs/backlog/board.md`
 - 首批任务卡：`docs/backlog/M1-1-auth.md`
-- 协作流程说明：`docs/12-MULTI-AGENT-WORKFLOW.md`
+- 协作流程说明：`collab/05-协作流程手册.md`

@@ -11,7 +11,14 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +28,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,9 +53,30 @@ class GlobalExceptionHandlerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    private static final String TEST_SECRET = "dev-only-hs256-secret-do-not-use-in-prod-0123456789";
+
+    /**
+     * T04 secures every non-allow-listed path, so these MVC exception tests authenticate their
+     * probe requests with a self-signed HS256 token (same dev secret as application.yml).
+     */
+    private static String bearer() {
+        SecretKey key = new SecretKeySpec(TEST_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        JwtEncoder encoder = NimbusJwtEncoder.withSecretKey(key).build();
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("ielts-platform")
+                .subject("11111111-1111-1111-1111-111111111111")
+                .audience(List.of("ielts-web"))
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(300))
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return "Bearer " + encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
+
     @Test
     void validationFailureReturnsFieldDetailsAndTraceId() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/probe/validate")
+        MvcResult result = mockMvc.perform(post("/api/v1/probe/validate").header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"\"}"))
                 .andExpect(status().isBadRequest())
@@ -58,7 +91,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void malformedJsonReturnsValidationError() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/probe/validate")
+        MvcResult result = mockMvc.perform(post("/api/v1/probe/validate").header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{bad json"))
                 .andExpect(status().isBadRequest())
@@ -71,7 +104,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unknownPathReturnsNotFoundWithTraceId() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/probe/does-not-exist"))
+        MvcResult result = mockMvc.perform(get("/api/v1/probe/does-not-exist").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isNotFound())
                 .andReturn();
 
@@ -80,7 +113,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unsupportedHttpMethodReturnsMethodNotAllowed() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/probe/validate"))
+        MvcResult result = mockMvc.perform(get("/api/v1/probe/validate").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isMethodNotAllowed())
                 .andReturn();
 
@@ -89,7 +122,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unsupportedMediaTypeReturns415Not500() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/probe/echo")
+        MvcResult result = mockMvc.perform(post("/api/v1/probe/echo").header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("hi"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -102,7 +135,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void missingRequiredRequestParameterReturns400Not500() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/probe/need-param"))
+        MvcResult result = mockMvc.perform(get("/api/v1/probe/need-param").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isBadRequest())
                 .andReturn();
 
@@ -113,7 +146,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void requestParameterTypeMismatchReturns400Not500() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/probe/need-param")
+        MvcResult result = mockMvc.perform(get("/api/v1/probe/need-param").header(HttpHeaders.AUTHORIZATION, bearer())
                         .param("name", "abc")
                         .param("count", "notanumber"))
                 .andExpect(status().isBadRequest())
@@ -128,7 +161,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unexpectedExceptionReturnsSanitizedInternalError() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/probe/boom")
+        MvcResult result = mockMvc.perform(post("/api/v1/probe/boom").header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isInternalServerError())
@@ -150,7 +183,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void successEnvelopeUsesMdcTraceId() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/probe/ok")
+        MvcResult result = mockMvc.perform(post("/api/v1/probe/ok").header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"learner@example.com\"}"))
                 .andExpect(status().isOk())
@@ -165,7 +198,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void constraintViolationOnRequestParameterReturnsValidationError() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/probe/constraint").param("q", ""))
+        MvcResult result = mockMvc.perform(get("/api/v1/probe/constraint").header(HttpHeaders.AUTHORIZATION, bearer()).param("q", ""))
                 .andExpect(status().isBadRequest())
                 .andReturn();
 

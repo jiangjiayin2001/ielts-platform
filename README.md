@@ -16,7 +16,7 @@
 | `release/vX.Y.Z` | 发布验收分支，只修 bug |
 | `hotfix/<task-id>` | 线上紧急修复 |
 
-环境对应：本地开发 → `test`（预发）→ `production`。分支保护、发布流程、环境配置详见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
+环境对应：本地开发 → `test`（预发）→ `production`。分支保护、发布流程、环境配置详见 `docs/07-DEV-ENVIRONMENT.md`。
 
 新克隆仓库后先执行一次：
 
@@ -522,7 +522,7 @@ Gateway 或 Business API 未启动时，Vite 代理请求会失败或返回 503�
 - `contracts/openapi/platform.yaml`：API 契约唯一事实源
 - `docs/backlog/board.md`：任务状态唯一事实源
 - `docs/adr/`：架构决策记录（0001–0003）
-- `docs/milestones/`：M0 历史归档，只读，不代表现状
+- `docs/milestones/`：M0 计划 + 验收报告存档（两份合并件），只读，不代表现状
 
 ## 重要说明
 

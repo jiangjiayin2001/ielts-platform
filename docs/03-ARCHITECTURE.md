@@ -19,12 +19,12 @@ Browser / Mobile
  API Gateway (Spring Cloud Gateway, independently deployed)
       |
       +---- Java Business Application
-              |-- Identity / Tenant / RBAC
+              |-- Identity / Role (STUDENT, ADMIN)
               |-- Vocabulary
               |-- Practice (Listening / Reading)
               |-- Writing
               |-- Learning Plan / Analytics
-              |-- Organization (later)
+              |-- Admin (student management, audit)
               |
               +---- MySQL / Redis
               +---- Outbox Publisher -> RocketMQ -> Python AI Worker
@@ -66,13 +66,12 @@ MySQL, Redis, RocketMQ, OSS, Observability, ACR, ACK
 
 ### Java 业务应用
 - Identity：账户、认证、会话
-- Tenant：个人空间、机构租户、成员关系
-- Authorization：角色、权限、数据范围
+- Authorization：两类角色（STUDENT / ADMIN）+ 数据访问边界（本人 / 管理员）
 - Vocabulary：词条、收藏、生词、复习
 - Practice：题目、试卷、答题、判分、错题
 - Writing：作文、草稿、批改任务、报告
 - Learning：目标、计划、进度、统计
-- Organization：机构、班级、教师、学生（后续）
+- Admin：学员管理、审计查询（无机构、无班级）
 - Billing：套餐、额度、账单（后续）
 
 ### Python AI 服务
