@@ -49,6 +49,17 @@ public class JdbcAdminStudentRepository implements AdminStudentRepository {
 
     private static final String COUNT_SQL = "SELECT COUNT(*) AS total " + FROM_JOIN;
 
+    /**
+     * Conditional status updates (T13 / D19): the stored status is part of the WHERE clause so
+     * a concurrent change can never be overwritten. Both statements bind every value and use
+     * the {@link UserRole#STUDENT} role constant instead of string concatenation.
+     */
+    private static final String UPDATE_STATUS_WHEN_EXPECTED =
+            "UPDATE users SET status = ?, updated_at = ? WHERE id = ? AND role = ? AND status = ?";
+
+    private static final String UPDATE_STATUS_WHEN_NOT_ALREADY =
+            "UPDATE users SET status = ?, updated_at = ? WHERE id = ? AND role = ? AND status <> ?";
+
     private static final RowMapper<AdminStudentRecord> SUMMARY_MAPPER = (rs, rowNum) -> {
         Timestamp lastLogin = rs.getTimestamp("last_login_at");
         return new AdminStudentRecord(
@@ -115,17 +126,26 @@ public class JdbcAdminStudentRepository implements AdminStudentRepository {
     }
 
     @Override
-    public int updateStatus(UUID studentId, StudentStatus status, Instant now) {
+    public int updateStatus(UUID studentId, StudentStatus status, StudentStatus expectedStatus, Instant now) {
+        Timestamp updatedAt = Timestamp.from(now);
+        if (expectedStatus != null) {
+            List<Object> args = List.of(
+                    status.toDatabase(),
+                    updatedAt,
+                    studentId.toString(),
+                    ROLE_STUDENT,
+                    expectedStatus.toDatabase()
+            );
+            return jdbcTemplate.update(UPDATE_STATUS_WHEN_EXPECTED, bind(args));
+        }
         List<Object> args = List.of(
                 status.toDatabase(),
-                Timestamp.from(now),
+                updatedAt,
                 studentId.toString(),
-                ROLE_STUDENT
+                ROLE_STUDENT,
+                status.toDatabase()
         );
-        return jdbcTemplate.update(
-                "UPDATE users SET status = ?, updated_at = ? WHERE id = ? AND role = ?",
-                bind(args)
-        );
+        return jdbcTemplate.update(UPDATE_STATUS_WHEN_NOT_ALREADY, bind(args));
     }
 
     /**

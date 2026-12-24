@@ -162,6 +162,73 @@ describe('adminApi', () => {
     }
   })
 
+  it('状态变更透传 expectedStatus：有值才出现在 PATCH body，未提供时不发送该字段', async () => {
+    setupAuthHooks()
+    const detail = {
+      id: STUDENT_ID,
+      emailMasked: 'l***r@example.com',
+      displayName: '小明',
+      status: 'SUSPENDED',
+      role: 'STUDENT',
+      timezone: 'Asia/Shanghai',
+      locale: 'zh-CN',
+      createdAt: '2026-12-24T08:00:00Z',
+      activeSessionCount: 0,
+    }
+    const fetchMock = stubFetch(async () =>
+      mockResponse({ body: successEnvelope({ student: detail }) }),
+    )
+
+    await adminApi.updateStudentStatus(STUDENT_ID, {
+      status: 'SUSPENDED',
+      reason: '违规内容',
+      expectedStatus: 'ACTIVE',
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      status: 'SUSPENDED',
+      reason: '违规内容',
+      expectedStatus: 'ACTIVE',
+    })
+
+    await adminApi.updateStudentStatus(STUDENT_ID, {
+      status: 'ACTIVE',
+      expectedStatus: 'SUSPENDED',
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      status: 'ACTIVE',
+      expectedStatus: 'SUSPENDED',
+    })
+
+    await adminApi.updateStudentStatus(STUDENT_ID, { status: 'ACTIVE' })
+    const rawWithoutExpected = String(fetchMock.mock.calls[2][1]?.body)
+    expect(JSON.parse(rawWithoutExpected)).toEqual({ status: 'ACTIVE' })
+    expect(rawWithoutExpected).not.toContain('expectedStatus')
+  })
+
+  it('409 STUDENT_STATUS_CONFLICT 归一化为映射的中文文案，不暴露后端英文 message', async () => {
+    setupAuthHooks()
+    stubFetch(async () =>
+      mockResponse({ status: 409, body: errorEnvelope('STUDENT_STATUS_CONFLICT') }),
+    )
+
+    let caught: unknown
+    try {
+      await adminApi.updateStudentStatus(STUDENT_ID, {
+        status: 'SUSPENDED',
+        reason: '违规内容',
+        expectedStatus: 'ACTIVE',
+      })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(ApiClientError)
+    const clientError = caught as ApiClientError
+    expect(clientError.code).toBe(ERROR_CODES.STUDENT_STATUS_CONFLICT)
+    expect(clientError.status).toBe(409)
+    expect(clientError.message).toBe('该学员状态已被其他管理员修改，已为你刷新最新数据')
+    expect(clientError.message).not.toContain('Sensitive English')
+  })
+
   it('导出超出上限时抛出归一化错误（EXPORT_TOO_LARGE）', async () => {
     setupAuthHooks()
     stubFetch(async () =>

@@ -7,9 +7,9 @@ import org.springframework.http.HttpStatus;
 import java.util.List;
 
 /**
- * Admin-management failure mapped by {@code AdminExceptionHandler}: only the two admin-specific
- * codes (STUDENT_NOT_FOUND, EXPORT_TOO_LARGE). Generic validation/authorization failures reuse
- * the shared {@code AuthException} + global handler.
+ * Admin-management failure mapped by {@code AdminExceptionHandler}: only the admin-specific
+ * codes (STUDENT_NOT_FOUND, EXPORT_TOO_LARGE, STUDENT_STATUS_CONFLICT). Generic
+ * validation/authorization failures reuse the shared {@code AuthException} + global handler.
  */
 public final class AdminException extends RuntimeException {
 
@@ -38,6 +38,16 @@ public final class AdminException extends RuntimeException {
                 HttpStatus.BAD_REQUEST,
                 AdminErrorCodes.EXPORT_TOO_LARGE,
                 AdminErrorCodes.MESSAGE_EXPORT_TOO_LARGE,
+                List.of()
+        );
+    }
+
+    /** The stored status no longer matches {@code expectedStatus} (T13 / D19). */
+    public static AdminException studentStatusConflict() {
+        return new AdminException(
+                HttpStatus.CONFLICT,
+                AdminErrorCodes.STUDENT_STATUS_CONFLICT,
+                AdminErrorCodes.MESSAGE_STUDENT_STATUS_CONFLICT,
                 List.of()
         );
     }

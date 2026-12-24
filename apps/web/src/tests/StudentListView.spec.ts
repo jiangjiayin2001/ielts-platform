@@ -173,6 +173,7 @@ describe('管理员学员列表页', () => {
     expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({
       status: 'SUSPENDED',
       reason: '多次违反社区规范',
+      expectedStatus: 'ACTIVE',
     })
     expect(wrapper.find('[data-testid="status-dialog"]').exists()).toBe(false)
     // 初次列表 + PATCH + 局部刷新列表
@@ -277,5 +278,80 @@ describe('管理员学员列表页', () => {
     )
     expect(rows[1].get('[data-testid="cell-lastLoginAt"]').text()).toBe('—')
     expect(rows[1].get('[data-testid="toggle-status-button"]').text()).toBe('启用')
+  })
+
+  it('并发冲突 409：关闭弹窗、提示已被其他管理员修改并按当前筛选/分页/排序重新拉取列表', async () => {
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'PATCH') {
+        return mockResponse({ status: 409, body: errorEnvelope('STUDENT_STATUS_CONFLICT') })
+      }
+      return mockResponse({ body: listEnvelope() })
+    })
+    const { wrapper } = await mountList({
+      page: '1',
+      size: '50',
+      status: 'ACTIVE',
+      sort: 'displayName',
+    })
+
+    await wrapper.get('[data-testid="toggle-status-button"]').trigger('click')
+    await wrapper.get('[data-testid="suspend-reason"]').setValue('多次违反社区规范')
+    await wrapper.get('[data-testid="status-dialog-confirm"]').trigger('click')
+    await flushPromises()
+
+    // 弹窗关闭，页面提示为错误码中文映射文案，且不出现后端英文 message。
+    expect(wrapper.find('[data-testid="status-dialog"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="page-notice"]')
+    expect(notice.text()).toBe('该学员状态已被其他管理员修改，已为你刷新最新数据')
+    expect(notice.attributes('role')).toBe('alert')
+    expect(wrapper.text()).not.toContain('Sensitive English')
+
+    // 请求序列：首次列表 GET → 带 expectedStatus 的 PATCH → 409 后重新 GET 列表。
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PATCH', 'GET'])
+    const patchBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
+    expect(patchBody).toEqual({
+      status: 'SUSPENDED',
+      reason: '多次违反社区规范',
+      expectedStatus: 'ACTIVE',
+    })
+    const reloaded = requestUrl(fetchMock, 2)
+    expect(reloaded.pathname).toBe('/api/v1/admin/students')
+    expect(reloaded.searchParams.get('page')).toBe('1')
+    expect(reloaded.searchParams.get('size')).toBe('50')
+    expect(reloaded.searchParams.get('status')).toBe('ACTIVE')
+    expect(reloaded.searchParams.get('sort')).toBe('displayName')
+    // 冲突场景不展示成功提示，也不停留在旧的提交中状态。
+    expect(wrapper.get('[data-testid="page-notice"]').classes()).toContain('page-notice--error')
+  })
+
+  it('停用确认连续点击两次只发出一次 PATCH 请求，提交中确认按钮禁用', async () => {
+    let resolvePatch: ((response: Response) => void) | undefined
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'PATCH') {
+        return await new Promise<Response>((resolve) => {
+          resolvePatch = resolve
+        })
+      }
+      return mockResponse({ body: listEnvelope() })
+    })
+    const { wrapper } = await mountList()
+
+    await wrapper.get('[data-testid="toggle-status-button"]').trigger('click')
+    await wrapper.get('[data-testid="suspend-reason"]').setValue('多次违反社区规范')
+    const confirmButton = wrapper.get('[data-testid="status-dialog-confirm"]')
+    await confirmButton.trigger('click')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    const patchCalls = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    expect(patchCalls()).toHaveLength(1)
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolvePatch?.(mockResponse({ body: successEnvelope({ student: makeDetail() }) }))
+    await flushPromises()
+
+    expect(patchCalls()).toHaveLength(1)
+    expect(wrapper.find('[data-testid="status-dialog"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="page-notice"]').text()).toContain('已停用')
   })
 })

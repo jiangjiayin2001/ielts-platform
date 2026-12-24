@@ -15,6 +15,7 @@ export type ApiErrorCode =
   | 'METHOD_NOT_ALLOWED'
   | 'FORBIDDEN'
   | 'STUDENT_NOT_FOUND'
+  | 'STUDENT_STATUS_CONFLICT'
   | 'EXPORT_TOO_LARGE'
 
 export interface ApiMeta {
@@ -134,4 +135,6 @@ export interface StudentListData {
 export interface StudentStatusUpdateRequest {
   status: StudentStatus
   reason?: string
+  /** 打开弹窗时页面渲染的旧状态；与库中旧状态不一致时服务端返回 409 STUDENT_STATUS_CONFLICT。 */
+  expectedStatus?: StudentStatus
 }

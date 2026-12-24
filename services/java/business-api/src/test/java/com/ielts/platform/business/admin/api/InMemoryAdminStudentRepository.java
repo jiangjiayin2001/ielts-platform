@@ -62,9 +62,18 @@ final class InMemoryAdminStudentRepository implements AdminStudentRepository {
     }
 
     @Override
-    public int updateStatus(UUID studentId, StudentStatus status, Instant now) {
+    public int updateStatus(UUID studentId, StudentStatus status, StudentStatus expectedStatus, Instant now) {
         AdminStudentRecord current = byId.get(studentId);
         if (current == null || current.role() != UserRole.STUDENT) {
+            return 0;
+        }
+        if (expectedStatus != null) {
+            // Mirrors "WHERE ... AND status = ?": a stale expectedStatus matches no row.
+            if (current.status() != expectedStatus) {
+                return 0;
+            }
+        } else if (current.status() == status) {
+            // Mirrors "WHERE ... AND status <> ?": no self-update, no affected row.
             return 0;
         }
         byId.put(studentId, new AdminStudentRecord(

@@ -122,6 +122,7 @@ describe('管理员学员详情页', () => {
     expect(JSON.parse(String(suspendCall?.[1]?.body))).toEqual({
       status: 'SUSPENDED',
       reason: '违规刷分',
+      expectedStatus: 'ACTIVE',
     })
 
     await wrapper.get('[data-testid="detail-toggle-status"]').trigger('click')
@@ -135,6 +136,41 @@ describe('管理员学员详情页', () => {
     expect(wrapper.get('[data-testid="detail-status"]').text()).toBe('正常')
     expect(wrapper.get('[data-testid="detail-notice"]').text()).toBe('已启用该学员账号')
     const activateCall = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')[1]
-    expect(JSON.parse(String(activateCall?.[1]?.body))).toEqual({ status: 'ACTIVE' })
+    expect(JSON.parse(String(activateCall?.[1]?.body))).toEqual({
+      status: 'ACTIVE',
+      expectedStatus: 'SUSPENDED',
+    })
+  })
+
+  it('并发冲突 409：关闭弹窗、提示已被其他管理员修改并重新拉取详情', async () => {
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'PATCH') {
+        return mockResponse({ status: 409, body: errorEnvelope('STUDENT_STATUS_CONFLICT') })
+      }
+      return mockResponse({ body: successEnvelope({ student: makeDetail() }) })
+    })
+    const { wrapper } = await mountDetail()
+
+    await wrapper.get('[data-testid="detail-toggle-status"]').trigger('click')
+    await wrapper.get('[data-testid="suspend-reason"]').setValue('违规刷分')
+    await wrapper.get('[data-testid="status-dialog-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="status-dialog"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="detail-notice"]')
+    expect(notice.text()).toBe('该学员状态已被其他管理员修改，已为你刷新最新数据')
+    expect(notice.attributes('role')).toBe('alert')
+    expect(notice.classes()).toContain('page-notice--error')
+    expect(wrapper.text()).not.toContain('Sensitive English')
+
+    // 请求序列：首次详情 GET → 带 expectedStatus 的 PATCH → 409 后重新 GET 详情。
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PATCH', 'GET'])
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      status: 'SUSPENDED',
+      reason: '违规刷分',
+      expectedStatus: 'ACTIVE',
+    })
+    expect(String(fetchMock.mock.calls[2][0])).toContain(`/api/v1/admin/students/${STUDENT_ID}`)
+    expect(wrapper.get('[data-testid="detail-status"]').text()).toBe('正常')
   })
 })

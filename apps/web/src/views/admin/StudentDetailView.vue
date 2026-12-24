@@ -26,6 +26,7 @@ const isLoading = ref(true)
 const loadError = ref('')
 const notFound = ref(false)
 const notice = ref('')
+const noticeKind = ref<'success' | 'error'>('success')
 
 const statusTarget = ref<StudentStatusTarget | null>(null)
 const statusSubmitting = ref(false)
@@ -96,7 +97,18 @@ function closeStatusDialog(): void {
   statusError.value = ''
 }
 
-async function submitStatus(payload: { status: StudentStatus; reason?: string }): Promise<void> {
+function isStatusConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError &&
+    (error.code === ERROR_CODES.STUDENT_STATUS_CONFLICT || error.status === 409)
+  )
+}
+
+async function submitStatus(payload: {
+  status: StudentStatus
+  reason?: string
+  expectedStatus: StudentStatus
+}): Promise<void> {
   const target = statusTarget.value
   if (!target || statusSubmitting.value) return
   statusSubmitting.value = true
@@ -105,12 +117,23 @@ async function submitStatus(payload: { status: StudentStatus; reason?: string })
     const updated = await adminApi.updateStudentStatus(target.id, {
       status: payload.status,
       ...(payload.reason ? { reason: payload.reason } : {}),
+      expectedStatus: payload.expectedStatus,
     })
     student.value = updated
     statusTarget.value = null
+    noticeKind.value = 'success'
     notice.value =
       payload.status === STUDENT_STATUS_SUSPENDED ? '已停用该学员账号' : '已启用该学员账号'
   } catch (error) {
+    if (isStatusConflict(error)) {
+      // 别人已改了状态：关闭弹窗、展示错误码映射文案，并重新拉取该学员详情。
+      statusTarget.value = null
+      statusError.value = ''
+      noticeKind.value = 'error'
+      notice.value = formatErrorMessage(ERROR_CODES.STUDENT_STATUS_CONFLICT)
+      await loadStudent()
+      return
+    }
     if (isStudentNotFound(error)) {
       statusTarget.value = null
       student.value = null
@@ -202,7 +225,13 @@ async function submitStatus(payload: { status: StudentStatus; reason?: string })
           </div>
         </header>
 
-        <p v-if="notice" class="page-notice" role="status" data-testid="detail-notice">
+        <p
+          v-if="notice"
+          class="page-notice"
+          :class="`page-notice--${noticeKind}`"
+          :role="noticeKind === 'error' ? 'alert' : 'status'"
+          data-testid="detail-notice"
+        >
           {{ notice }}
         </p>
 
@@ -384,5 +413,11 @@ async function submitStatus(payload: { status: StudentStatus; reason?: string })
   border-radius: var(--radius-sm);
   color: var(--color-success);
   font-size: 0.92rem;
+}
+
+.page-notice--error {
+  background: var(--color-danger-soft);
+  border: 1px solid rgba(185, 28, 28, 0.2);
+  color: var(--color-danger);
 }
 </style>
