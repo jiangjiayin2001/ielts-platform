@@ -11,7 +11,7 @@ const auth = useAuthStore()
 <template>
   <main class="page-shell">
     <section class="dashboard-card" aria-labelledby="admin-home-title">
-      <p class="auth-eyebrow">雅思练习平台</p>
+      <p class="auth-eyebrow">岸上雅思 · 管理后台</p>
       <h1 id="admin-home-title" class="auth-title">管理员工作台</h1>
       <p class="auth-subtitle">从下方入口进入管理功能。</p>
 
@@ -23,8 +23,20 @@ const auth = useAuthStore()
           >
         </RouterLink>
         <RouterLink class="entry-card" :to="ROUTES.ADMIN_PRACTICE" data-testid="practice-entry">
-          <strong class="entry-card__title">题库管理</strong>
-          <span class="entry-card__desc">新建题目集、添加题目，管理学员练习内容。</span>
+          <strong class="entry-card__title">单组练习</strong>
+          <span class="entry-card__desc"
+            >维护零散的单个题组，学员在真题模拟页底部可以单独练一组。</span
+          >
+        </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_PAPERS" data-testid="papers-entry">
+          <strong class="entry-card__title">试卷管理</strong>
+          <span class="entry-card__desc">按整套卷组织听说读写题目，供学员进行真题模拟。</span>
+        </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_VOCABULARY" data-testid="vocabulary-entry">
+          <strong class="entry-card__title">词库管理</strong>
+          <span class="entry-card__desc"
+            >维护学员背单词使用的词库，支持单条新增、批量导入与按等级筛选。</span
+          >
         </RouterLink>
         <RouterLink class="entry-card" :to="ROUTES.API_DOCS" data-testid="api-docs-entry">
           <strong class="entry-card__title">接口文档</strong>

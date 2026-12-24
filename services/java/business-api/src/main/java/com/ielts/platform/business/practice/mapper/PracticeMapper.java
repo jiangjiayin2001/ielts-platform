@@ -51,7 +51,10 @@ public interface PracticeMapper {
             @Param("questionSetId") String questionSetId,
             @Param("status") String status,
             @Param("totalQuestions") int totalQuestions,
-            @Param("startedAt") Instant startedAt);
+            @Param("startedAt") Instant startedAt,
+            @Param("paperId") String paperId,
+            @Param("skill") String skill,
+            @Param("timeLimitSeconds") Integer timeLimitSeconds);
 
     /**
      * Conditional submit (ADR 0004): 1 row means this call performed the transition, 0 rows means

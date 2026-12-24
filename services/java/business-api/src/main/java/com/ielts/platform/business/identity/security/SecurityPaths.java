@@ -15,8 +15,14 @@ public final class SecurityPaths {
     public static final String AUTH_LOGIN = "/api/v1/auth/login";
     public static final String AUTH_REFRESH = "/api/v1/auth/refresh";
     public static final String ADMIN_PREFIX = "/api/v1/admin/**";
+    public static final String ADMIN_PAPERS = "/api/v1/admin/papers/**";
     public static final String ADMIN_PRACTICE = "/api/v1/admin/practice/**";
+    public static final String ADMIN_VOCABULARY = "/api/v1/admin/vocabulary/**";
     public static final String PRACTICE_PREFIX = "/api/v1/practice/**";
+    public static final String VOCABULARY_PREFIX = "/api/v1/vocabulary/**";
+    public static final String PAPERS_PREFIX = "/api/v1/papers/**";
+    /** Paper attempts use their own prefix so no path overlaps {@code /api/v1/papers/**}. */
+    public static final String PAPER_SESSIONS_PREFIX = "/api/v1/paper-sessions/**";
 
     private SecurityPaths() {
     }

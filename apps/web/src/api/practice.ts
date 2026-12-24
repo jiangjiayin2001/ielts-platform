@@ -77,6 +77,10 @@ export interface SubmitAnswer {
 export interface PracticeHistoryItem {
   sessionId: string
   questionSetTitle: string
+  /** 整卷记录可能返回的可选展示字段；旧接口不返回时按套题名展示。 */
+  paperId?: string | null
+  paperTitle?: string | null
+  recordKind?: 'PAPER' | 'QUESTION_SET'
   skill: PracticeSkill | null
   submittedAt: string
   totalQuestions: number

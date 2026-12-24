@@ -38,6 +38,28 @@ tags:
       Question-bank management for administrators. ADMIN role only, enforced by the
       security chain and again in the service layer; every write is audited. This batch
       covers read and create only: there is no edit, publish or delete endpoint yet.
+  - name: Papers
+    description: >-
+      Whole-paper mock exams for students. STUDENT role only: the learner id always comes
+      from the access token, an ADMIN token is rejected with 403, and a session owned by
+      another learner is reported as 404 PRACTICE_SESSION_NOT_FOUND. Paper listing and
+      starting an attempt use /api/v1/papers; attempt reads, draft saves, submit and result
+      use the separate /api/v1/paper-sessions prefix. Every response is Cache-Control no-store.
+  - name: AdminPapers
+    description: >-
+      Exam-paper management for administrators. ADMIN role only, enforced by the security
+      chain and again in the service layer; every write is audited with an
+      ADMIN_PAPER_* audit action.
+  - name: Vocabulary
+    description: >-
+      Student vocabulary practice with spaced repetition. STUDENT role only: the learner id
+      always comes from the access token, an ADMIN token is rejected with 403, and every
+      learner sees only their own progress. Every response is Cache-Control no-store.
+  - name: AdminVocabulary
+    description: >-
+      Vocabulary word-bank management for administrators. ADMIN role only, enforced by the
+      security chain and again in the service layer; every write is audited with an
+      ADMIN_VOCAB_* audit action.
 
 paths:
   /api/v1/health:
@@ -1127,6 +1149,373 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/papers:
+    get:
+      tags:
+        - Papers
+      operationId: listPapers
+      summary: List whole-paper mock exams
+      description: >-
+        Returns every exam paper that has at least one part, newest first. Each paper lists
+        only the skills (LISTENING, READING, WRITING, SPEAKING) that actually have parts,
+        with questionCount, partCount and the effective durationSeconds (largest part
+        duration, otherwise the skill default: 2400 for Listening, 3600 for Reading and
+        Writing, 900 for Speaking).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Exam papers with their available skills.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/papers/{paperId}/sessions:
+    post:
+      tags:
+        - Papers
+      operationId: startPaperSession
+      summary: Start or resume a whole-paper attempt for one skill
+      description: >-
+        Creates an IN_PROGRESS attempt for the authenticated learner covering every part of
+        the requested skill in the paper, with question_set_id null, paper_id set, the
+        total question count and time_limit_seconds (largest part duration of the skill, or
+        its default: 2400 Listening, 3600 Reading, 3600 Writing, 900 Speaking). Idempotent:
+        when the same learner already has an IN_PROGRESS session for the same paper and
+        skill, that session is returned instead of creating a duplicate. Unknown paper or a
+        skill without parts returns 404 PRACTICE_PAPER_NOT_FOUND. Answers and explanations
+        are never returned before submit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartPaperSessionRequest'
+      responses:
+        '200':
+          description: Attempt created or resumed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperSessionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown paper, or the skill has no parts in this paper.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_PAPER_NOT_FOUND
+                  message: The exam paper does not exist.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/paper-sessions/{sessionId}:
+    get:
+      tags:
+        - Papers
+      operationId: getPaperSession
+      summary: Re-read a paper attempt with its parts, questions and drafts
+      description: >-
+        Ownership is part of the query: a session owned by another learner, or a legacy
+        standalone-set session, returns 404 PRACTICE_SESSION_NOT_FOUND. Parts are ordered
+        by part order and questions by question number; only previously saved draft
+        answers are echoed, never answer_json or explanation.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Attempt with parts, questions and saved drafts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperSessionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, owned by another learner, or not a paper session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_NOT_FOUND
+                  message: The practice session does not exist.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/paper-sessions/{sessionId}/answers:
+    put:
+      tags:
+        - Papers
+      operationId: savePaperDraftAnswers
+      summary: Auto-save draft answers of a paper attempt
+      description: >-
+        Upserts one draft row per answer (ON DUPLICATE KEY UPDATE on session_id +
+        question_id) with is_correct cleared to null, so drafts can be saved repeatedly
+        while the session is IN_PROGRESS. Each answer carries either value (single-value
+        types) or values (MULTIPLE_ANSWER / COMPLETION), never both. A session already
+        SUBMITTED returns 409 PRACTICE_SESSION_ALREADY_SUBMITTED; another learner's
+        session is 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavePaperAnswersRequest'
+      responses:
+        '200':
+          description: Draft answers saved.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavePaperAnswersEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, owned by another learner, or not a paper session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The attempt was already submitted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_ALREADY_SUBMITTED
+                  message: The practice session has already been submitted.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/paper-sessions/{sessionId}/submit:
+    post:
+      tags:
+        - Papers
+      operationId: submitPaperSession
+      summary: Submit and grade a whole-paper attempt
+      description: >-
+        Grades the session against every question of all parts for the paper skill. The
+        body may be omitted or empty: previously saved drafts are graded as they are, and
+        supplied answers are merged over them. Auto-gradable types (SINGLE_CHOICE,
+        MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION,
+        SHORT_ANSWER) are graded by the shared PracticeGrader (normalised token comparison);
+        ESSAY and SPEAKING_PROMPT are not graded (gradable false, correct null). The
+        IN_PROGRESS to SUBMITTED transition is a single conditional UPDATE, so a second
+        submit returns 409 PRACTICE_SESSION_ALREADY_SUBMITTED and never rewrites the stored
+        result. scorePercent is correctCount / gradableCount rounded to an integer and is
+        null when no question is auto-gradable; estimatedBand is a practice-only reference
+        conversion for LISTENING and READING (null for WRITING / SPEAKING).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPaperRequest'
+      responses:
+        '200':
+          description: Graded result grouped by part.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperResultEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, owned by another learner, or not a paper session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The attempt was already submitted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_ALREADY_SUBMITTED
+                  message: The practice session has already been submitted.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/paper-sessions/{sessionId}/result:
+    get:
+      tags:
+        - Papers
+      operationId: getPaperResult
+      summary: Read the graded result of a paper attempt
+      description: >-
+        Returns the stored result in the same shape as submit. Reading the result of an
+        attempt that is still IN_PROGRESS returns 409 PRACTICE_SESSION_NOT_SUBMITTED.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Graded result grouped by part.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperResultEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown session, owned by another learner, or not a paper session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The attempt has not been submitted yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRACTICE_SESSION_NOT_SUBMITTED
+                  message: The practice session has not been submitted yet.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/practice/question-sets:
     get:
       tags:
@@ -1362,6 +1751,847 @@ paths:
                 error:
                   code: ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
                   message: The question set changed concurrently. Refresh and try again.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers:
+    get:
+      tags:
+        - AdminPapers
+      operationId: listAdminPapers
+      summary: List exam papers (administrator view)
+      description: >-
+        Returns exam papers newest first with offset pagination: page starts at 0 (default
+        0) and size defaults to 20; values above 100 are clamped to 100 rather than
+        rejected. Optional filters: module (ACADEMIC / GENERAL_TRAINING), skill (papers that
+        contain at least one part of that skill), q (case-insensitive title substring, at
+        most 100 characters, LIKE wildcards escaped server side) and source (case-insensitive
+        substring of the optional sourceLabel, at most 120 characters; blank is ignored). Each
+        item lists its skills with questionCount and partCount, plus the paper-wide questionCount.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: module
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ExamModule'
+        - name: skill
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LISTENING, READING, WRITING, SPEAKING]
+        - name: q
+          in: query
+          required: false
+          description: Optional title substring.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: source
+          in: query
+          required: false
+          description: >-
+            Optional source-label substring matched case-insensitively; blank is ignored. Longer
+            than 120 characters is rejected with 400 VALIDATION_ERROR.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: Page size; values above 100 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: One page of exam papers.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminPapers
+      operationId: createAdminPaper
+      summary: Create an empty exam paper
+      description: >-
+        Creates an exam paper with no parts. title and module (ACADEMIC /
+        GENERAL_TRAINING) are mandatory; licenseStatus defaults to UNRATED when blank;
+        description is optional (at most 500 characters); sourceLabel is optional free text
+        (at most 120 characters, e.g. a self-made mock paper or a book/test reference; never
+        validated against a fixed list). Unknown request properties are rejected with 400
+        VALIDATION_ERROR. The write is audited as ADMIN_PAPER_CREATE.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminPaperRequest'
+      responses:
+        '201':
+          description: Exam paper created.
+          headers:
+            Location:
+              description: Absolute path of the created exam paper.
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}:
+    get:
+      tags:
+        - AdminPapers
+      operationId: getAdminPaper
+      summary: Read an exam paper with its parts and answers
+      description: >-
+        Returns the paper metadata, its skill summaries and every part ordered by skill and
+        partOrder. Unlike the learner endpoint, stored JSON content, answers and
+        explanations are included, together with each part's type distribution.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Exam paper detail.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown exam paper.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_PAPER_NOT_FOUND
+                  message: The exam paper does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+        - AdminPapers
+      operationId: patchAdminPaper
+      summary: Update paper classification fields
+      description: >-
+        Only title, module, licenseStatus, description and sourceLabel are accepted; absent
+        or null fields keep their stored value. Unknown request properties are rejected with
+        400 VALIDATION_ERROR. The write is audited as ADMIN_PAPER_UPDATE.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchAdminPaperRequest'
+      responses:
+        '200':
+          description: Updated exam paper.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown exam paper.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminPapers
+      operationId: deleteAdminPaper
+      summary: Delete an exam paper
+      description: >-
+        Deletes the paper and cascades to its parts and questions. If any learner session
+        references the paper the request is refused with 409
+        ADMIN_PRACTICE_PAPER_HAS_SESSIONS instead of silently destroying attempt data.
+        The write is audited as ADMIN_PAPER_DELETE.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Exam paper deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown exam paper.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The paper already has learner practice sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_PAPER_HAS_SESSIONS
+                  message: The exam paper already has practice sessions and cannot be deleted.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts:
+    post:
+      tags:
+        - AdminPapers
+      operationId: addAdminPaperPart
+      summary: Add a part with its numbered questions
+      description: >-
+        Adds one part (a listening part, reading passage or writing task) and its whole
+        batch of questions inside a single transaction. Questions carry a global number
+        (>= 1); numbers must be consecutive within the request and unique inside the paper
+        and skill, otherwise the request fails with 400 VALIDATION_ERROR (non-consecutive)
+        or 409 ADMIN_PRACTICE_PAPER_PART_CONFLICT (duplicate partOrder, overlapping number,
+        or a residual unique-key race). Every question's content / answer / explanation
+        JSON is validated exactly like the question-bank endpoint, including the new
+        MULTIPLE_ANSWER, YES_NO_NOT_GIVEN, MATCHING and COMPLETION rules. The write is
+        audited as ADMIN_PAPER_PART_CREATE.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminPaperPartRequest'
+      responses:
+        '201':
+          description: Part and questions created.
+          headers:
+            Location:
+              description: Absolute path of the parent exam paper.
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperPartCreatedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown exam paper.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate partOrder or overlapping question number inside the paper and skill.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_PAPER_PART_CONFLICT
+                  message: The part order or question numbering conflicts with the existing paper.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/today:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyToday
+      summary: Read today's vocabulary study batch
+      description: >-
+        Returns at most limit cards: words whose next review is due (next_review_at <= now,
+        ordered by next_review_at ascending) first, topped up with words the learner has not
+        started yet (ordered by spelling) until the limit is reached. Each item carries the
+        word fields, its current stage and dueNow (true for due review cards, false for new
+        words). dueCount is the number of due words, newCount the number of unstarted words
+        and learnedCount the number of words the learner has started studying. limit defaults
+        to 20; values above 100 are clamped to 100; non-numeric or lower-than-1 values return
+        400 VALIDATION_ERROR. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of cards to return; values above 100 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Today's vocabulary batch.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyTodayEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/{wordId}/review:
+    post:
+      tags:
+        - Vocabulary
+      operationId: reviewVocabularyWord
+      summary: Record one vocabulary review result
+      description: >-
+        Applies the spaced-repetition rule to the word for the authenticated learner and
+        upserts the learner's progress row: KNOWN advances the stage by 1 (capped at 5) and
+        schedules the interval of the new stage (10 minutes, 1 day, 2 days, 4 days, 7 days,
+        15 days); UNSURE keeps the stage and schedules 10 minutes later; FORGOT resets the
+        stage to 0 and schedules 10 minutes later. KNOWN increments correctCount; UNSURE and
+        FORGOT increment wrongCount. Unknown properties or an invalid result value return 400
+        VALIDATION_ERROR; an unknown word returns 404 VOCAB_WORD_NOT_FOUND. Every response
+        is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyReviewRequest'
+      responses:
+        '200':
+          description: The updated progress snapshot of the word.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyReviewEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown vocabulary word.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCAB_WORD_NOT_FOUND
+                  message: The word does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/progress:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyProgress
+      summary: Read the learner's vocabulary statistics
+      description: >-
+        Returns the learner's vocabulary counters: totalWords (size of the word bank),
+        learningCount (started words with stage below 5), masteredCount (words at stage 5),
+        dueCount (words whose next review is due now) and todayReviewedCount (words reviewed
+        during the current UTC calendar day). Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Vocabulary progress statistics.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyProgressEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary:
+    get:
+      tags:
+        - AdminVocabulary
+      operationId: listAdminVocabulary
+      summary: List vocabulary words with pagination and filters
+      description: >-
+        Returns one page of vocabulary words ordered by spelling. page starts at 0 (default
+        0) and pageSize defaults to 20; values above 100 are clamped to 100. keyword is an
+        optional case-insensitive substring matched against the spelling or the Chinese
+        meaning (at most 100 characters, LIKE wildcards escaped server side). level is an
+        optional CEFR filter (A1..C2). Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: keyword
+          in: query
+          required: false
+          description: Optional spelling or Chinese-meaning substring.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [A1, A2, B1, B2, C1, C2]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Page size; values above 100 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: One page of vocabulary words.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVocabularyListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminVocabulary
+      operationId: createAdminVocabularyWord
+      summary: Create a vocabulary word
+      description: >-
+        Creates one vocabulary word. word (at most 80 characters) and meaningCn (at most 255
+        characters) are mandatory; phonetic, partOfSpeech, meaningEn, exampleSentence,
+        exampleTranslation, tags and level are optional, and level must be A1..C2 when
+        present. Spellings are unique case-insensitively: a duplicate returns 409
+        ADMIN_VOCAB_WORD_EXISTS. Unknown request properties are rejected with 400
+        VALIDATION_ERROR. The write is audited as ADMIN_VOCAB_CREATE. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminVocabularyWordRequest'
+      responses:
+        '201':
+          description: Vocabulary word created.
+          headers:
+            Location:
+              description: Path of the created vocabulary word.
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVocabularyWordEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A word with the same spelling already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_WORD_EXISTS
+                  message: A word with the same spelling already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/import:
+    post:
+      tags:
+        - AdminVocabulary
+      operationId: importAdminVocabularyWords
+      summary: Batch import vocabulary words
+      description: >-
+        Imports between 1 and 500 words in a single transaction. Every entry follows the
+        create rules and is validated before anything is written. Entries whose spelling
+        already exists in the word bank (or appears earlier in the same batch, case
+        insensitive) are skipped and counted in skipped; the rest are created and counted in
+        imported. The write is audited as ADMIN_VOCAB_IMPORT. Every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportVocabularyRequest'
+      responses:
+        '200':
+          description: Import result with created and skipped counts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportVocabularyResultEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/{wordId}:
+    patch:
+      tags:
+        - AdminVocabulary
+      operationId: patchAdminVocabularyWord
+      summary: Partially update a vocabulary word
+      description: >-
+        Only word, phonetic, partOfSpeech, meaningCn, meaningEn, exampleSentence,
+        exampleTranslation, tags and level are accepted; absent or null fields keep their
+        stored value, while blank optional strings clear the column. Changing the spelling
+        to one that already exists returns 409 ADMIN_VOCAB_WORD_EXISTS; an unknown word
+        returns 404 ADMIN_VOCAB_WORD_NOT_FOUND; unknown request properties return 400
+        VALIDATION_ERROR. The write is audited as ADMIN_VOCAB_UPDATE. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminVocabularyWordRequest'
+      responses:
+        '200':
+          description: Updated vocabulary word.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVocabularyWordEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown vocabulary word.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_WORD_NOT_FOUND
+                  message: The word does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: A word with the same spelling already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_WORD_EXISTS
+                  message: A word with the same spelling already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminVocabulary
+      operationId: deleteAdminVocabularyWord
+      summary: Delete a vocabulary word
+      description: >-
+        Deletes the word and cascades to its learner progress rows. An unknown word returns
+        404 ADMIN_VOCAB_WORD_NOT_FOUND. The write is audited as ADMIN_VOCAB_DELETE. Every
+        response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Vocabulary word deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVocabularyDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown vocabulary word.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_WORD_NOT_FOUND
+                  message: The word does not exist.
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
         '500':
@@ -1706,9 +2936,14 @@ components:
         METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
         are not used for business branching. FORBIDDEN is a framework-level code
         introduced by T04 for authenticated-but-unauthorized requests.
-        ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND (404) and
-        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT (409) belong to administrator
-        question-bank management; field validation there reuses VALIDATION_ERROR.
+        ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND (404),
+        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT (409), ADMIN_PRACTICE_PAPER_NOT_FOUND (404),
+        ADMIN_PRACTICE_PAPER_PART_CONFLICT (409) and ADMIN_PRACTICE_PAPER_HAS_SESSIONS (409)
+        belong to administrator question-bank / exam-paper management;
+        PRACTICE_PAPER_NOT_FOUND (404) belongs to student whole-paper mock exams; field
+        validation on both reuses VALIDATION_ERROR. VOCAB_WORD_NOT_FOUND (404) belongs to
+        student vocabulary review, while ADMIN_VOCAB_WORD_NOT_FOUND (404) and
+        ADMIN_VOCAB_WORD_EXISTS (409) belong to administrator vocabulary management.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -1730,8 +2965,15 @@ components:
         - PRACTICE_SESSION_ALREADY_SUBMITTED
         - PRACTICE_SESSION_NOT_SUBMITTED
         - PRACTICE_DATA_CORRUPT
+        - PRACTICE_PAPER_NOT_FOUND
         - ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
         - ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
+        - ADMIN_PRACTICE_PAPER_NOT_FOUND
+        - ADMIN_PRACTICE_PAPER_PART_CONFLICT
+        - ADMIN_PRACTICE_PAPER_HAS_SESSIONS
+        - VOCAB_WORD_NOT_FOUND
+        - ADMIN_VOCAB_WORD_NOT_FOUND
+        - ADMIN_VOCAB_WORD_EXISTS
       examples:
         - VALIDATION_ERROR
 
@@ -2291,7 +3533,10 @@ components:
         A question as shown before grading. The correct answer and the explanation are
         deliberately absent from this schema. Listening audio is delivered by the question
         set (PracticeQuestionSet.audioUrl), not repeated per question. `minWords` applies
-        to ESSAY; `part` and `bulletPoints` apply to SPEAKING_PROMPT.
+        to ESSAY; `part` and `bulletPoints` apply to SPEAKING_PROMPT. The optional fields
+        `number`, `groupKey`, `groupTitle`, `groupInstructions`, `sharedText`, `imageUrl`,
+        `pool` and `blankCount` carry paper / question-group metadata for whole-paper
+        questions and are absent on legacy standalone sets.
       required: [id, seq, type, prompt, options]
       properties:
         id:
@@ -2301,7 +3546,7 @@ components:
           minimum: 1
         type:
           type: string
-          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
         prompt:
           type: string
         options:
@@ -2327,6 +3572,50 @@ components:
           items:
             type: string
           description: Cue-card bullet points; empty for non-speaking questions.
+        number:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: 'null'
+          description: Optional global question number (1..40) inside a whole paper.
+        groupKey:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional render key shared by questions of the same group.
+        groupTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional group heading, for example Questions 1-7.
+        groupInstructions:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional instructions shared by the whole question group.
+        sharedText:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional shared material (notes, table, sentences) as markdown text.
+        imageUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+          description: Optional relative address of a self-made diagram or map image.
+        pool:
+          type: array
+          items:
+            type: string
+          description: Matching option pool (for example headings i. ... or features A. ...).
+        blankCount:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 20
+            - type: 'null'
+          description: Number of blanks for COMPLETION questions (defaults to 1 when absent).
 
     PracticeSession:
       type: object
@@ -2586,7 +3875,7 @@ components:
           minimum: 1
         type:
           type: string
-          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
         content:
           type: string
         answer:
@@ -2695,7 +3984,7 @@ components:
       properties:
         type:
           type: string
-          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
         content:
           type: string
           minLength: 2
@@ -2705,19 +3994,1305 @@ components:
             400 VALIDATION_ERROR naming the field. ESSAY accepts prompt and optional
             minWords (50-1000); SPEAKING_PROMPT accepts prompt, optional part
             (PART1/PART2/PART3) and optional bulletPoints (at most 5 strings).
+            MULTIPLE_ANSWER needs at least 3 options and answer.values of length 2..4
+            within the option keys; YES_NO_NOT_GIVEN accepts answer YES / NO / NOT GIVEN;
+            MATCHING needs a non-empty pool and answer.value inside the pool keys;
+            COMPLETION needs {{1}}..{{n}} placeholders in prompt matching blankCount
+            (default 1) and answer.values of the same length.
         answer:
           type: string
           minLength: 2
           description: >-
-            JSON document such as {"value":"TRUE"}. For SINGLE_CHOICE the value must be
-            either the option label (A, B, C...) of one of the options or the exact text
-            of one of the options; for TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or
-            NOT GIVEN. For ESSAY and SPEAKING_PROMPT the document must be an empty object
-            {} because these types are not graded automatically. Grading accepts a learner
-            answer given either as the label or as the option text, so stored label-style
+            JSON document such as {"value":"TRUE"} or {"values":["A","C"]}. For
+            SINGLE_CHOICE the value must be either the option label (A, B, C...) of one
+            of the options or the exact text of one of the options; for
+            TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or NOT GIVEN; for YES_NO_NOT_GIVEN
+            it must be YES, NO or NOT GIVEN; for MATCHING it must be one of the pool keys;
+            MULTIPLE_ANSWER and COMPLETION use values (a JSON array of strings). For
+            ESSAY and SPEAKING_PROMPT the document must be an empty object {} because
+            these types are not graded automatically. Grading accepts a learner answer
+            given either as the label or as the option text, so stored label-style
             answers keep working.
         explanation:
           oneOf:
             - type: string
             - type: 'null'
           description: Optional JSON document such as {"text":"..."}.
+
+    ExamModule:
+      type: string
+      enum: [ACADEMIC, GENERAL_TRAINING]
+      description: Exam module of a paper (Academic or General Training).
+
+    PaperSkillSummary:
+      type: object
+      additionalProperties: false
+      required: [skill, questionCount, partCount, durationSeconds]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        questionCount:
+          type: integer
+          minimum: 0
+        partCount:
+          type: integer
+          minimum: 0
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: >-
+            Effective time limit for the skill: largest part duration_seconds, or the
+            default (2400 Listening, 3600 Reading, 3600 Writing, 900 Speaking).
+
+    PaperSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, module, licenseStatus, skills]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        module:
+          $ref: '#/components/schemas/ExamModule'
+        description:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+          description: >-
+            Optional provenance label filled by administrators (free text, never an enum); null
+            when the paper has no recorded source.
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperSkillSummary'
+
+    PaperListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperSummary'
+
+    PaperListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PaperListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    PracticeQuestionContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        Question content document (questions.content_json) for a whole-paper question:
+        existing prompt/options/minWords/part/bulletPoints plus the optional T30
+        question-group fields. Absent or null values are serialized as null.
+      required: [prompt, options, bulletPoints, pool]
+      properties:
+        prompt:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        minWords:
+          oneOf:
+            - type: integer
+              minimum: 50
+              maximum: 1000
+            - type: 'null'
+        part:
+          oneOf:
+            - type: string
+              enum: [PART1, PART2, PART3]
+            - type: 'null'
+        bulletPoints:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+        number:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: 'null'
+        groupKey:
+          oneOf:
+            - type: string
+            - type: 'null'
+        groupTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+        groupInstructions:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sharedText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        imageUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        pool:
+          type: array
+          items:
+            type: string
+        blankCount:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 20
+            - type: 'null'
+
+    PaperSessionQuestion:
+      type: object
+      additionalProperties: false
+      description: >-
+        One question of a paper session; answer_json and explanation are never included
+        before submit.
+      required: [id, number, seq, type, content]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        number:
+          type: integer
+          minimum: 1
+          description: Global question number inside the paper and skill.
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        content:
+          $ref: '#/components/schemas/PracticeQuestionContent'
+
+    PaperPart:
+      type: object
+      additionalProperties: false
+      required: [id, partOrder, title, questions]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        partOrder:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperSessionQuestion'
+
+    PaperDraftAnswer:
+      type: object
+      additionalProperties: false
+      description: One saved draft answer; exactly one of value or values is non-null.
+      required: [questionId, number]
+      properties:
+        questionId:
+          $ref: '#/components/schemas/Uuid'
+        number:
+          type: integer
+          minimum: 1
+        value:
+          oneOf:
+            - type: string
+            - type: 'null'
+        values:
+          oneOf:
+            - type: array
+              items:
+                type: string
+            - type: 'null'
+
+    PaperSessionData:
+      type: object
+      additionalProperties: false
+      required: [sessionId, paperId, paperTitle, skill, timeLimitSeconds, startedAt, parts, answers]
+      properties:
+        sessionId:
+          $ref: '#/components/schemas/Uuid'
+        paperId:
+          $ref: '#/components/schemas/Uuid'
+        paperTitle:
+          type: string
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        timeLimitSeconds:
+          type: integer
+          minimum: 1
+        startedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperPart'
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperDraftAnswer'
+
+    PaperSessionEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PaperSessionData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    StartPaperSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [skill]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+
+    PaperAnswerInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        One draft or submit answer. Single-value types send value; MULTIPLE_ANSWER and
+        COMPLETION send values. Providing neither or both fails with 400 VALIDATION_ERROR.
+      required: [questionNumber]
+      properties:
+        questionNumber:
+          type: integer
+          minimum: 1
+        value:
+          oneOf:
+            - type: string
+              maxLength: 5000
+            - type: 'null'
+        values:
+          oneOf:
+            - type: array
+              maxItems: 20
+              items:
+                type: string
+                minLength: 1
+                maxLength: 5000
+            - type: 'null'
+
+    SavePaperAnswersRequest:
+      type: object
+      additionalProperties: false
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/PaperAnswerInput'
+
+    SavePaperAnswersData:
+      type: object
+      additionalProperties: false
+      required: [savedCount]
+      properties:
+        savedCount:
+          type: integer
+          minimum: 0
+
+    SavePaperAnswersEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SavePaperAnswersData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    SubmitPaperRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        Optional submit answers; omitted or an empty answers array grades the saved drafts
+        as they are.
+      properties:
+        answers:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/PaperAnswerInput'
+
+    PaperResultQuestion:
+      type: object
+      additionalProperties: false
+      required: [number, type, correct, gradable, yourAnswer, correctAnswer, explanation]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        correct:
+          oneOf:
+            - type: boolean
+            - type: 'null'
+          description: >-
+            Null for non-graded types (ESSAY / SPEAKING_PROMPT, gradable false); false
+            for a gradable question without an answer.
+        gradable:
+          type: boolean
+        yourAnswer:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+            - type: 'null'
+        correctAnswer:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+            - type: 'null'
+          description: Null for non-graded question types.
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    PaperResultPart:
+      type: object
+      additionalProperties: false
+      required: [partLabel, questions]
+      properties:
+        partLabel:
+          oneOf:
+            - type: string
+            - type: 'null'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperResultQuestion'
+
+    PaperResultData:
+      type: object
+      additionalProperties: false
+      required:
+        [sessionId, skill, submittedAt, elapsedSeconds, totalQuestions, gradableCount, correctCount, scorePercent, estimatedBand, parts]
+      properties:
+        sessionId:
+          $ref: '#/components/schemas/Uuid'
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        submittedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        elapsedSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400
+            - type: 'null'
+        totalQuestions:
+          type: integer
+          minimum: 0
+        gradableCount:
+          type: integer
+          minimum: 0
+        correctCount:
+          type: integer
+          minimum: 0
+        scorePercent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+          description: Rounded correctCount / gradableCount percentage; null when gradableCount is 0.
+        estimatedBand:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+            - type: 'null'
+          description: >-
+            Practice-only reference conversion for LISTENING and READING (not an official
+            IELTS score); null for WRITING and SPEAKING.
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperResultPart'
+
+    PaperResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PaperResultData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, module, licenseStatus, createdAt, skills, questionCount]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        module:
+          $ref: '#/components/schemas/ExamModule'
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        description:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+          description: >-
+            Optional provenance label filled by administrators (free text, never an enum); null
+            when the paper has no recorded source.
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperSkillSummary'
+        questionCount:
+          type: integer
+          minimum: 0
+
+    AdminPaperListData:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPaperSummary'
+        page:
+          $ref: '#/components/schemas/PageMeta'
+
+    AdminPaperListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperQuestion:
+      type: object
+      additionalProperties: false
+      description: >-
+        One question of a paper part as seen by an administrator: includes number and the
+        stored JSON documents (answers included).
+      required: [id, number, seq, type, content, answer, explanation]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        number:
+          type: integer
+          minimum: 1
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        content:
+          type: string
+        answer:
+          type: string
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    AdminPaperTypeCount:
+      type: object
+      additionalProperties: false
+      required: [type, count]
+      properties:
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        count:
+          type: integer
+          minimum: 0
+
+    AdminPaperPart:
+      type: object
+      additionalProperties: false
+      required:
+        [id, skill, partOrder, partLabel, title, level, instructions, passageText, audioUrl, durationSeconds, questionCount, typeDistribution, questions]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        partOrder:
+          type: integer
+          minimum: 1
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        title:
+          type: string
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        durationSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400
+            - type: 'null'
+        questionCount:
+          type: integer
+          minimum: 0
+        typeDistribution:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPaperTypeCount'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPaperQuestion'
+
+    AdminPaperDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, module, licenseStatus, createdAt, questionCount, skills, parts]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        module:
+          $ref: '#/components/schemas/ExamModule'
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        description:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+          description: >-
+            Optional provenance label filled by administrators (free text, never an enum); null
+            when the paper has no recorded source.
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        questionCount:
+          type: integer
+          minimum: 0
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperSkillSummary'
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPaperPart'
+
+    AdminPaperData:
+      type: object
+      additionalProperties: false
+      required: [paper]
+      properties:
+        paper:
+          $ref: '#/components/schemas/AdminPaperDetail'
+
+    AdminPaperEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperPartCreated:
+      type: object
+      additionalProperties: false
+      required: [partId, questionCount]
+      properties:
+        partId:
+          $ref: '#/components/schemas/Uuid'
+        questionCount:
+          type: integer
+          minimum: 0
+
+    AdminPaperPartCreatedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperPartCreated'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperDeleted:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+
+    AdminPaperDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    CreateAdminPaperRequest:
+      type: object
+      additionalProperties: false
+      required: [title, module]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        module:
+          $ref: '#/components/schemas/ExamModule'
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+          default: UNRATED
+        description:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+          description: >-
+            Optional free-text provenance label (for example a self-made mock paper or a
+            book/test reference); at most 120 characters, never an enum.
+
+    PatchAdminPaperRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        Only these five classification fields are accepted; absent or null fields keep
+        their stored value. A blank sourceLabel clears it.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        module:
+          $ref: '#/components/schemas/ExamModule'
+        licenseStatus:
+          type: string
+          enum: [LICENSED, INTERNAL, UNRATED]
+        description:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+          description: >-
+            Optional free-text provenance label; absent or null keeps the stored value, a blank
+            string clears it.
+
+    CreateAdminPaperQuestionRequest:
+      type: object
+      additionalProperties: false
+      required: [number, type, content, answer]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: Global question number (1..40); consecutive within a part request.
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        content:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document (questions.content_json), validated by the same rules as
+            CreateAdminQuestionRequest.content, including the optional group fields.
+        answer:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document (questions.answer_json): {"value":"..."} or {"values":[...]},
+            validated by the same rules as CreateAdminQuestionRequest.answer.
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional JSON document such as {"text":"..."}.
+
+    CreateAdminPaperPartRequest:
+      type: object
+      additionalProperties: false
+      required: [skill, partOrder, title, level, questions]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        partOrder:
+          type: integer
+          minimum: 1
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        durationSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400
+            - type: 'null'
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/CreateAdminPaperQuestionRequest'
+
+    VocabularyReviewOutcome:
+      type: string
+      enum: [KNOWN, UNSURE, FORGOT]
+      description: >-
+        Review outcome: KNOWN advances the stage, UNSURE keeps it and FORGOT resets it to 0.
+
+    VocabularyItem:
+      type: object
+      additionalProperties: false
+      required:
+        - wordId
+        - word
+        - phonetic
+        - partOfSpeech
+        - meaningCn
+        - meaningEn
+        - exampleSentence
+        - exampleTranslation
+        - tags
+        - level
+        - stage
+        - dueNow
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        meaningCn:
+          type: string
+          maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        exampleSentence:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        tags:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+          description: Comma-separated free-form tags such as environment,writing.
+        level:
+          oneOf:
+            - type: string
+              enum: [A1, A2, B1, B2, C1, C2]
+            - type: 'null'
+        stage:
+          type: integer
+          minimum: 0
+          maximum: 5
+          description: Current spaced-repetition stage (0 for words never started).
+        dueNow:
+          type: boolean
+          description: True for due review cards, false for new words without progress.
+
+    VocabularyTodayData:
+      type: object
+      additionalProperties: false
+      required: [items, dueCount, newCount, learnedCount]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyItem'
+        dueCount:
+          type: integer
+          minimum: 0
+          description: Number of words whose next review is due now.
+        newCount:
+          type: integer
+          minimum: 0
+          description: Number of words the learner has not started yet.
+        learnedCount:
+          type: integer
+          minimum: 0
+          description: Number of words the learner has started studying.
+
+    VocabularyTodayEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyTodayData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [result]
+      properties:
+        result:
+          $ref: '#/components/schemas/VocabularyReviewOutcome'
+
+    VocabularyReviewData:
+      type: object
+      additionalProperties: false
+      required: [wordId, stage, nextReviewAt, correctCount, wrongCount]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        stage:
+          type: integer
+          minimum: 0
+          maximum: 5
+        nextReviewAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        correctCount:
+          type: integer
+          minimum: 0
+        wrongCount:
+          type: integer
+          minimum: 0
+
+    VocabularyReviewEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyReviewData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyProgressData:
+      type: object
+      additionalProperties: false
+      required: [totalWords, learningCount, masteredCount, dueCount, todayReviewedCount]
+      properties:
+        totalWords:
+          type: integer
+          minimum: 0
+        learningCount:
+          type: integer
+          minimum: 0
+          description: Started words whose stage is below 5.
+        masteredCount:
+          type: integer
+          minimum: 0
+          description: Words whose stage is 5.
+        dueCount:
+          type: integer
+          minimum: 0
+        todayReviewedCount:
+          type: integer
+          minimum: 0
+          description: Words reviewed during the current UTC calendar day.
+
+    VocabularyProgressEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyProgressData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminVocabularyWord:
+      type: object
+      additionalProperties: false
+      required:
+        - wordId
+        - word
+        - phonetic
+        - partOfSpeech
+        - meaningCn
+        - meaningEn
+        - exampleSentence
+        - exampleTranslation
+        - tags
+        - level
+        - createdAt
+        - updatedAt
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        meaningCn:
+          type: string
+          maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        exampleSentence:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        tags:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        level:
+          oneOf:
+            - type: string
+              enum: [A1, A2, B1, B2, C1, C2]
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        updatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    AdminVocabularyWordEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminVocabularyWord'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminVocabularyListData:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminVocabularyWord'
+        page:
+          $ref: '#/components/schemas/PageMeta'
+
+    AdminVocabularyListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminVocabularyListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    CreateAdminVocabularyWordRequest:
+      type: object
+      additionalProperties: false
+      required: [word, meaningCn]
+      properties:
+        word:
+          type: string
+          minLength: 1
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        meaningCn:
+          type: string
+          minLength: 1
+          maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        exampleSentence:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        tags:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        level:
+          oneOf:
+            - type: string
+              enum: [A1, A2, B1, B2, C1, C2]
+            - type: 'null'
+
+    UpdateAdminVocabularyWordRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        Absent or null fields keep their stored value; a blank optional string clears the
+        column. word and meaningCn must not be blank when present.
+      properties:
+        word:
+          type: string
+          minLength: 1
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        meaningCn:
+          type: string
+          minLength: 1
+          maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        exampleSentence:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        tags:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        level:
+          description: >-
+            Empty string clears the level; omit or null to keep the stored value.
+          oneOf:
+            - type: string
+              enum: [A1, A2, B1, B2, C1, C2, '']
+            - type: 'null'
+
+    AdminVocabularyDeleted:
+      type: object
+      additionalProperties: false
+      required: [wordId]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+
+    AdminVocabularyDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminVocabularyDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    ImportVocabularyRequest:
+      type: object
+      additionalProperties: false
+      required: [words]
+      properties:
+        words:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/CreateAdminVocabularyWordRequest'
+
+    ImportVocabularyResult:
+      type: object
+      additionalProperties: false
+      required: [imported, skipped]
+      properties:
+        imported:
+          type: integer
+          minimum: 0
+          description: Number of entries created by this import.
+        skipped:
+          type: integer
+          minimum: 0
+          description: Number of entries skipped because the spelling already exists.
+
+    ImportVocabularyResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ImportVocabularyResult'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'

@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import BrandMark from '../components/BrandMark.vue'
 import { homePathForRole } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
@@ -64,7 +65,10 @@ onUnmounted(() => {
 
     <header class="landing-nav">
       <div class="landing-nav__inner">
-        <RouterLink class="landing-nav__brand" :to="ROUTES.ROOT">雅思练习平台</RouterLink>
+        <RouterLink class="landing-nav__brand" :to="ROUTES.ROOT">
+          <BrandMark />
+          <span>岸上雅思</span>
+        </RouterLink>
         <RouterLink class="landing-nav__login" :to="ROUTES.LOGIN">登录</RouterLink>
       </div>
     </header>
@@ -73,7 +77,7 @@ onUnmounted(() => {
       <section class="landing-section landing-hero">
         <div class="landing-hero__inner">
           <div class="landing-hero__copy">
-            <p class="landing-hero__tag">雅思练习平台</p>
+            <p class="landing-hero__tag">岸上雅思 · Ashore</p>
             <h1 class="landing-hero__title">每天 20 分钟，练一套真题</h1>
             <p class="landing-hero__subtitle">
               做完马上知道对错和原因，分数自己算清楚，不用对着答案表核。
@@ -254,7 +258,7 @@ onUnmounted(() => {
       </section>
     </main>
 
-    <footer class="landing-footer">© 2026 雅思练习平台</footer>
+    <footer class="landing-footer">© 2026 岸上雅思</footer>
   </div>
 </template>
 
@@ -300,7 +304,10 @@ onUnmounted(() => {
 }
 
 .landing-nav__brand {
-  color: var(--color-text);
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--color-primary);
   font-size: 1rem;
   font-weight: 700;
   text-decoration: none;

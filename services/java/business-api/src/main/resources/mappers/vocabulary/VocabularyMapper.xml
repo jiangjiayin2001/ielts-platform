@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.vocabulary.mapper.VocabularyMapper">
+
+    <!--
+      Learner vocabulary slice (T33): columns are always enumerated, every value is bound as a
+      parameter (no dollar-brace substitution), due reviews are ordered by next_review_at ASC and
+      new words by word ASC; both queries are bounded by LIMIT.
+    -->
+    <resultMap id="VocabularyWordResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyWordRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="phonetic" javaType="java.lang.String" jdbcType="VARCHAR" name="phonetic"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="tags" javaType="java.lang.String" jdbcType="VARCHAR" name="tags"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyTodayResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="phonetic" javaType="java.lang.String" jdbcType="VARCHAR" name="phonetic"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="tags" javaType="java.lang.String" jdbcType="VARCHAR" name="tags"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
+            <arg column="next_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="nextReviewAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyProgressResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
+            <arg column="next_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="nextReviewAt"/>
+            <arg column="correct_count" javaType="_int" jdbcType="INTEGER" name="correctCount"/>
+            <arg column="wrong_count" javaType="_int" jdbcType="INTEGER" name="wrongCount"/>
+            <arg column="last_result" javaType="java.lang.String" jdbcType="VARCHAR" name="lastResult"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="Word_Columns">
+        w.id, w.word, w.phonetic, w.part_of_speech, w.meaning_cn, w.meaning_en,
+        w.example_sentence, w.example_translation, w.tags, w.level, w.created_at, w.updated_at
+    </sql>
+
+    <select id="selectDueWords" resultMap="VocabularyTodayResultMap">
+        SELECT
+            w.id AS word_id,
+            w.word,
+            w.phonetic,
+            w.part_of_speech,
+            w.meaning_cn,
+            w.meaning_en,
+            w.example_sentence,
+            w.example_translation,
+            w.tags,
+            w.level,
+            p.stage,
+            p.next_review_at
+        FROM vocab_progress p
+        INNER JOIN vocab_words w ON w.id = p.word_id
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.next_review_at &lt;= #{now, jdbcType=TIMESTAMP}
+        ORDER BY p.next_review_at ASC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectNewWords" resultMap="VocabularyTodayResultMap">
+        SELECT
+            w.id AS word_id,
+            w.word,
+            w.phonetic,
+            w.part_of_speech,
+            w.meaning_cn,
+            w.meaning_en,
+            w.example_sentence,
+            w.example_translation,
+            w.tags,
+            w.level,
+            0 AS stage,
+            NULL AS next_review_at
+        FROM vocab_words w
+        WHERE NOT EXISTS (
+            SELECT 1 FROM vocab_progress p
+            WHERE p.user_id = #{userId, jdbcType=CHAR}
+              AND p.word_id = w.id
+        )
+        ORDER BY w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectWord" resultMap="VocabularyWordResultMap">
+        SELECT
+            w.id, w.word, w.phonetic, w.part_of_speech, w.meaning_cn, w.meaning_en,
+            w.example_sentence, w.example_translation, w.tags, w.level, w.created_at, w.updated_at
+        FROM vocab_words w
+        WHERE w.id = #{id, jdbcType=CHAR}
+    </select>
+
+    <select id="selectProgress" resultMap="VocabularyProgressResultMap">
+        SELECT
+            p.id, p.user_id, p.word_id, p.stage, p.next_review_at, p.correct_count,
+            p.wrong_count, p.last_result, p.created_at, p.updated_at
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.word_id = #{wordId, jdbcType=CHAR}
+    </select>
+
+    <insert id="upsertProgress">
+        INSERT INTO vocab_progress
+            (id, user_id, word_id, stage, next_review_at, correct_count, wrong_count,
+             last_result, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{userId, jdbcType=CHAR},
+             #{wordId, jdbcType=CHAR},
+             #{stage, jdbcType=SMALLINT},
+             #{nextReviewAt, jdbcType=TIMESTAMP},
+             #{correctCount, jdbcType=INTEGER},
+             #{wrongCount, jdbcType=INTEGER},
+             #{lastResult, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+            stage = #{stage, jdbcType=SMALLINT},
+            next_review_at = #{nextReviewAt, jdbcType=TIMESTAMP},
+            correct_count = #{correctCount, jdbcType=INTEGER},
+            wrong_count = #{wrongCount, jdbcType=INTEGER},
+            last_result = #{lastResult, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+    </insert>
+
+    <select id="countTotalWords" resultType="int">
+        SELECT COUNT(*) FROM vocab_words
+    </select>
+
+    <select id="countDue" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.next_review_at &lt;= #{now, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="countNew" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_words w
+        WHERE NOT EXISTS (
+            SELECT 1 FROM vocab_progress p
+            WHERE p.user_id = #{userId, jdbcType=CHAR}
+              AND p.word_id = w.id
+        )
+    </select>
+
+    <select id="countStarted" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <select id="countLearning" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.stage &lt; 5
+    </select>
+
+    <select id="countMastered" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.stage &gt;= 5
+    </select>
+
+    <select id="countTodayReviewed" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_progress p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+          AND p.updated_at &gt;= #{startOfDay, jdbcType=TIMESTAMP}
+          AND p.updated_at &lt; #{endOfDay, jdbcType=TIMESTAMP}
+    </select>
+
+</mapper>

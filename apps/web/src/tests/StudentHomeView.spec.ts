@@ -14,7 +14,73 @@ import {
   successEnvelope,
 } from './helpers/mockFetch'
 
+const VOCAB_PROGRESS = {
+  totalWords: 100,
+  learningCount: 10,
+  masteredCount: 42,
+  dueCount: 5,
+  todayReviewedCount: 12,
+}
+
+function historyItems() {
+  return [
+    {
+      sessionId: 's1',
+      questionSetTitle: '整卷 · 剑桥真题 1',
+      paperId: 'paper-1',
+      paperTitle: '剑桥真题 1',
+      skill: 'LISTENING',
+      submittedAt: '2026-12-20T08:00:00Z',
+      totalQuestions: 10,
+      correctCount: 7,
+      scorePercent: 70,
+      elapsedSeconds: 600,
+    },
+    {
+      sessionId: 's2',
+      questionSetTitle: '整卷 · 剑桥真题 2',
+      paperId: 'paper-2',
+      paperTitle: '剑桥真题 2',
+      skill: 'READING',
+      submittedAt: '2026-12-24T08:00:00Z',
+      totalQuestions: 10,
+      correctCount: 8,
+      scorePercent: 80,
+      elapsedSeconds: 720,
+    },
+    {
+      sessionId: 's3',
+      questionSetTitle: '整卷 · 剑桥真题 2',
+      paperId: 'paper-2',
+      paperTitle: '剑桥真题 2',
+      skill: 'READING',
+      submittedAt: '2026-12-21T08:00:00Z',
+      totalQuestions: 10,
+      correctCount: 6,
+      scorePercent: 60,
+      elapsedSeconds: 700,
+    },
+  ]
+}
+
+function stubHomeApis(history: unknown[] = historyItems(), fail = false) {
+  return stubFetch(async (input) => {
+    const url = String(input)
+    if (fail) {
+      return mockResponse({ status: 500, body: {} })
+    }
+    if (url.includes('/api/v1/vocabulary/progress')) {
+      return mockResponse({ body: successEnvelope(VOCAB_PROGRESS) })
+    }
+    if (url.includes('/api/v1/practice/history')) {
+      return mockResponse({ body: successEnvelope({ items: history }) })
+    }
+    return mockResponse({ status: 404, body: {} })
+  })
+}
+
 async function mountHome() {
+  stubHomeApis()
   const pinia = createPinia()
   setActivePinia(pinia)
   const router = createRouter({
@@ -30,6 +96,7 @@ async function mountHome() {
   auth.setSession(makeSession())
   const wrapper = mount(StudentHomeView, { global: { plugins: [pinia, router] } })
   await flushPromises()
+  await flushPromises()
   return { wrapper, router, auth }
 }
 
@@ -43,28 +110,76 @@ describe('学员首页仪表盘', () => {
     vi.unstubAllGlobals()
   })
 
-  it('学习概览三个指标全部显示 —，不含任何编造数字或进度条', async () => {
+  it('学习概览展示词汇进度、整卷模考套数与最近成绩真实数据', async () => {
     const { wrapper } = await mountHome()
     const values = wrapper.findAll('[data-testid="metric-value"]')
     expect(values).toHaveLength(3)
-    expect(values.map((item) => item.text())).toEqual(['—', '—', '—'])
+    expect(values.map((item) => item.text())).toEqual([
+      '今日已背 12 / 已掌握 42',
+      '已完成整卷模考 2 套',
+      '阅读 · 得分 8 / 10 · 正确率 80%',
+    ])
 
     const labels = wrapper.findAll('.metric-label').map((item) => item.text())
-    expect(labels).toEqual(['词汇', '阅读', '口语'])
+    expect(labels).toEqual(['词汇', '模考', '最近成绩'])
 
     const overview = wrapper.get('[data-testid="overview-card"]')
+    expect(overview.text()).not.toContain('还没接入')
     expect(overview.text()).not.toContain('更多学习功能正在准备中')
-    expect(overview.text()).not.toMatch(/\d/)
     expect(overview.find('progress').exists()).toBe(false)
     expect(overview.find('meter').exists()).toBe(false)
     expect(overview.find('[role="progressbar"]').exists()).toBe(false)
+  })
+
+  it('没有模考记录时显示还没有模考记录', async () => {
+    stubHomeApis([])
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: ROUTES.STUDENT_HOME, component: StudentHomeView }],
+    })
+    await router.push(ROUTES.STUDENT_HOME)
+    await router.isReady()
+    useAuthStore(pinia).setSession(makeSession())
+    const wrapper = mount(StudentHomeView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    await flushPromises()
+
+    const values = wrapper.findAll('[data-testid="metric-value"]').map((item) => item.text())
+    expect(values[1]).toBe('已完成整卷模考 0 套')
+    expect(values[2]).toBe('还没有模考记录')
+  })
+
+  it('接口失败时展示可刷新提示，不出现空白或报错', async () => {
+    stubHomeApis([], true)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: ROUTES.STUDENT_HOME, component: StudentHomeView }],
+    })
+    await router.push(ROUTES.STUDENT_HOME)
+    await router.isReady()
+    useAuthStore(pinia).setSession(makeSession())
+    const wrapper = mount(StudentHomeView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    await flushPromises()
+
+    const values = wrapper.findAll('[data-testid="metric-value"]').map((item) => item.text())
+    expect(values).toEqual([
+      '暂时取不到数据，可稍后刷新',
+      '暂时取不到数据，可稍后刷新',
+      '暂时取不到数据，可稍后刷新',
+    ])
+    expect(wrapper.text()).not.toContain('还没接入')
   })
 
   it('概览卡片给一个可用的练习入口，不是死按钮', async () => {
     const { wrapper } = await mountHome()
 
     const link = wrapper.get('[data-testid="overview-practice-link"]')
-    expect(link.text()).toBe('去练习中心开始一套')
+    expect(link.text()).toBe('去真题模拟做一套')
     expect(link.attributes('href')).toBe(ROUTES.STUDENT_PRACTICE)
   })
 
@@ -108,9 +223,19 @@ describe('学员首页仪表盘', () => {
       role: user.role,
       createdAt: user.createdAt,
     }
-    const fetchMock = stubFetch(async () =>
-      mockResponse({ body: successEnvelope({ user: makeUser() }) }),
-    )
+    const fetchMock = stubFetch(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/v1/me')) {
+        return mockResponse({ body: successEnvelope({ user: makeUser() }) })
+      }
+      if (url.includes('/api/v1/vocabulary/progress')) {
+        return mockResponse({ body: successEnvelope(VOCAB_PROGRESS) })
+      }
+      if (url.includes('/api/v1/practice/history')) {
+        return mockResponse({ body: successEnvelope({ items: [] }) })
+      }
+      return mockResponse({ status: 404, body: {} })
+    })
     const pinia = createPinia()
     setActivePinia(pinia)
     const router = createRouter({
@@ -122,9 +247,10 @@ describe('学员首页仪表盘', () => {
     useAuthStore(pinia).setSession({ ...session, user: summaryUser })
     const wrapper = mount(StudentHomeView, { global: { plugins: [pinia, router] } })
     await flushPromises()
+    await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/me')
+    const requestedUrls = fetchMock.mock.calls.map((call) => String(call[0]))
+    expect(requestedUrls.some((url) => url.includes('/api/v1/me'))).toBe(true)
     expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
   })
 })

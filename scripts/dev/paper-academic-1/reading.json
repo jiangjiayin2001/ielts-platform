@@ -1,0 +1,608 @@
+{
+  "title": "自编模拟卷 1 · 阅读",
+  "sourceLabel": "自编模拟卷 1（结构等同剑桥真题）",
+  "module": "ACADEMIC",
+  "skill": "READING",
+  "durationSeconds": 3600,
+  "level": "B2",
+  "parts": [
+    {
+      "partOrder": 1,
+      "partLabel": "Passage 1",
+      "title": "The quiet return of the tram",
+      "instructions": "Questions 1–13. Read the passage and answer the questions.",
+      "passageText": "For most of the twentieth century the tram looked like a machine from the past. Between 1930 and 1970, cities across Europe and North America tore up thousands of kilometres of track, convinced that buses and private cars would be cheaper to run. The few systems that survived—in Lisbon, in Melbourne, in a handful of German cities—were treated as museums rather than transport.\n\nThe last thirty years have reversed that judgement. More than a hundred cities have opened new tram lines, and the reasons are not sentimental. A modern tram carries between 150 and 250 people in a single vehicle, roughly three times the load of a bus, while using a fraction of the fuel per passenger. Because the rails are fixed, the route is legible: a passenger who has never visited the city can see exactly where the vehicle will go. Planners report that this visible certainty attracts riders who would never consider a bus.\n\nThere are costs, and they are front-loaded. Laying track in a busy street can take two years and disrupt traders along the route. A study of fourteen European projects found that construction ran over budget in eleven of them, on average by 40 per cent. Yet the same study found that once open, the lines carried more passengers than forecast in nine cases out of fourteen—an unusual record in transport planning, where demand is more often overestimated than underestimated.\n\nThe environmental case is less straightforward than campaigners suggest. Trams are only as clean as the electricity that feeds them; in a city burning coal, a tram can produce more carbon per passenger than a modern diesel bus. Where grids have decarbonised, the advantage is large. Noise is another complication: steel wheels on steel rails are quieter than engines at speed, but at low speeds the rumble travels through the ground and residents along the line often complain.\n\nWhat has changed most is the politics. A tram line is difficult to remove, and that permanence changes behaviour. Property developers build beside it; shops invest in frontages; commuters decide where to live. Bus routes, by contrast, can be redrawn in a single committee meeting, and everyone knows it. For city governments hoping to shape growth rather than merely follow it, the inflexibility of the tram has become its strongest argument.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 1,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "Trams were removed from many cities because they were thought to be more expensive to operate than buses.",
+            "groupKey": "R1-q1-6",
+            "groupTitle": "Questions 1–6",
+            "groupInstructions": "Do the following statements agree with the information given in the passage? Write TRUE if the statement agrees, FALSE if it contradicts, NOT GIVEN if there is no information."
+          },
+          "answer": {
+            "value": "TRUE"
+          },
+          "explanation": "Paragraph 1: cities 'tore up thousands of kilometres of track, convinced that buses and private cars would be cheaper to run'."
+        },
+        {
+          "number": 2,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "Melbourne kept its tram system because residents voted to protect it.",
+            "groupKey": "R1-q1-6"
+          },
+          "answer": {
+            "value": "NOT GIVEN"
+          },
+          "explanation": "Melbourne is mentioned as a survivor, but no vote or reason is given."
+        },
+        {
+          "number": 3,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "A tram can carry about three times as many passengers as a bus.",
+            "groupKey": "R1-q1-6"
+          },
+          "answer": {
+            "value": "TRUE"
+          },
+          "explanation": "Paragraph 2 gives 'roughly three times the load of a bus'."
+        },
+        {
+          "number": 4,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "Most European tram projects were completed within their budgets.",
+            "groupKey": "R1-q1-6"
+          },
+          "answer": {
+            "value": "FALSE"
+          },
+          "explanation": "Eleven of fourteen ran over budget."
+        },
+        {
+          "number": 5,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "Trams are always cleaner than diesel buses.",
+            "groupKey": "R1-q1-6"
+          },
+          "answer": {
+            "value": "FALSE"
+          },
+          "explanation": "The passage says a tram on a coal-powered grid can emit more carbon."
+        },
+        {
+          "number": 6,
+          "type": "TRUE_FALSE_NOT_GIVEN",
+          "content": {
+            "prompt": "Residents living beside new lines sometimes object to the noise.",
+            "groupKey": "R1-q1-6"
+          },
+          "answer": {
+            "value": "TRUE"
+          },
+          "explanation": "Paragraph 4: 'residents along the line often complain'."
+        },
+        {
+          "number": 7,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Between 1930 and 1970, European and North American cities removed thousands of kilometres of {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R1-q7-10",
+            "groupTitle": "Questions 7–10",
+            "groupInstructions": "Complete the sentences below. Choose NO MORE THAN TWO WORDS from the passage for each answer."
+          },
+          "answer": {
+            "values": [
+              "track"
+            ]
+          },
+          "explanation": "Paragraph 1 refers to 'thousands of kilometres of track'."
+        },
+        {
+          "number": 8,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Because the rails are fixed, passengers can see exactly where the {{1}} will go.",
+            "blankCount": 1,
+            "groupKey": "R1-q7-10"
+          },
+          "answer": {
+            "values": [
+              "vehicle"
+            ]
+          },
+          "explanation": "'the vehicle' is used in paragraph 2."
+        },
+        {
+          "number": 9,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "In eleven of fourteen projects, construction cost more than the {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R1-q7-10"
+          },
+          "answer": {
+            "values": [
+              "budget"
+            ]
+          },
+          "explanation": "Paragraph 3: 'ran over budget'."
+        },
+        {
+          "number": 10,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "At low speeds, trams create a {{1}} that travels through the ground.",
+            "blankCount": 1,
+            "groupKey": "R1-q7-10"
+          },
+          "answer": {
+            "values": [
+              "rumble"
+            ]
+          },
+          "explanation": "Paragraph 4: 'the rumble travels through the ground'."
+        },
+        {
+          "number": 11,
+          "type": "SHORT_ANSWER",
+          "content": {
+            "prompt": "Which group of people is said to invest in frontages along a new tram line? Answer in ONE WORD.",
+            "groupKey": "R1-q11-13",
+            "groupTitle": "Questions 11–13",
+            "groupInstructions": "Answer the questions below. Choose NO MORE THAN TWO WORDS from the passage for each answer."
+          },
+          "answer": {
+            "value": "shops"
+          },
+          "explanation": "Paragraph 5: 'shops invest in frontages'."
+        },
+        {
+          "number": 12,
+          "type": "SHORT_ANSWER",
+          "content": {
+            "prompt": "What can be redrawn in a single committee meeting? Answer in ONE WORD.",
+            "groupKey": "R1-q11-13"
+          },
+          "answer": {
+            "value": "routes"
+          },
+          "explanation": "'Bus routes ... can be redrawn'."
+        },
+        {
+          "number": 13,
+          "type": "SHORT_ANSWER",
+          "content": {
+            "prompt": "For city governments, what quality of the tram has become its strongest argument?",
+            "groupKey": "R1-q11-13"
+          },
+          "answer": {
+            "value": "inflexibility"
+          },
+          "explanation": "The final sentence names 'inflexibility'."
+        }
+      ]
+    },
+    {
+      "partOrder": 2,
+      "partLabel": "Passage 2",
+      "title": "What makes a street worth walking down",
+      "instructions": "Questions 14–26.",
+      "passageText": "Urban designers have argued for decades about why some streets fill with people while others, equally wide and equally clean, stay empty. The answers usually fall into three groups: safety, interest, and the small matter of where people are trying to go.\n\nSafety comes first, but not in the way drivers expect. The Danish researcher Jan Gehl counted pedestrians in Copenhagen and found that people walked further and lingered longer on streets where buildings met the pavement with doors, windows and small shops. Long blank walls, however well lit, produced faster walking and fewer stops. A wall does not have to be dangerous to feel risky; it only has to offer no reason to stay.\n\nThe second factor is variety at eye level. A study of four British high streets recorded what pedestrians could see within two metres of the ground. Streets with more than twenty separate entrances per hundred metres held roughly twice as many people as streets with fewer than five. Upper floors mattered far less. This finding surprised retailers, who had assumed that large shop windows were the attraction; in practice a narrow door every few metres does more work than a wide display.\n\nThe third factor is connectivity, and it is the one designers can control least. People walk where walking takes them somewhere. A street that ends in a wall will be used only by those who live on it, no matter how beautiful it is. Maps of pedestrian flow in central London show that the busiest routes are rarely the widest; they are the ones with the most alternative ways out.\n\nThere is a fourth factor that is rarely measured: time. A street that has been busy for fifty years tends to stay busy, because habits, leases and bus stops accumulate around it. Newly built quarters often look correct on paper and remain quiet for a decade, until enough ordinary life has collected. Planners who expect instant crowds are usually disappointed, and the disappointment leads them to add features—fountains, sculptures, events—that do little to change the underlying pattern.\n\nNone of this means design does not matter. It means design works slowly, and mostly by removing obstacles rather than adding attractions. The most successful interventions in the studies above were not new buildings but small permissions: a café allowed to put three tables on the pavement, a wall replaced by a doorway, a crossing moved twenty metres closer to where people already walked.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 14,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 1",
+            "groupKey": "R2-q14-19",
+            "groupTitle": "Questions 14–19",
+            "groupInstructions": "The passage has six paragraphs, numbered 1–6 in order. Choose the correct heading for each paragraph from the list of headings below. There are more headings than paragraphs.",
+            "pool": [
+              "i. The importance of routes that lead somewhere",
+              "ii. Why attractions do not create crowds",
+              "iii. How ground-floor detail affects numbers",
+              "iv. The cost of maintaining old streets",
+              "v. Buildings that give people a reason to stop",
+              "vi. Small changes that work better than new buildings",
+              "vii. Comparing pedestrian counts across countries",
+              "viii. The slow accumulation of habit",
+              "ix. Three explanations and a fourth factor"
+            ]
+          },
+          "answer": {
+            "value": "ix"
+          },
+          "explanation": "第一段先给出三类解释（安全、趣味、连通性），随后引出第四个因素（时间）。"
+        },
+        {
+          "number": 15,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 2",
+            "groupKey": "R2-q14-19"
+          },
+          "answer": {
+            "value": "v"
+          },
+          "explanation": "Paragraph 2 is about doors, windows and shops giving reasons to stay."
+        },
+        {
+          "number": 16,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 3",
+            "groupKey": "R2-q14-19"
+          },
+          "answer": {
+            "value": "iii"
+          },
+          "explanation": "Paragraph 3 measures entrances at eye level."
+        },
+        {
+          "number": 17,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 4",
+            "groupKey": "R2-q14-19"
+          },
+          "answer": {
+            "value": "i"
+          },
+          "explanation": "Paragraph 4 is about connectivity."
+        },
+        {
+          "number": 18,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 5",
+            "groupKey": "R2-q14-19"
+          },
+          "answer": {
+            "value": "viii"
+          },
+          "explanation": "Paragraph 5 discusses time and accumulated habit; the mention of added features is secondary."
+        },
+        {
+          "number": 19,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Paragraph 6",
+            "groupKey": "R2-q14-19"
+          },
+          "answer": {
+            "value": "vi"
+          },
+          "explanation": "The final paragraph lists small permissions."
+        },
+        {
+          "number": 20,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What did Jan Gehl's counting show?",
+            "options": [
+              "Wide streets attract more pedestrians.",
+              "People walk faster past blank walls.",
+              "Lighting determines how long people stay.",
+              "Shops reduce the number of walkers."
+            ],
+            "groupKey": "R2-q20-22",
+            "groupTitle": "Questions 20–22",
+            "groupInstructions": "Choose the correct letter, A, B, C or D."
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "Paragraph 2: blank walls 'produced faster walking and fewer stops'."
+        },
+        {
+          "number": 21,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "The British high street study found that",
+            "options": [
+              "large windows were the main attraction.",
+              "upper floors mattered more than ground floors.",
+              "many small entrances were linked to busier streets.",
+              "narrow streets held more people than wide ones."
+            ],
+            "groupKey": "R2-q20-22"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Streets with more than twenty entrances per hundred metres held twice as many people."
+        },
+        {
+          "number": 22,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "Why does the writer mention fountains and sculptures?",
+            "options": [
+              "They are essential for new quarters.",
+              "They often fail to create activity.",
+              "They are cheaper than doorways.",
+              "They attract tourists rather than residents."
+            ],
+            "groupKey": "R2-q20-22"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "Paragraph 5 says such features 'do little to change the underlying pattern'."
+        },
+        {
+          "number": 23,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "People walk further on streets where buildings meet the pavement with doors, windows and small {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R2-q23-26",
+            "groupTitle": "Questions 23–26",
+            "groupInstructions": "Complete the summary below. Choose NO MORE THAN TWO WORDS from the passage for each answer."
+          },
+          "answer": {
+            "values": [
+              "shops"
+            ]
+          },
+          "explanation": "Paragraph 2 lists 'doors, windows and small shops'."
+        },
+        {
+          "number": 24,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Streets with more than twenty separate {{1}} per hundred metres were about twice as busy.",
+            "blankCount": 1,
+            "groupKey": "R2-q23-26"
+          },
+          "answer": {
+            "values": [
+              "entrances"
+            ]
+          },
+          "explanation": "Paragraph 3 counts entrances."
+        },
+        {
+          "number": 25,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "The busiest pedestrian routes are usually those with the most alternative ways {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R2-q23-26"
+          },
+          "answer": {
+            "values": [
+              "out"
+            ]
+          },
+          "explanation": "Paragraph 4: 'the most alternative ways out'."
+        },
+        {
+          "number": 26,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Successful interventions often consist of small {{1}} rather than new buildings.",
+            "blankCount": 1,
+            "groupKey": "R2-q23-26"
+          },
+          "answer": {
+            "values": [
+              "permissions"
+            ]
+          },
+          "explanation": "The last paragraph: 'not new buildings but small permissions'."
+        }
+      ]
+    },
+    {
+      "partOrder": 3,
+      "partLabel": "Passage 3",
+      "title": "The price of attention",
+      "instructions": "Questions 27–40.",
+      "passageText": "Economists have long treated attention as a free input: a resource nobody owns, consumed and forgotten. That assumption is now being questioned. When a platform can hold a user for another thirty seconds, it can sell another advertisement, and when two platforms compete for the same thirty seconds, the competition has a price. Attention, in other words, behaves like a scarce resource even though nobody can own it.\n\nHerbert Simon noticed this in 1971, long before the internet. He pointed out that information consumes attention, and that a wealth of information therefore creates a poverty of attention. The observation was treated as a curiosity for decades. It became practical only when measurement improved: the click, the scroll, the pause, the abandoned cart. Once behaviour could be timed to the millisecond, attention could be bought and sold in units.\n\nCritics argue that this market is unlike any other, because the product being sold is the person. Defenders reply that every advertisement has always been paid for by somebody's time, and that readers of newspapers in 1900 were no less sold to advertisers than users of a social network today. The difference, the defenders concede, is scale and precision: a 1900 advertiser knew the circulation of a paper, not which page a particular reader stopped on.\n\nA separate line of research asks whether the market is efficient. If attention is scarce, prices should rise when demand rises. They have not. Advertising rates per view have fallen for twenty years, even as the time users spend has grown. One explanation is that supply expanded faster than demand: there are simply more places to put a message. Another is that the quality of attention fell; a view that lasts one second is not the same product as a view that lasts one minute, yet both are often sold under the same name.\n\nRegulators have begun to treat the question as one of consumer protection rather than economics. Several jurisdictions now require platforms to disclose how long a session lasted and to offer a version of the service without automatic play. The measures are modest, and the industry has adapted quickly: features that were once always on have become settings, and settings are rarely changed. Whether disclosure changes behaviour is, at the time of writing, unknown.\n\nWhat seems clear is that the older assumption—that attention is infinite and therefore worthless—cannot survive contact with measurement. The arguments that follow are less about whether attention has a price than about who should be allowed to set it.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 27,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "Economists have always agreed that attention is a scarce resource.",
+            "groupKey": "R3-q27-32",
+            "groupTitle": "Questions 27–32",
+            "groupInstructions": "Do the following statements agree with the claims of the writer? Write YES if the statement agrees, NO if it contradicts, NOT GIVEN if there is no information."
+          },
+          "answer": {
+            "value": "NO"
+          },
+          "explanation": "The first sentence says attention was long treated as a free input."
+        },
+        {
+          "number": 28,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "Simon's observation became useful only after behaviour could be measured precisely.",
+            "groupKey": "R3-q27-32"
+          },
+          "answer": {
+            "value": "YES"
+          },
+          "explanation": "Paragraph 2: 'It became practical only when measurement improved'."
+        },
+        {
+          "number": 29,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "The writer accepts that advertising in 1900 was completely unlike advertising today.",
+            "groupKey": "R3-q27-32"
+          },
+          "answer": {
+            "value": "NO"
+          },
+          "explanation": "The writer reports defenders who say the difference is only scale and precision."
+        },
+        {
+          "number": 30,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "Advertising rates per view have risen as users spend more time online.",
+            "groupKey": "R3-q27-32"
+          },
+          "answer": {
+            "value": "NO"
+          },
+          "explanation": "Paragraph 4 says rates have fallen for twenty years."
+        },
+        {
+          "number": 31,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "Some regulators now frame the issue as consumer protection.",
+            "groupKey": "R3-q27-32"
+          },
+          "answer": {
+            "value": "YES"
+          },
+          "explanation": "Paragraph 5 opens with exactly that."
+        },
+        {
+          "number": 32,
+          "type": "YES_NO_NOT_GIVEN",
+          "content": {
+            "prompt": "The writer concludes that the industry has stopped adapting to regulation.",
+            "groupKey": "R3-q27-32"
+          },
+          "answer": {
+            "value": "NO"
+          },
+          "explanation": "Paragraph 5: 'the industry has adapted quickly'."
+        },
+        {
+          "number": 33,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Match each statement with the correct person or group.",
+            "groupKey": "R3-q33-36",
+            "groupTitle": "Questions 33–36",
+            "groupInstructions": "Look at the following statements and the list of people below. Match each statement with the correct person, A, B or C.",
+            "pool": [
+              "A. Herbert Simon",
+              "B. defenders of the attention market",
+              "C. critics of the attention market"
+            ]
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "Simon argued that abundant information creates a poverty of attention."
+        },
+        {
+          "number": 34,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Information consumes attention, so more information means less attention.",
+            "groupKey": "R3-q33-36"
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "Direct paraphrase of Simon's 1971 point."
+        },
+        {
+          "number": 35,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "The product being sold is the person.",
+            "groupKey": "R3-q33-36"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Paragraph 3 attributes this to critics."
+        },
+        {
+          "number": 36,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Every advertisement has always been paid for with somebody's time.",
+            "groupKey": "R3-q33-36"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "Paragraph 3 attributes this to defenders."
+        },
+        {
+          "number": 37,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Once behaviour could be timed to the millisecond, attention could be bought and sold in {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R3-q37-40",
+            "groupTitle": "Questions 37–40",
+            "groupInstructions": "Complete the sentences below. Choose NO MORE THAN TWO WORDS from the passage for each answer."
+          },
+          "answer": {
+            "values": [
+              "units"
+            ]
+          },
+          "explanation": "Paragraph 2 ends with 'in units'."
+        },
+        {
+          "number": 38,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "One explanation for falling prices is that {{1}} expanded faster than demand.",
+            "blankCount": 1,
+            "groupKey": "R3-q37-40"
+          },
+          "answer": {
+            "values": [
+              "supply"
+            ]
+          },
+          "explanation": "Paragraph 4: 'supply expanded faster than demand'."
+        },
+        {
+          "number": 39,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "A one-second view and a one-minute view are often sold under the same {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R3-q37-40"
+          },
+          "answer": {
+            "values": [
+              "name"
+            ]
+          },
+          "explanation": "Paragraph 4: 'under the same name'."
+        },
+        {
+          "number": 40,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "The remaining question is who should be allowed to set the {{1}}.",
+            "blankCount": 1,
+            "groupKey": "R3-q37-40"
+          },
+          "answer": {
+            "values": [
+              "price"
+            ]
+          },
+          "explanation": "Final sentence: 'who should be allowed to set it' with 'price' implied by the title and previous sentence."
+        }
+      ]
+    }
+  ]
+}

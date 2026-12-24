@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import AppButton from '../components/AppButton.vue'
 import { ApiClientError } from '../api/http'
@@ -28,6 +29,7 @@ import {
 } from '../constants/practice'
 import { EMPTY_PLACEHOLDER, formatElapsedSeconds } from '../utils/format'
 
+const route = useRoute()
 const viewState = ref<PracticeViewState>(PRACTICE_VIEW_STATE.LIST)
 const questionSets = ref<QuestionSetSummary[]>([])
 const session = ref<PracticeSessionData | null>(null)
@@ -251,7 +253,16 @@ function backToList() {
   void loadQuestionSets()
 }
 
-onMounted(loadQuestionSets)
+onMounted(async () => {
+  await loadQuestionSets()
+  const autoStartId = typeof route.query.set === 'string' ? route.query.set : ''
+  if (
+    autoStartId &&
+    questionSets.value.some((set) => set.id === autoStartId && set.questionCount > 0)
+  ) {
+    await startPractice(autoStartId)
+  }
+})
 </script>
 
 <template>

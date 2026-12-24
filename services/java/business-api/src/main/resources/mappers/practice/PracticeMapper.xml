@@ -57,6 +57,10 @@
             <arg column="elapsed_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="elapsedSeconds"/>
             <arg column="started_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="startedAt"/>
             <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
+            <arg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="skill" javaType="java.lang.String" jdbcType="VARCHAR" name="skill"/>
+            <arg column="time_limit_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="timeLimitSeconds"/>
         </constructor>
     </resultMap>
 
@@ -100,6 +104,7 @@
                qs.audio_url,
                (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count
         FROM question_sets qs
+        WHERE qs.paper_id IS NULL
         ORDER BY qs.created_at DESC, qs.id ASC
     </select>
 
@@ -147,7 +152,10 @@
                s.correct_count,
                s.elapsed_seconds,
                s.started_at,
-               s.submitted_at
+               s.submitted_at,
+               s.paper_id,
+               s.skill,
+               s.time_limit_seconds
         FROM practice_sessions s
         WHERE s.id = #{sessionId, jdbcType=CHAR}
           AND s.user_id = #{userId, jdbcType=CHAR}
@@ -173,8 +181,8 @@
     -->
     <select id="selectSubmittedHistory" resultMap="PracticeHistoryResultMap">
         SELECT s.id,
-               COALESCE(NULLIF(qs.title, ''), #{missingTitle, jdbcType=VARCHAR}) AS question_set_title,
-               qs.skill,
+               COALESCE(NULLIF(qs.title, ''), NULLIF(ep.title, ''), #{missingTitle, jdbcType=VARCHAR}) AS question_set_title,
+               COALESCE(qs.skill, s.skill) AS skill,
                s.submitted_at,
                s.total_questions,
                (SELECT COUNT(*)
@@ -185,6 +193,7 @@
                s.elapsed_seconds
         FROM practice_sessions s
         LEFT JOIN question_sets qs ON qs.id = s.question_set_id
+        LEFT JOIN exam_papers ep ON ep.id = s.paper_id
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.status = #{status, jdbcType=VARCHAR}
         ORDER BY s.submitted_at DESC, s.id DESC
@@ -193,14 +202,18 @@
 
     <insert id="insertSession">
         INSERT INTO practice_sessions
-            (id, user_id, question_set_id, status, total_questions, started_at)
+            (id, user_id, question_set_id, status, total_questions, started_at,
+             paper_id, skill, time_limit_seconds)
         VALUES
             (#{id, jdbcType=CHAR},
              #{userId, jdbcType=CHAR},
              #{questionSetId, jdbcType=CHAR},
              #{status, jdbcType=VARCHAR},
              #{totalQuestions, jdbcType=INTEGER},
-             #{startedAt, jdbcType=TIMESTAMP})
+             #{startedAt, jdbcType=TIMESTAMP},
+             #{paperId, jdbcType=CHAR},
+             #{skill, jdbcType=VARCHAR},
+             #{timeLimitSeconds, jdbcType=INTEGER})
     </insert>
 
     <!--

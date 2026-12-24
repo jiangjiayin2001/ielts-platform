@@ -91,7 +91,7 @@ describe('对外首页 LandingView', () => {
 
   it('页脚包含版权文字', async () => {
     const { wrapper } = await mountLanding()
-    expect(wrapper.get('footer').text()).toContain('© 2026 雅思练习平台')
+    expect(wrapper.get('footer').text()).toContain('© 2026 岸上雅思')
   })
 
   it('卸载时释放滚动观察器', async () => {

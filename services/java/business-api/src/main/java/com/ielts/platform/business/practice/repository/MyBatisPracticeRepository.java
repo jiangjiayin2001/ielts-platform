@@ -73,10 +73,13 @@ public class MyBatisPracticeRepository implements PracticeRepository {
         mapper.insertSession(
                 session.id().toString(),
                 session.userId().toString(),
-                session.questionSetId().toString(),
+                session.questionSetId() == null ? null : session.questionSetId().toString(),
                 session.status().toDatabase(),
                 session.totalQuestions(),
-                session.startedAt());
+                session.startedAt(),
+                session.paperId() == null ? null : session.paperId().toString(),
+                session.skill(),
+                session.timeLimitSeconds());
     }
 
     @Override

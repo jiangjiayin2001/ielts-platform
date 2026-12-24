@@ -479,7 +479,7 @@ onBeforeUnmount(clearSearchTimer)
                   }}</span>
                 </button>
               </th>
-              <th scope="col">操作</th>
+              <th scope="col" class="col-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -504,7 +504,7 @@ onBeforeUnmount(clearSearchTimer)
               <td data-testid="cell-lastLoginAt">
                 {{ item.lastLoginAt ? formatDateTime(item.lastLoginAt) : EMPTY_PLACEHOLDER }}
               </td>
-              <td>
+              <td class="col-actions">
                 <div class="row-actions">
                   <RouterLink
                     class="table-link"
@@ -685,12 +685,16 @@ onBeforeUnmount(clearSearchTimer)
 }
 
 .table-wrapper {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
 }
 
 .data-table {
   width: 100%;
-  border-collapse: collapse;
+  min-width: 900px;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.93rem;
 }
 
@@ -706,6 +710,23 @@ onBeforeUnmount(clearSearchTimer)
   color: var(--color-text-subtle);
   font-size: 0.85rem;
   font-weight: 600;
+}
+
+.data-table th.col-actions,
+.data-table td.col-actions {
+  position: sticky;
+  right: 0;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  box-shadow: -6px 0 10px -8px rgba(15, 23, 42, 0.35);
+}
+
+.data-table th.col-actions {
+  z-index: 2;
+}
+
+.data-table td.col-actions {
+  z-index: 1;
 }
 
 .sort-button {

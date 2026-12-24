@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import { fetchPracticeHistory, type PracticeHistoryItem } from '../api/practice'
+import type { VocabularyProgressData } from '../api/types'
+import { getVocabularyProgress } from '../api/vocabulary'
+import { skillLabel } from '../constants/practice'
 import { roleLabel } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
+
+const HISTORY_LIMIT = 20
+const UNAVAILABLE_TEXT = '暂时取不到数据，可稍后刷新'
+const NO_MOCK_RECORD_TEXT = '还没有模考记录'
+const LOADING_TEXT = '加载中…'
 
 const auth = useAuthStore()
 
@@ -16,18 +25,118 @@ const accountTimezone = computed(() => {
 })
 const accountRole = computed(() => roleLabel(auth.role))
 
-// M2 前没有任何学习数据：三个指标一律显示占位符，不编造数字或进度条。
-const learningMetrics = [
-  { key: 'vocabulary', label: '词汇' },
-  { key: 'reading', label: '阅读' },
-  { key: 'speaking', label: '口语' },
-] as const
+const vocabularyProgress = ref<VocabularyProgressData | null>(null)
+const vocabularyLoading = ref(true)
+const vocabularyError = ref(false)
+const historyItems = ref<PracticeHistoryItem[]>([])
+const historyLoading = ref(true)
+const historyError = ref(false)
+
+/**
+ * 整卷模考套数口径：优先按历史记录的 paperId 去重计数；
+ * 接口没有 paperId 时，退回按标题含「整卷」的记录去重计数；
+ * 两者都取不到时按历史记录数近似（旧接口没有区分整卷与套题的能力）。
+ */
+function countWholePaperMocks(items: PracticeHistoryItem[]): number {
+  const paperIds = items
+    .map((item) => item.paperId)
+    .filter((paperId): paperId is string => Boolean(paperId))
+  if (paperIds.length > 0) return new Set(paperIds).size
+
+  const wholePaperTitles = items
+    .filter((item) => item.questionSetTitle?.includes('整卷'))
+    .map((item) => item.questionSetTitle)
+  if (wholePaperTitles.length > 0) return new Set(wholePaperTitles).size
+
+  return items.length
+}
+
+const vocabularyText = computed(() => {
+  if (vocabularyLoading.value) return LOADING_TEXT
+  if (vocabularyError.value) return UNAVAILABLE_TEXT
+  const progress = vocabularyProgress.value
+  if (!progress) return '暂无记录'
+  return `今日已背 ${progress.todayReviewedCount} / 已掌握 ${progress.masteredCount}`
+})
+
+const mockExamText = computed(() => {
+  if (historyLoading.value) return LOADING_TEXT
+  if (historyError.value) return UNAVAILABLE_TEXT
+  return `已完成整卷模考 ${countWholePaperMocks(historyItems.value)} 套`
+})
+
+const latestHistoryItem = computed<PracticeHistoryItem | null>(() => {
+  const items = historyItems.value
+  if (items.length === 0) return null
+  return items.reduce((latest, item) => {
+    const latestTime = new Date(latest.submittedAt).getTime()
+    const itemTime = new Date(item.submittedAt).getTime()
+    if (Number.isNaN(itemTime)) return latest
+    if (Number.isNaN(latestTime) || itemTime > latestTime) return item
+    return latest
+  })
+})
+
+const latestScoreText = computed(() => {
+  if (historyLoading.value) return LOADING_TEXT
+  if (historyError.value) return UNAVAILABLE_TEXT
+  const item = latestHistoryItem.value
+  if (!item) return NO_MOCK_RECORD_TEXT
+
+  const parts: string[] = []
+  if (item.skill) parts.push(skillLabel(item.skill))
+  if (item.scorePercent === null) {
+    parts.push('待评分')
+  } else {
+    parts.push(`得分 ${item.correctCount} / ${item.totalQuestions}`)
+    parts.push(`正确率 ${item.scorePercent}%`)
+  }
+  return parts.join(' · ')
+})
+
+const learningMetrics = computed(() => [
+  { key: 'vocabulary', label: '词汇', value: vocabularyText.value },
+  { key: 'mockExam', label: '模考', value: mockExamText.value },
+  { key: 'latestScore', label: '最近成绩', value: latestScoreText.value },
+])
+
+async function loadOverview(): Promise<void> {
+  vocabularyLoading.value = true
+  historyLoading.value = true
+  vocabularyError.value = false
+  historyError.value = false
+
+  const vocabularyTask = getVocabularyProgress()
+    .then((data) => {
+      vocabularyProgress.value = data
+    })
+    .catch(() => {
+      vocabularyError.value = true
+    })
+    .finally(() => {
+      vocabularyLoading.value = false
+    })
+
+  const historyTask = fetchPracticeHistory(HISTORY_LIMIT)
+    .then((data) => {
+      historyItems.value = data.items ?? []
+    })
+    .catch(() => {
+      historyError.value = true
+    })
+    .finally(() => {
+      historyLoading.value = false
+    })
+
+  await Promise.all([vocabularyTask, historyTask])
+}
 
 // 登录与注册响应只带 UserSummary，按需向 /me 补全时区等资料，避免账号卡片显示「—」。
 onMounted(() => {
   if (!('timezone' in (auth.user ?? {}))) {
     void auth.loadMe().catch(() => undefined)
   }
+  void loadOverview()
 })
 </script>
 
@@ -69,16 +178,15 @@ onMounted(() => {
           :data-testid="`metric-${metric.key}`"
         >
           <span class="metric-label">{{ metric.label }}</span>
-          <strong class="metric-value" data-testid="metric-value">{{ EMPTY_PLACEHOLDER }}</strong>
+          <strong class="metric-value" data-testid="metric-value">{{ metric.value }}</strong>
         </div>
       </div>
-      <p class="home-hint">词汇、阅读、口语的进步曲线还没接入，先看练习记录里的成绩更准</p>
       <RouterLink
         class="home-action"
         :to="ROUTES.STUDENT_PRACTICE"
         data-testid="overview-practice-link"
       >
-        去练习中心开始一套
+        去真题模拟做一套
       </RouterLink>
     </section>
   </main>
@@ -119,7 +227,7 @@ onMounted(() => {
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: 0.85rem;
 }
 
@@ -139,14 +247,8 @@ onMounted(() => {
 
 .metric-value {
   color: var(--color-text-muted);
-  font-size: 1.5rem;
-  line-height: 1.2;
-}
-
-.home-hint {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.88rem;
+  font-size: 1.05rem;
+  line-height: 1.4;
 }
 
 .home-action {

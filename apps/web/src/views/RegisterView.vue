@@ -82,7 +82,7 @@ async function onSubmit() {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="register-title">
-      <p class="auth-eyebrow">雅思练习平台</p>
+      <p class="auth-eyebrow">岸上雅思 · Ashore</p>
       <RouterLink class="auth-back-home" :to="ROUTES.ROOT">← 回到首页</RouterLink>
       <h1 id="register-title" class="auth-title">创建账号</h1>
       <p class="auth-subtitle">注册后即刻开启个人学习空间，所有数据仅属于你自己。</p>

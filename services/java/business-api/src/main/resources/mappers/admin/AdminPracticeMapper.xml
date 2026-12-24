@@ -55,8 +55,9 @@
         <include refid="QuestionSet_Columns"/>,
         <include refid="QuestionSet_Count"/>
         FROM question_sets qs
+        WHERE qs.paper_id IS NULL
         <if test="pattern != null">
-            WHERE LOWER(qs.title) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            AND LOWER(qs.title) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
         </if>
         ORDER BY qs.created_at DESC, qs.id ASC
         LIMIT #{limit, jdbcType=INTEGER}

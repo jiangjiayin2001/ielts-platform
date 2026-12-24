@@ -259,7 +259,7 @@ void loadQuestionSets()
               <th scope="col">题目数</th>
               <th scope="col">状态</th>
               <th scope="col">创建时间</th>
-              <th scope="col">操作</th>
+              <th scope="col" class="col-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -283,7 +283,7 @@ void loadQuestionSets()
                 </span>
               </td>
               <td data-testid="cell-createdAt">{{ formatDateTime(item.createdAt) }}</td>
-              <td>
+              <td class="col-actions">
                 <RouterLink
                   class="table-link"
                   :to="adminPracticeDetailPath(item.id)"
@@ -411,12 +411,16 @@ void loadQuestionSets()
 }
 
 .table-wrapper {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
 }
 
 .data-table {
   width: 100%;
-  border-collapse: collapse;
+  min-width: 920px;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.93rem;
 }
 
@@ -432,6 +436,23 @@ void loadQuestionSets()
   color: var(--color-text-subtle);
   font-size: 0.85rem;
   font-weight: 600;
+}
+
+.data-table th.col-actions,
+.data-table td.col-actions {
+  position: sticky;
+  right: 0;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  box-shadow: -6px 0 10px -8px rgba(15, 23, 42, 0.35);
+}
+
+.data-table th.col-actions {
+  z-index: 2;
+}
+
+.data-table td.col-actions {
+  z-index: 1;
 }
 
 .status-badge {

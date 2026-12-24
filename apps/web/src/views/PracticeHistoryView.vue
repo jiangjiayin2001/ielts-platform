@@ -18,6 +18,12 @@ function resolveErrorMessage(error: unknown): string {
   return '操作没成功，请稍后再试'
 }
 
+function historyTitle(item: PracticeHistoryItem): string {
+  const paperTitle = item.paperTitle?.trim()
+  if (item.paperId && paperTitle) return `整卷 · ${paperTitle}`
+  return item.questionSetTitle
+}
+
 async function loadHistory() {
   isLoading.value = true
   errorMessage.value = ''
@@ -63,7 +69,7 @@ onMounted(loadHistory)
           data-testid="practice-history-item"
         >
           <div class="practice__record-main">
-            <strong>{{ item.questionSetTitle }}</strong>
+            <strong>{{ historyTitle(item) }}</strong>
             <p class="practice__meta">
               <template v-if="item.skill">{{ skillLabel(item.skill) }} · </template>
               提交时间：{{ formatDateTime(item.submittedAt) }}

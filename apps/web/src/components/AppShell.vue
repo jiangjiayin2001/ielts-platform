@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppButton from './AppButton.vue'
+import BrandMark from './BrandMark.vue'
 import { ROLE_STUDENT, homePathForRole } from '../constants/roles'
 import { ROUTES, isAuthRoute } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
@@ -35,13 +36,16 @@ const menuItems = computed<MenuItem[]>(() => {
   if (auth.isAdmin) {
     return [
       { label: '学员管理', path: ROUTES.ADMIN_STUDENTS, matchSubpath: true },
-      { label: '题库管理', path: ROUTES.ADMIN_PRACTICE, matchSubpath: true },
+      { label: '单组练习', path: ROUTES.ADMIN_PRACTICE, matchSubpath: true },
+      { label: '试卷管理', path: ROUTES.ADMIN_PAPERS, matchSubpath: true },
+      { label: '词库管理', path: ROUTES.ADMIN_VOCABULARY, matchSubpath: true },
       { label: '接口文档', path: ROUTES.API_DOCS },
     ]
   }
   if (auth.role === ROLE_STUDENT) {
     return [
-      { label: '练习中心', path: ROUTES.STUDENT_PRACTICE },
+      { label: '真题模拟', path: ROUTES.STUDENT_PRACTICE },
+      { label: '背单词', path: ROUTES.STUDENT_VOCABULARY },
       { label: '历史成绩', path: ROUTES.STUDENT_PRACTICE_HISTORY },
       { label: '我的账号', path: ROUTES.STUDENT_HOME },
     ]
@@ -80,7 +84,8 @@ async function onLogout(): Promise<void> {
             data-testid="shell-brand"
             @click="closeMenu"
           >
-            雅思练习平台
+            <BrandMark />
+            <span>岸上雅思</span>
           </RouterLink>
           <span v-if="auth.isAuthenticated" class="app-shell__area" data-testid="shell-area">
             {{ areaName }}
@@ -194,7 +199,10 @@ async function onLogout(): Promise<void> {
 }
 
 .app-shell__logo {
-  color: var(--color-text);
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--color-primary);
   font-size: 1rem;
   font-weight: 700;
   text-decoration: none;

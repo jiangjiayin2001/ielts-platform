@@ -57,7 +57,7 @@ describe('管理员题库列表页', () => {
     stubFetch(async () => listResponse())
     const { wrapper } = await mountList()
 
-    expect(wrapper.get('h1').text()).toBe('题库管理')
+    expect(wrapper.get('h1').text()).toBe('单组练习')
     expect(wrapper.text()).toContain('这里的题目会出现在学员的练习列表里。')
     const row = wrapper.get('[data-testid="question-set-row"]')
     expect(row.get('[data-testid="cell-title"]').text()).toBe('阅读真题精练 A')

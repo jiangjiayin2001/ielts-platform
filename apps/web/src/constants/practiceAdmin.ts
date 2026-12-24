@@ -101,7 +101,7 @@ export const ADMIN_BULLET_POINT_MAX_COUNT = 5
 export const ADMIN_BULLET_POINT_MAX_LENGTH = 200
 
 export const ADMIN_PRACTICE_TEXT = {
-  pageTitle: '题库管理',
+  pageTitle: '单组练习',
   pageSubtitle: '这里的题目会出现在学员的练习列表里。',
   backToAdminHome: '返回管理员首页',
   backToList: '← 返回题库列表',

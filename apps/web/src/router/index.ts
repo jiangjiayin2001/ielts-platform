@@ -37,17 +37,40 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
-    // 练习页只对学员开放；管理员令牌在后端 /api/v1/practice/** 已被拒绝。
+    // 真题模拟中心：按整套卷进入机考答题页，旧的单组练习折叠在底部。
     path: ROUTES.STUDENT_PRACTICE,
     name: 'student-practice',
+    component: () => import('../views/PaperCenterView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_PRACTICE_SETS,
+    name: 'student-practice-sets',
     component: () => import('../views/PracticeView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
-    // 练习历史与练习页同款守卫：后端按令牌限定为本人已交卷记录。
     path: ROUTES.STUDENT_PRACTICE_HISTORY,
     name: 'student-practice-history',
     component: () => import('../views/PracticeHistoryView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_PAPER_EXAM,
+    name: 'student-paper-exam',
+    component: () => import('../views/PaperExamView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_PAPER_RESULT,
+    name: 'student-paper-result',
+    component: () => import('../views/PaperResultView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_VOCABULARY,
+    name: 'student-vocabulary',
+    component: () => import('../views/VocabularyView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
@@ -78,6 +101,24 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.ADMIN_PRACTICE_DETAIL,
     name: 'admin-practice-detail',
     component: () => import('../views/admin/AdminPracticeDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_PAPERS,
+    name: 'admin-papers',
+    component: () => import('../views/admin/AdminPaperListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_PAPER_DETAIL,
+    name: 'admin-paper-detail',
+    component: () => import('../views/admin/AdminPaperDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_VOCABULARY,
+    name: 'admin-vocabulary',
+    component: () => import('../views/admin/AdminVocabularyListView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {

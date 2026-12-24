@@ -8,6 +8,7 @@ import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeException;
+import com.ielts.platform.business.practice.domain.PracticeGrader;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
@@ -271,7 +272,13 @@ public class PracticeService {
 
     private PracticeSessionRow loadSession(String rawSessionId, UUID userId) {
         UUID sessionId = requireUuid(rawSessionId, "sessionId");
-        return repository.findSession(sessionId, userId).orElseThrow(PracticeException::sessionNotFound);
+        PracticeSessionRow session = repository.findSession(sessionId, userId)
+                .orElseThrow(PracticeException::sessionNotFound);
+        if (session.questionSetId() == null) {
+            // Whole-paper attempts live under /api/v1/papers; never expose them here as a broken set.
+            throw PracticeException.sessionNotFound();
+        }
+        return session;
     }
 
     private Map<UUID, String> validateSubmissions(
@@ -321,41 +328,17 @@ public class PracticeService {
 
     private boolean isCorrect(QuestionRow question, String normalizedGiven) {
         QuestionAnswer expected = readAnswer(question);
-        if (expected == null || expected.value() == null) {
+        if (expected == null || expected.isEmpty()) {
             throw PracticeException.dataCorrupt();
         }
-        String normalizedExpected = normalizeAnswer(expected.value());
-        if (normalizedExpected == null || normalizedGiven == null) {
+        if (normalizedGiven == null) {
             return false;
         }
-        if (normalizedExpected.equals(normalizedGiven)) {
-            return true;
-        }
-        // 兼容两种历史写法：answer.value 存选项标签（A/B/C…）或存选项原文。
-        // 学员端固定回传标签，判断题的早期数据用 TRUE/FALSE/NOT GIVEN 这类原文，两边都要能对上，
-        // 否则学员点了正确答案也会被判错。
-        List<String> options = readContent(question).options();
-        if (options.isEmpty()) {
-            return false;
-        }
-        String givenAsOptionText = optionTextOf(normalizedGiven, options);
-        if (givenAsOptionText != null && givenAsOptionText.equals(normalizedExpected)) {
-            return true;
-        }
-        String expectedAsOptionText = optionTextOf(normalizedExpected, options);
-        return expectedAsOptionText != null && expectedAsOptionText.equals(normalizedGiven);
-    }
-
-    /** 把「A」这类标签映射成选项原文；不是标签或越界时返回 null。 */
-    private static String optionTextOf(String value, List<String> options) {
-        if (value.length() != 1) {
-            return null;
-        }
-        int index = value.charAt(0) - 'A';
-        if (index < 0 || index >= options.size()) {
-            return null;
-        }
-        return normalizeAnswer(options.get(index));
+        return PracticeGrader.isCorrect(
+                question.type(),
+                readContent(question),
+                expected,
+                new QuestionAnswer(normalizedGiven, List.of()));
     }
 
     private PracticeResultDataDto buildResult(PracticeSessionRow session, List<QuestionRow> questions) {
@@ -387,7 +370,7 @@ public class PracticeService {
             Boolean correct = gradable
                     ? Boolean.valueOf(answer != null && Boolean.TRUE.equals(answer.correct()))
                     : null;
-            String correctAnswer = gradable && expected != null ? expected.value() : null;
+            String correctAnswer = gradable && expected != null ? answerDisplay(expected) : null;
             items.add(new PracticeResultItemDto(
                     question.id().toString(),
                     question.seq(),
@@ -470,10 +453,24 @@ public class PracticeService {
         }
         try {
             QuestionAnswer answer = objectMapper.readValue(answerJson, QuestionAnswer.class);
-            return answer == null ? null : answer.value();
+            return answer == null ? null : answerDisplay(answer);
         } catch (JacksonException ex) {
             return null;
         }
+    }
+
+    /** Single-value answers display their value; multi-value answers join with " / ". */
+    private static String answerDisplay(QuestionAnswer answer) {
+        if (answer == null) {
+            return null;
+        }
+        if (answer.value() != null) {
+            return answer.value();
+        }
+        if (answer.values().isEmpty()) {
+            return null;
+        }
+        return String.join(" / ", answer.values());
     }
 
     /**
@@ -544,7 +541,7 @@ public class PracticeService {
         }
         return new PracticeSessionDto(
                 session.id().toString(),
-                session.questionSetId().toString(),
+                session.questionSetId() == null ? null : session.questionSetId().toString(),
                 session.status().toDatabase(),
                 formatUtc(session.startedAt()),
                 formatUtc(session.submittedAt()),

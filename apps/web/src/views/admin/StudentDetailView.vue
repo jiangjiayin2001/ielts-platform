@@ -16,6 +16,7 @@ import {
   STUDENT_STATUS_SUSPENDED,
 } from '../../constants/admin'
 import { ERROR_CODES, formatErrorMessage } from '../../constants/errorCodes'
+import { isPaperHistoryRecord } from '../../constants/papers'
 import { skillLabel } from '../../constants/practice'
 import { roleLabel } from '../../constants/roles'
 import {
@@ -58,6 +59,22 @@ function isStudentNotFound(error: unknown): boolean {
     error instanceof ApiClientError &&
     (error.code === ERROR_CODES.STUDENT_NOT_FOUND || error.status === 404)
   )
+}
+
+function historyKindLabel(item: PracticeHistoryItem): string | null {
+  if (
+    item.recordKind === 'PAPER' ||
+    (item.recordKind === undefined && isPaperHistoryRecord(item))
+  ) {
+    return '整卷模拟'
+  }
+  if (item.recordKind === 'QUESTION_SET' || item.paperId === null) return '单组练习'
+  return null
+}
+
+function historyTitle(item: PracticeHistoryItem): string {
+  if (item.paperId && item.paperTitle) return item.paperTitle
+  return item.questionSetTitle
 }
 
 async function loadPracticeHistory(id: string): Promise<void> {
@@ -335,7 +352,14 @@ async function submitStatus(payload: {
             data-testid="student-history-item"
           >
             <div class="history-item__main">
-              <strong>{{ item.questionSetTitle }}</strong>
+              <strong>{{ historyTitle(item) }}</strong>
+              <span
+                v-if="historyKindLabel(item)"
+                class="history-kind"
+                data-testid="student-history-kind"
+              >
+                {{ historyKindLabel(item) }}
+              </span>
               <p class="history-meta">
                 <template v-if="item.skill">{{ skillLabel(item.skill) }} · </template>
                 提交时间：{{ formatDateTime(item.submittedAt) }}
@@ -491,6 +515,17 @@ async function submitStatus(payload: {
   margin: 0;
   color: var(--color-text-subtle);
   font-size: 0.88rem;
+}
+
+.history-kind {
+  display: inline-block;
+  justify-self: start;
+  padding: 0.12rem 0.5rem;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .history-empty {

@@ -137,11 +137,27 @@ public class SecurityConfig {
                         // Administrator question-bank management: exact ADMIN-only prefix.
                         .requestMatchers(SecurityPaths.ADMIN_PRACTICE)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator exam-paper management: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_PAPERS)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator vocabulary management: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_VOCABULARY)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Equivalent to hasRole("ADMIN") without repeating the role name literal.
                         .requestMatchers(SecurityPaths.ADMIN_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Practice is learner-only: an ADMIN token must not read another learner's data.
                         .requestMatchers(SecurityPaths.PRACTICE_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Vocabulary is learner-only: an ADMIN token must not read another learner's progress.
+                        .requestMatchers(SecurityPaths.VOCABULARY_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Whole-paper mock exams are learner-only as well.
+                        .requestMatchers(SecurityPaths.PAPERS_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Paper attempts live under their own prefix, which is likewise
+                        // learner-only: an ADMIN token must never read a learner's attempt.
+                        .requestMatchers(SecurityPaths.PAPER_SESSIONS_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer

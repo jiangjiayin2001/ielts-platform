@@ -1,0 +1,108 @@
+package com.ielts.platform.business.admin.vocabulary.api;
+
+import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyDeletedDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyWordDto;
+import com.ielts.platform.business.admin.vocabulary.dto.CreateVocabularyWordRequest;
+import com.ielts.platform.business.admin.vocabulary.dto.ImportVocabularyRequest;
+import com.ielts.platform.business.admin.vocabulary.dto.ImportVocabularyResultDto;
+import com.ielts.platform.business.admin.vocabulary.dto.UpdateVocabularyWordRequest;
+import com.ielts.platform.business.admin.vocabulary.service.AdminVocabularyService;
+import com.ielts.platform.business.identity.api.ClientAddress;
+import com.ielts.platform.business.web.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Administrator vocabulary management endpoints (T33). Access is restricted to ROLE_ADMIN by
+ * {@code SecurityPaths.ADMIN_VOCABULARY} and again in {@link AdminVocabularyService}.
+ */
+@RestController
+@RequestMapping("/api/v1/admin/vocabulary")
+public class AdminVocabularyController {
+
+    private static final String WORD_PATH = "/api/v1/admin/vocabulary/";
+
+    private final AdminVocabularyService adminVocabularyService;
+
+    public AdminVocabularyController(AdminVocabularyService adminVocabularyService) {
+        this.adminVocabularyService = adminVocabularyService;
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<AdminVocabularyListDataDto>> listWords(
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "level", required = false) String level,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "pageSize", required = false) Integer pageSize
+    ) {
+        AdminVocabularyListDataDto data = adminVocabularyService.listWords(
+                keyword, level, page, pageSize);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<AdminVocabularyWordDto>> createWord(
+            @Valid @RequestBody CreateVocabularyWordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminVocabularyWordDto data = adminVocabularyService.createWord(
+                request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.LOCATION, WORD_PATH + data.wordId())
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PatchMapping("/{wordId}")
+    public ResponseEntity<ApiResponse<AdminVocabularyWordDto>> patchWord(
+            @PathVariable("wordId") String wordId,
+            @Valid @RequestBody UpdateVocabularyWordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminVocabularyWordDto data = adminVocabularyService.patchWord(
+                wordId, request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @DeleteMapping("/{wordId}")
+    public ResponseEntity<ApiResponse<AdminVocabularyDeletedDto>> deleteWord(
+            @PathVariable("wordId") String wordId,
+            HttpServletRequest httpRequest
+    ) {
+        AdminVocabularyDeletedDto data = adminVocabularyService.deleteWord(
+                wordId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping("/import")
+    public ResponseEntity<ApiResponse<ImportVocabularyResultDto>> importWords(
+            @Valid @RequestBody ImportVocabularyRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        ImportVocabularyResultDto data = adminVocabularyService.importWords(
+                request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+}

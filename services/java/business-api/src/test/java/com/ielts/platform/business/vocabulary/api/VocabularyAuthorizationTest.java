@@ -1,0 +1,573 @@
+package com.ielts.platform.business.vocabulary.api;
+
+import com.ielts.platform.business.admin.dto.AdminErrorCodes;
+import com.ielts.platform.business.admin.vocabulary.repository.AdminVocabularyRepository;
+import com.ielts.platform.business.identity.api.InMemoryIdentityRepositories;
+import com.ielts.platform.business.identity.domain.AuthErrorCodes;
+import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.identity.service.AccessTokenService;
+import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
+import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.repository.VocabularyRepository;
+import com.jayway.jsonpath.DocumentContext;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * HTTP-level authorization and contract tests of the vocabulary slice: real security filter
+ * chain, method security, MockMvc and in-memory repositories (no database or Redis connection).
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.password=test-only-password",
+        "spring.data.redis.password=test-only-password",
+        "app.redis.monitor.enabled=false",
+        "spring.config.import=optional:configtree:/run/secrets/"
+})
+@AutoConfigureMockMvc
+@Import(VocabularyAuthorizationTest.FakeVocabularyConfiguration.class)
+class VocabularyAuthorizationTest {
+
+    private static final String CLIENT_IP = "203.0.113.88";
+    private static final UUID ADMIN_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID STUDENT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID WORD_ONE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private static final UUID WORD_TWO_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    private static final UUID UNKNOWN_WORD_ID = UUID.fromString("99999999-9999-4999-8999-999999999999");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private AccessTokenService accessTokenService;
+
+    @Autowired
+    private InMemoryVocabularyStore fakeVocabulary;
+
+    @BeforeEach
+    void resetState() {
+        fakeVocabulary.clear();
+    }
+
+    @Test
+    void anonymousGetTodayReturns401Unauthorized() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/vocabulary/today")
+                        .header("X-Forwarded-For", CLIENT_IP))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+
+        assertErrorEnvelope(result, AuthErrorCodes.UNAUTHORIZED, 401);
+        assertNoStore(result);
+    }
+
+    @Test
+    void adminTokenGetTodayReturns403Forbidden() throws Exception {
+        MvcResult result = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/today", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden())
+                .andReturn();
+
+        assertErrorEnvelope(result, AdminErrorCodes.FORBIDDEN, 403);
+        assertNoStore(result);
+    }
+
+    @Test
+    void studentGetTodayReturnsSeededWordsWithNoStore() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+
+        MvcResult result = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/today?limit=5", STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        assertNoStore(result);
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        assertThat(json.read("$.data.items", List.class)).hasSize(2);
+        assertThat((String) json.read("$.data.items[0].word")).isEqualTo("benefit");
+        assertThat((Integer) json.read("$.data.dueCount")).isZero();
+        assertThat((Integer) json.read("$.data.newCount")).isEqualTo(2);
+        assertThat((Integer) json.read("$.data.learnedCount")).isZero();
+        assertThat((Boolean) json.read("$.data.items[0].dueNow")).isFalse();
+    }
+
+    @Test
+    void studentReviewAdvancesStageAndProgressReflectsIt() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+
+        MvcResult review = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/" + WORD_ONE_ID + "/review",
+                        STUDENT_ID, UserRole.STUDENT, "{\"result\":\"KNOWN\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(review);
+        DocumentContext reviewJson = JsonPath.parse(review.getResponse().getContentAsString());
+        assertThat((String) reviewJson.read("$.data.wordId")).isEqualTo(WORD_ONE_ID.toString());
+        assertThat((Integer) reviewJson.read("$.data.stage")).isEqualTo(1);
+        assertThat((Integer) reviewJson.read("$.data.correctCount")).isEqualTo(1);
+        assertThat((Integer) reviewJson.read("$.data.wrongCount")).isZero();
+        assertThat((String) reviewJson.read("$.data.nextReviewAt")).endsWith("Z");
+
+        MvcResult progress = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/progress", STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(progress);
+        DocumentContext progressJson = JsonPath.parse(progress.getResponse().getContentAsString());
+        assertThat((Integer) progressJson.read("$.data.totalWords")).isEqualTo(2);
+        assertThat((Integer) progressJson.read("$.data.learningCount")).isEqualTo(1);
+        assertThat((Integer) progressJson.read("$.data.masteredCount")).isZero();
+        assertThat((Integer) progressJson.read("$.data.todayReviewedCount")).isEqualTo(1);
+    }
+
+    @Test
+    void studentReviewOfUnknownWordReturns404() throws Exception {
+        MvcResult result = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/" + UNKNOWN_WORD_ID + "/review",
+                        STUDENT_ID, UserRole.STUDENT, "{\"result\":\"KNOWN\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+
+        assertErrorEnvelope(result, VocabularyErrorCodes.WORD_NOT_FOUND, 404);
+        assertNoStore(result);
+    }
+
+    @Test
+    void adminVocabularyManagementRequiresAdminRole() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+
+        mockMvc.perform(authenticatedGet("/api/v1/admin/vocabulary", STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isForbidden());
+
+        MvcResult anonymous = mockMvc.perform(get("/api/v1/admin/vocabulary"))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+        assertErrorEnvelope(anonymous, AuthErrorCodes.UNAUTHORIZED, 401);
+
+        MvcResult admin = mockMvc.perform(
+                        authenticatedGet("/api/v1/admin/vocabulary?keyword=ben&page=0&pageSize=10",
+                                ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(admin);
+        DocumentContext json = JsonPath.parse(admin.getResponse().getContentAsString());
+        assertThat(json.read("$.data.items", List.class)).hasSize(1);
+        assertThat((String) json.read("$.data.items[0].word")).isEqualTo("benefit");
+        assertThat((Integer) json.read("$.data.page.page")).isZero();
+    }
+
+    @Test
+    void adminCreateWordSucceedsAndDuplicateReturns409() throws Exception {
+        String body = "{\"word\":\"benefit\",\"phonetic\":\"/ˈbenɪfɪt/\",\"partOfSpeech\":\"n.\","
+                + "\"meaningCn\":\"益处\",\"meaningEn\":\"an advantage\","
+                + "\"exampleSentence\":\"Exercise has many benefits.\","
+                + "\"exampleTranslation\":\"运动有很多益处。\",\"tags\":\"health\",\"level\":\"B2\"}";
+
+        MvcResult created = mockMvc.perform(authenticatedPost(
+                        "/api/v1/admin/vocabulary", ADMIN_ID, UserRole.ADMIN, body))
+                .andExpect(status().isCreated())
+                .andReturn();
+        assertNoStore(created);
+        DocumentContext createdJson = JsonPath.parse(created.getResponse().getContentAsString());
+        String wordId = createdJson.read("$.data.wordId");
+        assertThat(wordId).isNotBlank();
+        assertThat(created.getResponse().getHeader(HttpHeaders.LOCATION))
+                .isEqualTo("/api/v1/admin/vocabulary/" + wordId);
+        assertThat((String) createdJson.read("$.data.level")).isEqualTo("B2");
+
+        MvcResult duplicate = mockMvc.perform(authenticatedPost(
+                        "/api/v1/admin/vocabulary", ADMIN_ID, UserRole.ADMIN, body))
+                .andExpect(status().isConflict())
+                .andReturn();
+        assertErrorEnvelope(duplicate, VocabularyErrorCodes.ADMIN_WORD_EXISTS, 409);
+        assertNoStore(duplicate);
+    }
+
+    @Test
+    void adminPatchAndDeleteWordUpdateTheStore() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+
+        MvcResult patched = mockMvc.perform(authenticatedPatch(
+                        "/api/v1/admin/vocabulary/" + WORD_ONE_ID,
+                        ADMIN_ID, UserRole.ADMIN, "{\"meaningCn\":\"好处\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext patchedJson = JsonPath.parse(patched.getResponse().getContentAsString());
+        assertThat((String) patchedJson.read("$.data.meaningCn")).isEqualTo("好处");
+        assertThat((String) patchedJson.read("$.data.word")).isEqualTo("benefit");
+
+        MvcResult deleted = mockMvc.perform(authenticatedDelete(
+                        "/api/v1/admin/vocabulary/" + WORD_ONE_ID, ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext deletedJson = JsonPath.parse(deleted.getResponse().getContentAsString());
+        assertThat((String) deletedJson.read("$.data.wordId")).isEqualTo(WORD_ONE_ID.toString());
+
+        MvcResult missing = mockMvc.perform(authenticatedDelete(
+                        "/api/v1/admin/vocabulary/" + WORD_ONE_ID, ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertErrorEnvelope(missing, VocabularyErrorCodes.ADMIN_WORD_NOT_FOUND, 404);
+    }
+
+    @Test
+    void adminImportSkipsExistingWords() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        String body = "{\"words\":["
+                + "{\"word\":\"benefit\",\"meaningCn\":\"益处\"},"
+                + "{\"word\":\"climate\",\"meaningCn\":\"气候\"},"
+                + "{\"word\":\"Climate\",\"meaningCn\":\"气候\"}"
+                + "]}";
+
+        MvcResult result = mockMvc.perform(authenticatedPost(
+                        "/api/v1/admin/vocabulary/import", ADMIN_ID, UserRole.ADMIN, body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        assertThat((Integer) json.read("$.data.imported")).isEqualTo(1);
+        assertThat((Integer) json.read("$.data.skipped")).isEqualTo(2);
+        assertThat(fakeVocabulary.storedWords()).hasSize(2);
+    }
+
+    // --- helpers ---
+
+    private static VocabularyWordRow word(UUID id, String spelling) {
+        return new VocabularyWordRow(
+                id,
+                spelling,
+                "/ˈbenɪfɪt/",
+                "n.",
+                "益处",
+                "an advantage or profit",
+                "Regular exercise has many benefits.",
+                "规律运动有很多益处。",
+                "health",
+                "B2",
+                Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    private MockHttpServletRequestBuilder authenticatedGet(String path, UUID userId, UserRole role) {
+        return get(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(userId, role))
+                .header("X-Forwarded-For", CLIENT_IP);
+    }
+
+    private MockHttpServletRequestBuilder authenticatedPost(String path, UUID userId, UserRole role, String body) {
+        return post(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(userId, role))
+                .header("X-Forwarded-For", CLIENT_IP)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private MockHttpServletRequestBuilder authenticatedPatch(String path, UUID userId, UserRole role, String body) {
+        return patch(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(userId, role))
+                .header("X-Forwarded-For", CLIENT_IP)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private MockHttpServletRequestBuilder authenticatedDelete(String path, UUID userId, UserRole role) {
+        return delete(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(userId, role))
+                .header("X-Forwarded-For", CLIENT_IP);
+    }
+
+    private String bearer(UUID userId, UserRole role) {
+        return "Bearer " + accessTokenService.issue(userId, role, Instant.now());
+    }
+
+    private static DocumentContext assertErrorEnvelope(MvcResult result, String expectedCode, int expectedStatus)
+            throws Exception {
+        assertThat(result.getResponse().getStatus()).isEqualTo(expectedStatus);
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        Map<String, Object> root = json.read("$");
+        assertThat(root.keySet()).containsExactly("error");
+        assertThat((String) json.read("$.error.code")).isEqualTo(expectedCode);
+        assertThat((String) json.read("$.error.message")).isNotBlank();
+        assertThat((String) json.read("$.error.traceId"))
+                .isNotBlank()
+                .isEqualTo(result.getResponse().getHeader("X-Trace-Id"));
+        return json;
+    }
+
+    private static void assertNoStore(MvcResult result) {
+        assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+    }
+
+    /**
+     * In-memory double backing both the student and the admin vocabulary ports, emulating the
+     * orderings, ownership scoping and uniqueness of the SQL mappers.
+     */
+    static final class InMemoryVocabularyStore implements VocabularyRepository, AdminVocabularyRepository {
+
+        private final ConcurrentHashMap<UUID, VocabularyWordRow> words = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, VocabularyProgressRow> progress = new ConcurrentHashMap<>();
+
+        void clear() {
+            words.clear();
+            progress.clear();
+        }
+
+        void seedWord(VocabularyWordRow word) {
+            words.put(word.id(), word);
+        }
+
+        List<VocabularyWordRow> storedWords() {
+            return List.copyOf(words.values());
+        }
+
+        @Override
+        public List<VocabularyTodayRow> findDueWords(UUID userId, Instant now, int limit) {
+            return progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.nextReviewAt().isAfter(now))
+                    .filter(row -> words.containsKey(row.wordId()))
+                    .sorted(Comparator
+                            .comparing(VocabularyProgressRow::nextReviewAt)
+                            .thenComparing(row -> words.get(row.wordId()).word()))
+                    .limit(limit)
+                    .map(row -> toToday(words.get(row.wordId()), row.stage(), row.nextReviewAt()))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyTodayRow> findNewWords(UUID userId, int limit) {
+            return words.values().stream()
+                    .filter(word -> findProgress(userId, word.id()).isEmpty())
+                    .sorted(Comparator.comparing(VocabularyWordRow::word).thenComparing(VocabularyWordRow::id))
+                    .limit(limit)
+                    .map(word -> toToday(word, 0, null))
+                    .toList();
+        }
+
+        @Override
+        public Optional<VocabularyWordRow> findWord(UUID wordId) {
+            return Optional.ofNullable(words.get(wordId));
+        }
+
+        @Override
+        public Optional<VocabularyProgressRow> findProgress(UUID userId, UUID wordId) {
+            return Optional.ofNullable(progress.get(key(userId, wordId)));
+        }
+
+        @Override
+        public void upsertProgress(VocabularyProgressRow row) {
+            progress.put(key(row.userId(), row.wordId()), row);
+        }
+
+        @Override
+        public int countTotalWords() {
+            return words.size();
+        }
+
+        @Override
+        public int countDue(UUID userId, Instant now) {
+            return (int) progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.nextReviewAt().isAfter(now))
+                    .count();
+        }
+
+        @Override
+        public int countNew(UUID userId) {
+            return (int) words.keySet().stream()
+                    .filter(wordId -> findProgress(userId, wordId).isEmpty())
+                    .count();
+        }
+
+        @Override
+        public int countStarted(UUID userId) {
+            return (int) progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .count();
+        }
+
+        @Override
+        public int countLearning(UUID userId) {
+            return (int) progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> row.stage() < 5)
+                    .count();
+        }
+
+        @Override
+        public int countMastered(UUID userId) {
+            return (int) progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> row.stage() >= 5)
+                    .count();
+        }
+
+        @Override
+        public int countTodayReviewed(UUID userId, Instant startOfDay, Instant endOfDay) {
+            return (int) progress.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.updatedAt().isBefore(startOfDay) && row.updatedAt().isBefore(endOfDay))
+                    .count();
+        }
+
+        @Override
+        public List<VocabularyWordRow> findWords(String pattern, String level, int limit, long offset) {
+            return filter(pattern, level).stream()
+                    .sorted(Comparator.comparing(VocabularyWordRow::word).thenComparing(VocabularyWordRow::id))
+                    .skip(offset)
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public long countWords(String pattern, String level) {
+            return filter(pattern, level).size();
+        }
+
+        @Override
+        public Optional<VocabularyWordRow> findWordByText(String word) {
+            String key = word.toLowerCase(Locale.ROOT);
+            return words.values().stream()
+                    .filter(row -> row.word().toLowerCase(Locale.ROOT).equals(key))
+                    .findFirst();
+        }
+
+        @Override
+        public void createWord(VocabularyWordRow word) {
+            words.put(word.id(), word);
+        }
+
+        @Override
+        public int updateWord(VocabularyWordRow word) {
+            if (!words.containsKey(word.id())) {
+                return 0;
+            }
+            words.put(word.id(), word);
+            return 1;
+        }
+
+        @Override
+        public int deleteWord(UUID wordId) {
+            return words.remove(wordId) == null ? 0 : 1;
+        }
+
+        private List<VocabularyWordRow> filter(String pattern, String level) {
+            String needle = pattern == null
+                    ? null
+                    : pattern.replace("!", "").replace("%", "").toLowerCase(Locale.ROOT);
+            return words.values().stream()
+                    .filter(row -> level == null || level.equals(row.level()))
+                    .filter(row -> needle == null
+                            || row.word().toLowerCase(Locale.ROOT).contains(needle)
+                            || row.meaningCn().toLowerCase(Locale.ROOT).contains(needle))
+                    .toList();
+        }
+
+        private static String key(UUID userId, UUID wordId) {
+            return userId + ":" + wordId;
+        }
+
+        private static VocabularyTodayRow toToday(VocabularyWordRow word, int stage, Instant nextReviewAt) {
+            return new VocabularyTodayRow(
+                    word.id(),
+                    word.word(),
+                    word.phonetic(),
+                    word.partOfSpeech(),
+                    word.meaningCn(),
+                    word.meaningEn(),
+                    word.exampleSentence(),
+                    word.exampleTranslation(),
+                    word.tags(),
+                    word.level(),
+                    stage,
+                    nextReviewAt);
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FakeVocabularyConfiguration {
+
+        @Bean
+        @Primary
+        InMemoryVocabularyStore inMemoryVocabularyStore() {
+            return new InMemoryVocabularyStore();
+        }
+
+        @Bean
+        @Primary
+        InMemoryIdentityRepositories.FakeIdentityUserRepository fakeIdentityUserRepository() {
+            return new InMemoryIdentityRepositories.FakeIdentityUserRepository();
+        }
+
+        @Bean
+        @Primary
+        InMemoryIdentityRepositories.FakeRefreshTokenRepository fakeRefreshTokenRepository() {
+            return new InMemoryIdentityRepositories.FakeRefreshTokenRepository();
+        }
+
+        @Bean
+        @Primary
+        InMemoryIdentityRepositories.FakeAuditLogRepository fakeAuditLogRepository() {
+            return new InMemoryIdentityRepositories.FakeAuditLogRepository();
+        }
+
+        /** Avoids opening a real JDBC connection when the repositories are in-memory doubles. */
+        @Bean
+        @Primary
+        PlatformTransactionManager noOpTransactionManager() {
+            return new AbstractPlatformTransactionManager() {
+                @Override
+                protected Object doGetTransaction() {
+                    return new Object();
+                }
+
+                @Override
+                protected void doBegin(Object transaction, TransactionDefinition definition) {
+                }
+
+                @Override
+                protected void doCommit(DefaultTransactionStatus status) {
+                }
+
+                @Override
+                protected void doRollback(DefaultTransactionStatus status) {
+                }
+            };
+        }
+    }
+}

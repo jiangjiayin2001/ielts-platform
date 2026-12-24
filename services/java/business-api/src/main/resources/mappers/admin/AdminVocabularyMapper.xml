@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.admin.vocabulary.mapper.AdminVocabularyMapper">
+
+    <!--
+      Administrator vocabulary management (T33): columns are always enumerated, every value is
+      bound as a parameter (no dollar-brace substitution), LIKE patterns are escaped by
+      LikePattern with ESCAPE '!', and pagination is bounded by LIMIT/OFFSET.
+    -->
+    <resultMap id="AdminVocabularyWordResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyWordRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="phonetic" javaType="java.lang.String" jdbcType="VARCHAR" name="phonetic"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="tags" javaType="java.lang.String" jdbcType="VARCHAR" name="tags"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="AdminWord_Columns">
+        w.id, w.word, w.phonetic, w.part_of_speech, w.meaning_cn, w.meaning_en,
+        w.example_sentence, w.example_translation, w.tags, w.level, w.created_at, w.updated_at
+    </sql>
+
+    <sql id="AdminWord_Filters">
+        <where>
+            <if test="pattern != null">
+                AND (
+                    LOWER(w.word) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                    OR LOWER(w.meaning_cn) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                )
+            </if>
+            <if test="level != null">
+                AND w.level = #{level, jdbcType=VARCHAR}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectWords" resultMap="AdminVocabularyWordResultMap">
+        SELECT
+        <include refid="AdminWord_Columns"/>
+        FROM vocab_words w
+        <include refid="AdminWord_Filters"/>
+        ORDER BY w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="countWords" resultType="long">
+        SELECT COUNT(*)
+        FROM vocab_words w
+        <include refid="AdminWord_Filters"/>
+    </select>
+
+    <select id="selectWordById" resultMap="AdminVocabularyWordResultMap">
+        SELECT
+        <include refid="AdminWord_Columns"/>
+        FROM vocab_words w
+        WHERE w.id = #{id, jdbcType=CHAR}
+    </select>
+
+    <select id="selectWordByText" resultMap="AdminVocabularyWordResultMap">
+        SELECT
+        <include refid="AdminWord_Columns"/>
+        FROM vocab_words w
+        WHERE LOWER(w.word) = LOWER(#{word, jdbcType=VARCHAR})
+        LIMIT 1
+    </select>
+
+    <insert id="insertWord">
+        INSERT INTO vocab_words
+            (id, word, phonetic, part_of_speech, meaning_cn, meaning_en,
+             example_sentence, example_translation, tags, level, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{word, jdbcType=VARCHAR},
+             #{phonetic, jdbcType=VARCHAR},
+             #{partOfSpeech, jdbcType=VARCHAR},
+             #{meaningCn, jdbcType=VARCHAR},
+             #{meaningEn, jdbcType=VARCHAR},
+             #{exampleSentence, jdbcType=VARCHAR},
+             #{exampleTranslation, jdbcType=VARCHAR},
+             #{tags, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updateWord">
+        UPDATE vocab_words
+        SET word = #{word, jdbcType=VARCHAR},
+            phonetic = #{phonetic, jdbcType=VARCHAR},
+            part_of_speech = #{partOfSpeech, jdbcType=VARCHAR},
+            meaning_cn = #{meaningCn, jdbcType=VARCHAR},
+            meaning_en = #{meaningEn, jdbcType=VARCHAR},
+            example_sentence = #{exampleSentence, jdbcType=VARCHAR},
+            example_translation = #{exampleTranslation, jdbcType=VARCHAR},
+            tags = #{tags, jdbcType=VARCHAR},
+            level = #{level, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <delete id="deleteWord">
+        DELETE FROM vocab_words WHERE id = #{id, jdbcType=CHAR}
+    </delete>
+
+</mapper>

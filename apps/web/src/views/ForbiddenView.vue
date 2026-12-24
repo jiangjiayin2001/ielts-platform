@@ -35,7 +35,7 @@ const forbiddenInfo = computed(() => {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="forbidden-title">
-      <p class="auth-eyebrow">无法访问</p>
+      <p class="auth-eyebrow">岸上雅思 · 无法访问</p>
       <h1 id="forbidden-title" class="auth-title">无权限</h1>
       <p class="auth-subtitle">{{ forbiddenInfo.subtitle }}</p>
       <p class="auth-footer">
