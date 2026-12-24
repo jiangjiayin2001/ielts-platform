@@ -736,7 +736,9 @@ components:
         INVALID_CREDENTIALS, UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_REVOKED,
         RATE_LIMITED and INTERNAL_ERROR are the fixed M1-1 set;
         SERVICE_UNAVAILABLE is reserved exclusively for the /api/v1/health 503
-        response from M0 and must not be reused by new endpoints.
+        response from M0 and must not be reused by new endpoints. NOT_FOUND and
+        METHOD_NOT_ALLOWED are framework-level codes introduced by T03 (M1-1) and
+        are not used for business branching.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -747,6 +749,8 @@ components:
         - RATE_LIMITED
         - INTERNAL_ERROR
         - SERVICE_UNAVAILABLE
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
       examples:
         - VALIDATION_ERROR
 
