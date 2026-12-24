@@ -29,6 +29,10 @@ async function onLogout() {
             >查看学员列表、搜索筛选、停用或启用账号、导出学员名单。</span
           >
         </RouterLink>
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_PRACTICE" data-testid="practice-entry">
+          <strong class="entry-card__title">题库管理</strong>
+          <span class="entry-card__desc">新建题目集、添加题目，管理学员练习内容。</span>
+        </RouterLink>
       </nav>
 
       <div class="dashboard-meta">

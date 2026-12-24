@@ -15,6 +15,10 @@
   --color-danger: #b91c1c;
   --color-danger-soft: #fef2f2;
   --color-success: #166534;
+  --color-success-soft: #ecfdf3;
+  --color-success-border: rgba(22, 101, 52, 0.2);
+  --color-danger-border: rgba(185, 28, 28, 0.2);
+  --color-backdrop: rgba(15, 23, 42, 0.45);
   --radius-sm: 0.5rem;
   --radius-md: 0.85rem;
   --radius-lg: 1.5rem;

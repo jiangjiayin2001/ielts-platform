@@ -409,6 +409,12 @@ class AdminPracticeServiceTest {
     private static Stream<Arguments> validQuestionPayloads() {
         return Stream.of(
                 Arguments.of("single choice with explanation", validQuestionRequest()),
+                Arguments.of("single choice answer given as an option label",
+                        new CreateQuestionRequest("SINGLE_CHOICE", CONTENT_JSON, "{\"value\":\"B\"}", null)),
+                Arguments.of("single choice answer given as the option text",
+                        new CreateQuestionRequest("SINGLE_CHOICE",
+                                "{\"prompt\":\"Q\",\"options\":[\"reduce traffic\",\"raise taxes\"]}",
+                                "{\"value\":\"reduce traffic\"}", null)),
                 Arguments.of("TRUE_FALSE_NOT_GIVEN with NOT GIVEN",
                         new CreateQuestionRequest("TRUE_FALSE_NOT_GIVEN", "{\"prompt\":\"Statement\"}",
                                 "{\"value\":\"NOT GIVEN\"}", null)),

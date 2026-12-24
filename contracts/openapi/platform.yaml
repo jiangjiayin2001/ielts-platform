@@ -2575,8 +2575,10 @@ components:
           minLength: 2
           description: >-
             JSON document such as {"value":"TRUE"}. For SINGLE_CHOICE the value must be
-            one of the options; for TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or
-            NOT GIVEN.
+            either the option label (A, B, C...) of one of the options or the exact text
+            of one of the options; for TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or
+            NOT GIVEN. Grading accepts a learner answer given either as the label or as
+            the option text, so stored label-style answers keep working.
         explanation:
           oneOf:
             - type: string

@@ -9,12 +9,18 @@ export const ROUTES = {
   STUDENT_PRACTICE_HISTORY: '/app/practice/history',
   ADMIN_HOME: '/admin',
   ADMIN_STUDENTS: '/admin/students',
+  ADMIN_PRACTICE: '/admin/practice',
+  ADMIN_PRACTICE_DETAIL: '/admin/practice/:id',
   FORBIDDEN: '/403',
   NOT_FOUND: '/not-found',
 } as const
 
 export function adminStudentDetailPath(studentId: string): string {
   return `${ROUTES.ADMIN_STUDENTS}/${encodeURIComponent(studentId)}`
+}
+
+export function adminPracticeDetailPath(questionSetId: string): string {
+  return `${ROUTES.ADMIN_PRACTICE}/${encodeURIComponent(questionSetId)}`
 }
 
 export const AUTH_ROUTES = [ROUTES.LOGIN, ROUTES.REGISTER] as const

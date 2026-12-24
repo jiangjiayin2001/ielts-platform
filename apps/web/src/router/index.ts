@@ -69,6 +69,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {
+    path: ROUTES.ADMIN_PRACTICE,
+    name: 'admin-practice',
+    component: () => import('../views/admin/AdminPracticeListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_PRACTICE_DETAIL,
+    name: 'admin-practice-detail',
+    component: () => import('../views/admin/AdminPracticeDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
     path: ROUTES.FORBIDDEN,
     name: 'forbidden',
     component: () => import('../views/ForbiddenView.vue'),

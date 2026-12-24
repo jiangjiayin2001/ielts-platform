@@ -25,6 +25,8 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   PRACTICE_SESSION_ALREADY_SUBMITTED: '这套题已经提交过，不能重复提交',
   PRACTICE_SESSION_NOT_SUBMITTED: '这套题还没有提交，先完成答题',
   PRACTICE_DATA_CORRUPT: '题目内容异常，请联系管理员',
+  ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND: '这套题目集不存在或已被移除',
+  ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT: '题目集刚被其他人改过，正在刷新',
   NETWORK_ERROR: '网络好像不太稳定，请稍后再试',
   UNKNOWN_ERROR: '操作没成功，请稍后再试',
 }
@@ -46,6 +48,20 @@ export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   'answers.questionId': '题目与当前练习组不匹配',
   'answers.answer': '答案不能为空，且不超过 500 字',
   elapsedSeconds: '答题用时无效',
+  title: '请填写题目集标题，且不超过 120 个字',
+  skill: '请选择技能',
+  level: '请选择等级',
+  licenseStatus: '请选择许可状态',
+  limit: '每页条数无效，请重新选择',
+  keyword: '搜索内容不能超过 100 个字',
+  type: '请选择题型',
+  content: '题目内容格式不对，请检查题干和选项',
+  'content.prompt': '请填写题干',
+  'content.options': '请至少填写两个不为空的选项内容',
+  answer: '正确答案格式不对，请重新选择',
+  'answer.value': '请选择或填写有效的正确答案',
+  explanation: '解析格式不对，请检查后重试',
+  'explanation.text': '请填写解析内容',
 }
 
 export const ERROR_CODES = {
@@ -69,6 +85,8 @@ export const ERROR_CODES = {
   PRACTICE_SESSION_ALREADY_SUBMITTED: 'PRACTICE_SESSION_ALREADY_SUBMITTED',
   PRACTICE_SESSION_NOT_SUBMITTED: 'PRACTICE_SESSION_NOT_SUBMITTED',
   PRACTICE_DATA_CORRUPT: 'PRACTICE_DATA_CORRUPT',
+  ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND: 'ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND',
+  ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT: 'ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT',
   NETWORK_ERROR: 'NETWORK_ERROR',
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
 } as const satisfies Record<ClientErrorCode, ClientErrorCode>

@@ -176,6 +176,60 @@ class PracticeServiceTest {
         assertThat(captor.getValue().totalQuestions()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("a judgement answer stored as TRUE/FALSE/NOT GIVEN also grades the learner's option label")
+    void gradesJudgementQuestionByOptionLabel() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                judgementQuestion(QUESTION_ONE_ID, 1, "{\"value\":\"NOT GIVEN\"}"),
+                judgementQuestion(QUESTION_TWO_ID, 2, "{\"value\":\"TRUE\"}")));
+        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
+
+        PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(
+                        // 学员端按选项位置回传 C：NOT GIVEN 是第三个选项。
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "C"),
+                        new PracticeAnswerSubmission(QUESTION_TWO_ID.toString(), "B")),
+                30));
+
+        assertThat(result.result().correctCount()).isEqualTo(1);
+        assertThat(gradedAnswers()).containsExactly(true, false);
+    }
+
+    @Test
+    @DisplayName("a single-choice answer stored as a label also grades the option text the learner sent")
+    void gradesSingleChoiceStoredAsLabel() {
+        when(repository.findSession(SESSION_ID, STUDENT_ID)).thenReturn(Optional.of(inProgressSession()));
+        when(repository.findQuestions(QUESTION_SET_ID)).thenReturn(List.of(
+                new QuestionRow(QUESTION_ONE_ID, 1, QuestionType.SINGLE_CHOICE,
+                        "{\"prompt\":\"Main purpose?\",\"options\":[\"reduce traffic\",\"raise taxes\"]}",
+                        "{\"value\":\"A\"}", "{\"text\":\"Because.\"}"),
+                question(QUESTION_TWO_ID, 2, "{\"value\":\"A\"}")));
+        when(repository.findAnswers(SESSION_ID)).thenReturn(List.of());
+        when(repository.submitSession(eq(SESSION_ID), eq(STUDENT_ID), anyInt(), anyInt(), any())).thenReturn(1);
+
+        PracticeResultDataDto result = service.submitSession(SESSION_ID.toString(), new SubmitPracticeRequest(
+                List.of(
+                        new PracticeAnswerSubmission(QUESTION_ONE_ID.toString(), "reduce traffic"),
+                        new PracticeAnswerSubmission(QUESTION_TWO_ID.toString(), "B")),
+                30));
+
+        assertThat(result.result().correctCount()).isEqualTo(1);
+        assertThat(gradedAnswers()).containsExactly(true, false);
+    }
+
+    /** 取写入库的每行判分结果；result.items 的 correct 来自持久层，单测里仓储是 mock 所以看这个。 */
+    private List<Boolean> gradedAnswers() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<com.ielts.platform.business.practice.domain.PracticeAnswerRow>> captor =
+                ArgumentCaptor.forClass(List.class);
+        verify(repository).createAnswers(captor.capture());
+        return captor.getValue().stream()
+                .map(com.ielts.platform.business.practice.domain.PracticeAnswerRow::correct)
+                .toList();
+    }
+
     private static PracticeSessionRow inProgressSession() {
         return new PracticeSessionRow(
                 SESSION_ID, STUDENT_ID, QUESTION_SET_ID, PracticeSessionStatus.IN_PROGRESS,
@@ -186,6 +240,14 @@ class PracticeServiceTest {
         return new QuestionRow(
                 id, seq, QuestionType.SINGLE_CHOICE,
                 "{\"prompt\":\"Question " + seq + "\",\"options\":[\"A\",\"B\"]}",
+                answerJson,
+                "{\"text\":\"Because.\"}");
+    }
+
+    private static QuestionRow judgementQuestion(UUID id, int seq, String answerJson) {
+        return new QuestionRow(
+                id, seq, QuestionType.TRUE_FALSE_NOT_GIVEN,
+                "{\"prompt\":\"Statement " + seq + "\",\"options\":[\"TRUE\",\"FALSE\",\"NOT GIVEN\"]}",
                 answerJson,
                 "{\"text\":\"Because.\"}");
     }

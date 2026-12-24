@@ -21,7 +21,8 @@ import java.util.Set;
  *       {@code SINGLE_CHOICE} additionally requires {@code options} (array of at least 2
  *       non-empty strings); other question types may omit {@code options}.</li>
  *   <li>{@code answer}: JSON object with {@code value} (non-empty string);
- *       {@code SINGLE_CHOICE} requires that value to equal one of the question's options;
+ *       {@code SINGLE_CHOICE} accepts either the option label ({@code A}, {@code B}, … within the
+ *       number of options) or the exact text of one of the options;
  *       {@code TRUE_FALSE_NOT_GIVEN} allows only {@code TRUE}, {@code FALSE} or
  *       {@code NOT GIVEN}.</li>
  *   <li>{@code explanation}: optional; when present it must be a JSON object with
@@ -48,8 +49,13 @@ final class QuestionPayloadValidator {
         Map<String, Object> answer = parseObject(answerJson, "answer");
         String answerValue = requireNonBlankText(answer.get("value"), "answer.value");
         if (type == QuestionType.SINGLE_CHOICE) {
-            if (options == null || !options.contains(answerValue)) {
-                throw AuthException.validation("answer.value", "Must match one of the content options.");
+            // 单选答案允许两种等价写法：选项标签（A/B/C…，学员端回传的就是这个）或选项原文
+            // （早期种子数据用 TRUE/FALSE/NOT GIVEN 这类文本）。两者都指向同一个选项即可。
+            boolean knownOptionText = options != null && options.contains(answerValue);
+            boolean optionLabel = options != null && isOptionLabel(answerValue, options.size());
+            if (!knownOptionText && !optionLabel) {
+                throw AuthException.validation("answer.value",
+                        "Must be the option label (A, B, C...) or exactly one of the content options.");
             }
         } else if (type == QuestionType.TRUE_FALSE_NOT_GIVEN
                 && !TRUE_FALSE_NOT_GIVEN_VALUES.contains(answerValue)) {
@@ -63,6 +69,14 @@ final class QuestionPayloadValidator {
                 requireNonBlankText(explanation.get("text"), "explanation.text");
             }
         }
+    }
+
+    private static boolean isOptionLabel(String value, int optionCount) {
+        if (value.length() != 1) {
+            return false;
+        }
+        char letter = Character.toUpperCase(value.charAt(0));
+        return letter >= 'A' && letter - 'A' < optionCount;
     }
 
     private List<String> parseOptions(Object raw, QuestionType type) {

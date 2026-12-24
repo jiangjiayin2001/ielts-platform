@@ -22,6 +22,8 @@ export type ApiErrorCode =
   | 'PRACTICE_SESSION_ALREADY_SUBMITTED'
   | 'PRACTICE_SESSION_NOT_SUBMITTED'
   | 'PRACTICE_DATA_CORRUPT'
+  | 'ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND'
+  | 'ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT'
 
 export interface ApiMeta {
   traceId: string
@@ -142,4 +144,52 @@ export interface StudentStatusUpdateRequest {
   reason?: string
   /** 打开弹窗时页面渲染的旧状态；与库中旧状态不一致时服务端返回 409 STUDENT_STATUS_CONFLICT。 */
   expectedStatus?: StudentStatus
+}
+
+/** 管理员题库管理；字段与 contracts/openapi/platform.yaml 的 AdminPractice tag 逐项对齐。 */
+export type AdminPracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
+export type AdminPracticeLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
+export type AdminPracticeLicenseStatus = 'LICENSED' | 'INTERNAL' | 'UNRATED'
+export type AdminPracticeQuestionType = 'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER'
+export type AdminTrueFalseValue = 'TRUE' | 'FALSE' | 'NOT GIVEN'
+
+export interface AdminPracticeQuestionSetSummary {
+  id: string
+  title: string
+  skill: AdminPracticeSkill
+  level: AdminPracticeLevel
+  questionCount: number
+  licenseStatus: AdminPracticeLicenseStatus
+  createdAt: string
+}
+
+export interface AdminPracticeQuestion {
+  id: string
+  seq: number
+  type: AdminPracticeQuestionType
+  content: string
+  answer: string
+  explanation: string | null
+}
+
+export interface AdminPracticeQuestionSetDetail extends AdminPracticeQuestionSetSummary {
+  questions: AdminPracticeQuestion[]
+}
+
+export interface AdminPracticeQuestionSetListData {
+  items: AdminPracticeQuestionSetSummary[]
+}
+
+export interface CreateAdminQuestionSetRequest {
+  title: string
+  skill: AdminPracticeSkill
+  level: AdminPracticeLevel
+  licenseStatus?: AdminPracticeLicenseStatus
+}
+
+export interface CreateAdminQuestionRequest {
+  type: AdminPracticeQuestionType
+  content: string
+  answer: string
+  explanation?: string | null
 }

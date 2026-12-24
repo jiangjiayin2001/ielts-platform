@@ -298,7 +298,37 @@ public class PracticeService {
             throw PracticeException.dataCorrupt();
         }
         String normalizedExpected = normalizeAnswer(expected.value());
-        return normalizedExpected != null && normalizedExpected.equals(normalizedGiven);
+        if (normalizedExpected == null || normalizedGiven == null) {
+            return false;
+        }
+        if (normalizedExpected.equals(normalizedGiven)) {
+            return true;
+        }
+        // 兼容两种历史写法：answer.value 存选项标签（A/B/C…）或存选项原文。
+        // 学员端固定回传标签，判断题的早期数据用 TRUE/FALSE/NOT GIVEN 这类原文，两边都要能对上，
+        // 否则学员点了正确答案也会被判错。
+        List<String> options = readContent(question).options();
+        if (options.isEmpty()) {
+            return false;
+        }
+        String givenAsOptionText = optionTextOf(normalizedGiven, options);
+        if (givenAsOptionText != null && givenAsOptionText.equals(normalizedExpected)) {
+            return true;
+        }
+        String expectedAsOptionText = optionTextOf(normalizedExpected, options);
+        return expectedAsOptionText != null && expectedAsOptionText.equals(normalizedGiven);
+    }
+
+    /** 把「A」这类标签映射成选项原文；不是标签或越界时返回 null。 */
+    private static String optionTextOf(String value, List<String> options) {
+        if (value.length() != 1) {
+            return null;
+        }
+        int index = value.charAt(0) - 'A';
+        if (index < 0 || index >= options.size()) {
+            return null;
+        }
+        return normalizeAnswer(options.get(index));
     }
 
     private PracticeResultDataDto buildResult(PracticeSessionRow session, List<QuestionRow> questions) {
