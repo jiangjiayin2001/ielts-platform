@@ -47,10 +47,10 @@ Client polls task status and fetches report
 
 ## 4. Worker 设计
 
-- 消费消息后先校验 schema、租户、任务状态。
+- 消费消息后先校验 schema、任务归属（学员本人 / 管理员）与任务状态。
 - Python Worker 不直接写核心 MySQL；结果通过 Java 内部回调提交。
 - 使用消息去重键、Java 内部任务租约接口或等价机制实现任务抢占，不在 Python 中直接更新核心数据库。
-- 设置模型请求超时、最大 token、并发上限和用户/租户限流。
+- 设置模型请求超时、最大 token、并发上限和按用户限流。
 - 记录 provider、model、promptVersion、rubricVersion、latency、token usage、estimated cost。
 - 模型返回必须通过 JSON Schema 和业务规则校验。
 - 原始作文等敏感输入不应写入普通日志。
@@ -87,7 +87,7 @@ Prompt、模型或评分规则升级必须跑回归集。AI 输出是学习辅�
 
 安全要求：
 - Agent 不直接访问数据库；
-- 每个工具调用重新做身份、租户和数据范围校验；
+- 每个工具调用重新做身份、角色与数据范围校验；
 - 工具参数必须 schema 校验；
 - 计划建议先预览，用户确认后才写入；
 - 限制调用次数、时间、token 和预算；

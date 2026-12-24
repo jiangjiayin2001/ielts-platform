@@ -1,20 +1,19 @@
-# AGENTS.md — 多智能体协作开发规则
+# AGENTS.md — 多智能体协作与开发规则
 
-本文件面向所有在本仓库工作的 AI agent（主控、子 agent、外部评审）。
-`CODEX.md` 是项目级开发约束，本文件是**协作与分工约束**；两者冲突时，以 `CODEX.md` 与 `docs/` 中的正式文档为准。
+本文件面向所有在本仓库工作的 AI agent（主控、子 agent、外部评审），同时是本项目的**协作约束**与**开发约束**唯一入口。
+与 `docs/` 中正式文档冲突时，以 `docs/` 与已 Accepted 的 `docs/adr/` 为准；发现冲突必须停下来报 `NEEDS-DECISION`。
 
 ---
 
 ## 0. 每个 agent 的必读顺序
 
 1. 本文件 `AGENTS.md`
-2. `CODEX.md`
-3. `docs/README.md`（文档导航：每篇的状态与写权限，避免把"规划"当"现状"）
-4. `docs/backlog/board.md`（当前迭代状态）+ `docs/11-ROADMAP.md`（阶段目标）
-5. 自己的任务卡（`docs/backlog/` 下）
-6. 任务涉及领域文档：`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/07-DEV-ENVIRONMENT.md`（测试门禁已并入）
-7. `contracts/openapi/platform.yaml`（接口契约）
-8. 决策背景：`docs/adr/`（已 Accepted 的决策不得擅自推翻）
+2. `docs/README.md`（文档导航：每篇的状态与写权限，避免把"规划"当"现状"）
+3. `docs/backlog/board.md`（当前迭代状态）+ `docs/11-ROADMAP.md`（阶段目标）
+4. 自己的任务卡（`docs/backlog/` 下）
+5. 任务涉及领域文档：`docs/01-PROJECT-CHARTER.md`、`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/07-DEV-ENVIRONMENT.md`（测试门禁已并入）
+6. `contracts/openapi/platform.yaml`（接口契约）
+7. 决策背景：`docs/adr/`（已 Accepted 的决策不得擅自推翻）
 
 禁止只读任务卡就开始写代码。
 
@@ -92,12 +91,13 @@ M1 阶段后端保持单车道：`pom.xml`、`application.yml`、Flyway 版本�
 
 | 区段 | 归属 |
 |---|---|
-| V1–V9 | M0 基础设施（已占用 V1） |
-| V10–V19 | 身份、租户、权限（M1） |
-| V20–V29 | 词汇、学习目标（M2） |
-| V30–V39 | 听力 / 阅读 / 练习（M2） |
-| V40–V49 | 写作、AI 任务与报告（M3） |
-| V50–V59 | 机构、班级、计费（M5） |
+| V1–V9 | M0 基础设施（已占用） |
+| V10–V19 | 身份、令牌、审计、管理员学员管理（M1-1，当前到 V11，已冻结） |
+| V20–V29 | 题库与学习目标（M1-2） |
+| V30–V39 | 听力 / 阅读 / 练习与作答记录 |
+| V40–V49 | 写作、AI 任务与报告 |
+
+范围内**没有**租户、机构、班级、计费相关迁移；新增这类表属于范围变更，必须先改 `docs/01-PROJECT-CHARTER.md` 与 ADR。
 
 规则：
 
@@ -193,7 +193,20 @@ corepack pnpm ci:check
 
 ## 10. 当前阶段
 
-- 当前里程碑：**M0 收尾 → M1 身份与租户**。
-- 任务看板：`docs/backlog/board.md`
-- 首批任务卡：`docs/backlog/M1-1-auth.md`
+- 当前里程碑：**M1-1 身份与管理员学员管理收尾**（认证、令牌、管理员 API 与后台页面已完成；剩 T09 越权矩阵、T10 E2E 冒烟）。
+- 任务看板：`docs/backlog/board.md`（唯一状态源）
+- 任务卡：`docs/backlog/M1-1-auth.md`
 - 协作流程说明：`collab/05-协作流程手册.md`
+- 基线（2026-12-24）：Java `business-api` 141 例、Web 12 文件 53 例、`ci:check` 退出码 0。
+
+---
+
+## 11. 开发约束（写代码前必读）
+
+- **范围**：只有 `STUDENT` 与 `ADMIN` 两种角色，无租户、无教师/机构、无班级/套餐。任何"多租户/机构"设计一律视为过期方案。
+- **分层**：Controller 只做参数校验与响应组装；业务规则放 service；SQL 只在 repository；前端不写业务判定。
+- **接口**：对外输入必须校验；统一信封与错误码见 `docs/05-API-CONTRACTS.md`；OpenAPI 与实现必须同 PR 同步。
+- **数据**：分页必须有上限；排序字段、可筛选字段走白名单；时间统一 UTC 存储、API 用 ISO 8601；金额禁用浮点。
+- **安全**：不信任客户端传入的身份、角色、配额；日志包含 traceId，但不写密码、Token、完整作文、音频原文；错误响应不返回堆栈。
+- **依赖**：不引入无必要依赖，版本必须锁定；新增依赖由 L1 统一添加并说明用途与许可证。
+- **不猜业务**：规则不清就 `NEEDS-DECISION`，禁止"先随便实现一个"。

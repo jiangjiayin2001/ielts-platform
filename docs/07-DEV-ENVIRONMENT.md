@@ -4,7 +4,6 @@
 
 ```text
 ielts-platform/
-├── CODEX.md
 ├── README.md
 ├── docs/
 ├── apps/
@@ -33,7 +32,7 @@ ielts-platform/
 └── pnpm-lock.yaml
 ```
 
-Codex 必须先检查已有仓库结构；如果已有项目，不得强制重建或覆盖。
+本仓库已有完整工程结构；任何 agent 接入时先读现状，不得重建、覆盖或"整理"掉既有实现。
 
 当前本地全项目检查脚本位于 `scripts/ci-check.mjs`。仓库目前没有 `infra/scripts/`；未来基础设施阶段如增加 Windows 专用脚本，再统一放入 `infra/scripts/` 并使用 PowerShell。CI 直接调用各项目的构建和测试命令。
 
@@ -383,7 +382,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\db\backup-mysq
 
 - Unit：领域规则、状态机、校验、计算逻辑
 - Integration：数据库、Redis、MQ、OSS 适配器
-- API：鉴权、租户、错误结构、分页和幂等
+- API：鉴权、角色边界、错误结构、分页和幂等
 - E2E：关键用户旅程
 - Contract：前后端 OpenAPI 契约
 - Security：越权、IDOR、注入、上传和限流
@@ -393,8 +392,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\db\backup-mysq
 ### 2. 必须覆盖的关键测试
 
 - 未登录用户访问受保护 API 被拒绝。
-- 租户 A 用户不能读取/修改租户 B 资源。
-- 教师不能访问未授权班级学生。
+- 学员 A 不能读取或修改学员 B 的数据（IDOR）。
+- 学员访问 `/api/v1/admin/**` 一律 403；非本人令牌不得操作他人资源。
 - 同一 Idempotency-Key 重复提交不会重复创建任务或扣费。
 - Outbox 事件在发布失败后可重新投递。
 - MQ 重复投递不会重复生成报告。
