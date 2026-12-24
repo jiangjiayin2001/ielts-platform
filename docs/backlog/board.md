@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|
 | T00 | 环境与基线对齐 | L1 | — | DONE | develop | `ci:check` exit 0，基线 62.1s；工作区干净；Node 22.23.2 偏差已知（见备注 L4） |
 | T01 | 契约冻结：认证与个人空间 | A1 | T00 | DONE | develop | PR #14 → `e274132`；5 接口 + 8 错误码 + ADR 0003；ChatGPT 评审 4 项必须修复已收敛 |
-| T02 | 迁移：身份与租户 | W1 | T01 | TODO | — | V10；需按 ADR 实现约束建 `token_hash` 唯一索引 |
+| T02 | 迁移：身份与租户 | W1 | T01 | DONE | develop | PR #15 → `3d17b24`；V10 建 10 表 + 9 外键；MySQL 8.4 实跑 `success=1`，`SHOW TABLES` 11 行 |
 | T03 | 统一响应与全局异常 | W1 | T02 | TODO | — | 保持 health 不变 |
 | T04 | 安全基座与 JWT | W1 | T03 | TODO | — | 前置 L1：加 JWT 依赖 + `application.yml` 密钥字段；`/api/v1/auth/logout` 必须排除在放行清单外 |
 | T05 | 前端基建 | W2 | T01 | TODO | — | 需 L1 加 router/pinia |
@@ -37,6 +37,8 @@
 | L4 | 本机 Node 22.23.2 未升 24.19.0（门禁已绿，engine 仅告警） | P3 | 待用户确认 |
 | L5 | T04 安全过滤器放行清单 `/api/v1/auth/**` 与 logout 需 Bearer 冲突 | P1 | T04 开工前必须先解决 |
 | L6 | 限流维度（IP / 账号 / 组合）未定 | P2 | T07 设计时定 |
+| L7 | `compose.yaml` 固定镜像 tag `m0-8`，改迁移不重建镜像则新迁移不生效（已写入 docs/07 §5.1） | P1 | 每次改迁移必做 |
+| L8 | 重建镜像命令的构建上下文是 `services/java`（不是子目录），易错 | P2 | 已在 docs/07 §5.1 固化 |
 
 ## 变更记录
 
@@ -46,3 +48,5 @@
 | 2026-12-24 | T00 收口：`ci:check` 基线 62.1s（exit 0），工具链 Node 22.23.2 / pnpm 11.25.0 / Maven 3.9.4 + JDK 21.0.4；遗留 L4（Node 未升 24.19.0，化石版本，门禁已绿，升级待用户确认） | L1 |
 | 2026-12-24 | T01 开工：令牌策略定案 HS256（评审来源 ChatGPT），派单 WorkBuddy 全栈专家团 | L1 |
 | 2026-12-24 | T01 完成：PR #14 squash 合并 `e274132`；OpenAPI 908 行增量、ADR 0003 103 行；ChatGPT 4 条必须修复全部收敛；新增 L5/L6 技术债 | L1 |
+| 2026-12-24 | 文档整理：新增 `docs/README.md` 导航与状态表，ADR 模板迁入 `adr/0000-template.md`，`milestones/` 标注只读归档（`ae26a65`） | L1 |
+| 2026-12-24 | T02 完成：PR #15 合并 `3d17b24`；V10 10 表 + 9 外键，MySQL 8.4 实跑 `success=1`；暴露 L7/L8（镜像不重建则迁移不生效）并固化到 docs/07 §5.1 | L1 |

@@ -209,6 +209,27 @@ Business API 的默认配置依赖 Compose 服务名 `mysql` 和容器内 `/run/
 4. Web healthy。
 5. AI Service 独立 healthy。
 
+### 5.1 新增迁移后必须重建镜像（血泪教训）
+
+`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-8`，镜像内已打包 `db/migration/*.sql`。
+**只改仓库里的 SQL、不重建镜像，`db-migrate` 跑的还是旧 jar 里的旧迁移**——看起来"迁移已执行"，实际新版本根本没进库。
+
+新增/修改迁移后的正确流程：
+
+```powershell
+# 1. 重建镜像（构建上下文是 services/java，不是 business-api 子目录）
+docker build -t ielts-business-api:m0-8 -f services/java/business-api/Dockerfile services/java
+
+# 2. 起库并执行迁移
+docker compose up -d mysql
+docker compose run --rm db-migrate
+
+# 3. 核对：版本号、success、表清单
+docker compose exec -T mysql mysql -u root -p"$(Get-Content secrets/mysql_root_password)" -e "USE ielts_platform; SELECT version,success FROM flyway_schema_history; SHOW TABLES;"
+```
+
+判定通过：`flyway_schema_history` 中新版本 `success=1`，且日志出现 `Successfully applied N migration ... now at version vXX`。
+
 ## 6. 健康检查
 
 仅 Web 发布宿主机端口。Business API、Gateway、MySQL 和 AI Service 的健康检查应从容器内部执行：
