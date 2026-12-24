@@ -10,11 +10,11 @@
 - 时间一律 RFC 3339 UTC 字符串，以 `Z` 结尾，例：`2026-12-24T08:00:00Z`。
 - ID 一律 UUID v4 字符串（`format: uuid`）。
 - 分页参数：`page` 从 1 开始，`pageSize` 默认 20，最大值 100。
-- 认证：Bearer access token（HS256 JWT，900 秒 / 15 分钟；`sub`=userId、`tid`=tenantId、`jti`、`iat`、`exp`、`iss`=`ielts-platform`、`aud`=`ielts-web`）。refresh token 为不透明随机串，30 天有效，放 JSON body 不放 URL，服务端只存 SHA-256 hex，每次刷新轮换并检测复用；密码使用 BCrypt cost 12。
+- 认证：Bearer access token（HS256 JWT，900 秒 / 15 分钟；`sub`=userId、`role`=`STUDENT|ADMIN`、`jti`、`iat`、`exp`、`iss`=`ielts-platform`、`aud`=`ielts-web`；**不设 `tid`**，产品无租户）。refresh token 为不透明随机串，30 天有效，放 JSON body 不放 URL，服务端只存 SHA-256 hex，每次刷新轮换并检测复用；密码使用 BCrypt cost 12。
 - 契约全局 `security: []`；仅需要鉴权的 operation 声明 `security: [{ bearerAuth: [] }]`。当前受保护接口为 `POST /api/v1/auth/logout` 与 `GET /api/v1/me`。
 - **默认拒绝原则**：`security: []` 只表示"该接口不需要用户身份"，不代表"业务 API 默认放行"。网关与业务 API 必须以默认拒绝为基线，任何新增接口必须显式声明鉴权方式并经契约评审，禁止隐式匿名开放。
 - **不使用 403/404 的接口**：本切片 `GET /api/v1/me` 不使用 403；错误码与 HTTP 状态的映射以契约 §3.1 为唯一事实源。
-- 所有业务接口执行认证、租户解析、权限检查和输入校验；`/api/v1/health` 与三个公开认证接口（register、login、refresh）按契约匿名放行。
+- 所有业务接口执行认证、角色校验和输入校验；`/api/v1/health` 与三个公开认证接口（register、login、refresh）按契约匿名放行；其余一律要求认证，`/api/v1/admin/**` 另要求 `ADMIN`。
 - 响应头：所有响应带 `X-Request-Id`（与现有 health 一致）；新增认证/个人空间接口另带 `X-Trace-Id` 与 `Cache-Control: no-store`；`429 RATE_LIMITED` 额外带 `Retry-After`（整数秒，≥1）。
 - Schema 严格性：请求与响应对象统一 `additionalProperties: false`，不使用 `null` 表达缺省；可选字段省略即表示使用默认值。
 
@@ -101,7 +101,7 @@
 ### 4.1 注册 `POST /api/v1/auth/register`
 
 - 请求（`RegisterRequest`）：`email` 必填、`format: email`、≤255；`password` 必填、8–72 字节；`displayName` 必填、1–50；`timezone` 可选、默认 `Asia/Shanghai`（IANA 名）；`locale` 可选、默认 `zh-CN`（`zh-CN` / `en-US`）。
-- 事务边界：`users` + `user_profiles` + `tenants(type=PERSONAL)` + `tenant_memberships` + 默认 `OWNER` 角色。
+- 事务边界：`users` + `user_profiles`；`users.role` 固定写 `STUDENT`，**请求体不接受 role**。
 
 ```json
 {
@@ -113,7 +113,7 @@
 }
 ```
 
-201 响应：`{ data: { user: {id,email,displayName,status,createdAt}, tenant: {id,name,type}, accessToken, accessTokenExpiresIn: 900, refreshToken, refreshTokenExpiresAt }, meta: { traceId } }`。
+201 响应：`{ data: { user: {id,email,displayName,status,role,createdAt}, accessToken, accessTokenExpiresIn: 900, refreshToken, refreshTokenExpiresAt }, meta: { traceId } }`。
 
 ### 4.2 登录 `POST /api/v1/auth/login`
 
@@ -134,7 +134,7 @@
 ### 4.5 当前用户 `GET /api/v1/me`
 
 - 需要 `Authorization: Bearer <accessToken>`。
-- 200 响应（`MeResponse`）：`{ data: { user:{id,email,displayName,status,timezone,locale,createdAt}, tenant:{id,name,type}, roles: [string], permissions: [string] }, meta }`。
+- 200 响应（`MeResponse`）：`{ data: { user:{id,email,displayName,status,role,timezone,locale,createdAt} }, meta }`；`role` 实时查库，不用 JWT 里的旧值兜底。
 
 ### 4.6 规划中接口（未冻结，仅供后续迭代参考）
 
@@ -196,7 +196,7 @@
 ## 6. 幂等性
 
 对可能重复提交或产生费用的请求支持 `Idempotency-Key`：
-- 同一用户/租户范围内键值唯一；
+- 同一用户范围内键值唯一；
 - 服务端保存请求摘要与最终结果；
 - 同键不同请求体返回冲突；
 - 幂等记录保留时间需配置并文档化。
