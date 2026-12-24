@@ -14,15 +14,19 @@ export const PRACTICE_QUESTION_TYPE_LABELS: Record<string, string> = {
   SHORT_ANSWER: '简答题',
 }
 
-/** 判断题答案用中文展示，并保留英文原文作为备考提示。 */
+/** 做题页判断题按钮的中文小字；主文案保留机考英文原文。 */
+export const PRACTICE_JUDGEMENT_LABELS: Record<string, string> = {
+  TRUE: '正确',
+  FALSE: '错误',
+  'NOT GIVEN': '未提及',
+}
+
+/** 结果页判断题答案用中文展示，并保留英文原文作为备考提示。 */
 export const PRACTICE_TRUE_FALSE_LABELS: Record<string, string> = {
   TRUE: '正确（TRUE）',
   FALSE: '错误（FALSE）',
   'NOT GIVEN': '未提及（NOT GIVEN）',
 }
-
-/** 做题页仅用于前端展示剩余时间，不写入后端，也不改变交卷规则。 */
-export const PRACTICE_DISPLAY_DURATION_SECONDS = 60 * 60
 
 export const PRACTICE_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const
 

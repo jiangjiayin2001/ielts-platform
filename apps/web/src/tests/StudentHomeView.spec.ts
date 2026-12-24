@@ -60,15 +60,24 @@ describe('学员首页仪表盘', () => {
     expect(overview.find('[role="progressbar"]').exists()).toBe(false)
   })
 
-  it('快捷入口三个按钮均为禁用状态并提示功能正在准备中', async () => {
+  it('页内只保留个人学习空间标题，不重复站点名', async () => {
     const { wrapper } = await mountHome()
-    const actions = wrapper.findAll('[data-testid="quick-action"]')
-    expect(actions).toHaveLength(3)
-    expect(actions.map((item) => item.text())).toEqual(['开始背单词', '阅读训练', '口语练习'])
-    for (const action of actions) {
-      expect(action.attributes('disabled')).toBeDefined()
-      expect(action.attributes('title')).toBe('功能正在准备中，敬请期待')
-    }
+
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.get('h1').text()).toBe('个人学习空间')
+    expect(wrapper.text()).not.toContain('雅思练习平台')
+  })
+
+  it('不再展示快捷入口死按钮与重复的练习入口链接', async () => {
+    const { wrapper } = await mountHome()
+
+    expect(wrapper.find('[data-testid="quick-actions-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="practice-entry-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="practice-entry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quick-action"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('快捷入口')
+    expect(wrapper.text()).not.toContain('进入练习中心')
+    expect(wrapper.text()).not.toContain('开始背单词')
   })
 
   it('我的账号展示资料，时区显示中文名', async () => {

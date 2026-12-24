@@ -12,9 +12,8 @@ import {
   type SubmitAnswer,
 } from '../api/practice'
 import {
-  PRACTICE_DISPLAY_DURATION_SECONDS,
+  PRACTICE_JUDGEMENT_LABELS,
   PRACTICE_OPTION_LABELS,
-  PRACTICE_TRUE_FALSE_LABELS,
   PRACTICE_VIEW_STATE,
   formatPracticeAnswer,
   questionTypeLabel,
@@ -32,7 +31,8 @@ const isLoading = ref(false)
 const errorMessage = ref('')
 const startedAtMs = ref(0)
 const currentIndex = ref(0)
-const remainingSeconds = ref(PRACTICE_DISPLAY_DURATION_SECONDS)
+// 正向计时只在前端展示，交卷时冻结；后端不限时，也不影响交卷校验。
+const elapsedSeconds = ref(0)
 const answerSheetOpen = ref(false)
 
 let timerId: ReturnType<typeof setInterval> | null = null
@@ -63,9 +63,8 @@ function optionBadge(index: number): string {
   return PRACTICE_OPTION_LABELS[index] ?? String.fromCharCode(65 + index)
 }
 
-function optionText(question: PracticeQuestion, option: string): string {
-  if (question.type !== 'TRUE_FALSE_NOT_GIVEN') return option
-  return PRACTICE_TRUE_FALSE_LABELS[option] ?? option
+function judgementLabel(option: string): string {
+  return PRACTICE_JUDGEMENT_LABELS[option] ?? option
 }
 
 function isAnswered(questionId: string): boolean {
@@ -81,9 +80,9 @@ function stopTimer(): void {
 
 function startTimer(): void {
   stopTimer()
-  remainingSeconds.value = PRACTICE_DISPLAY_DURATION_SECONDS
+  elapsedSeconds.value = 0
   timerId = setInterval(() => {
-    if (remainingSeconds.value > 0) remainingSeconds.value -= 1
+    elapsedSeconds.value += 1
   }, 1000)
 }
 
@@ -162,12 +161,9 @@ async function submitPractice() {
       questionId: question.id,
       answer: (answers.value[question.id] ?? '').trim(),
     }))
-    const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAtMs.value) / 1000))
-    result.value = await practiceApi.submitSession(
-      session.value.session.id,
-      payload,
-      elapsedSeconds,
-    )
+    const elapsed = Math.max(1, Math.round((Date.now() - startedAtMs.value) / 1000))
+    result.value = await practiceApi.submitSession(session.value.session.id, payload, elapsed)
+    elapsedSeconds.value = elapsed
     stopTimer()
     viewState.value = PRACTICE_VIEW_STATE.RESULT
   } catch (error) {
@@ -220,7 +216,7 @@ onMounted(loadQuestionSets)
           <div>
             <strong>{{ set.title }}</strong>
             <p class="practice__meta">
-              {{ skillLabel(set.skill) }} · {{ set.level }} · {{ set.questionCount }} 题
+              {{ skillLabel(set.skill) }} · 难度 {{ set.level }} · {{ set.questionCount }} 题
             </p>
           </div>
           <AppButton
@@ -246,7 +242,7 @@ onMounted(loadQuestionSets)
           <h1 id="exam-title" class="exam__title" data-testid="exam-title">{{ activeSetTitle }}</h1>
           <div class="exam__status-right">
             <span class="exam__timer" data-testid="exam-timer">
-              剩余时间 {{ formatElapsedSeconds(remainingSeconds) }}
+              已用 {{ formatElapsedSeconds(elapsedSeconds) }}
             </span>
             <span class="exam__progress" data-testid="exam-progress">
               已答 {{ answeredCount }} / {{ totalQuestions }}
@@ -288,7 +284,13 @@ onMounted(loadQuestionSets)
                 >
                   {{ optionBadge(optionIndex) }}
                 </span>
-                <span class="practice__option-text">{{ optionText(question, option) }}</span>
+                <span class="practice__option-text">
+                  <template v-if="question.type === 'TRUE_FALSE_NOT_GIVEN'">
+                    <span class="practice__option-en">{{ option }}</span>
+                    <span class="practice__option-zh">{{ judgementLabel(option) }}</span>
+                  </template>
+                  <template v-else>{{ option }}</template>
+                </span>
                 <span v-if="isOptionSelected(question, option)" class="practice__option-mark">
                   ✓ 已选
                 </span>
@@ -430,7 +432,7 @@ onMounted(loadQuestionSets)
           <p class="exam-result__answer">
             你的答案：{{ displayAnswer(item.givenAnswer, item.questionId) || '未作答' }}
           </p>
-          <p v-if="!item.correct" class="exam-result__answer">
+          <p class="exam-result__answer">
             正确答案：{{ displayAnswer(item.correctAnswer, item.questionId) }}
           </p>
           <p v-if="item.explanation" class="exam-result__explanation">{{ item.explanation }}</p>
@@ -670,6 +672,24 @@ onMounted(loadQuestionSets)
 .practice__option-text {
   flex: 1 1 auto;
   line-height: 1.6;
+}
+
+.practice__option-en {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.practice__option-zh {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.4;
 }
 
 .practice__option-mark {

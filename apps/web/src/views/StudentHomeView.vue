@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { RouterLink } from 'vue-router'
 
-import AppButton from '../components/AppButton.vue'
 import { roleLabel } from '../constants/roles'
-import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import { EMPTY_PLACEHOLDER, formatTimezone } from '../utils/format'
 
@@ -24,8 +21,6 @@ const learningMetrics = [
   { key: 'speaking', label: '口语' },
 ] as const
 
-const quickActions = ['开始背单词', '阅读训练', '口语练习'] as const
-
 // 登录与注册响应只带 UserSummary，按需向 /me 补全时区等资料，避免账号卡片显示「—」。
 onMounted(() => {
   if (!('timezone' in (auth.user ?? {}))) {
@@ -37,7 +32,6 @@ onMounted(() => {
 <template>
   <main class="student-home">
     <header class="student-home__header">
-      <p class="auth-eyebrow">雅思练习平台</p>
       <h1 class="auth-title">个人学习空间</h1>
     </header>
 
@@ -77,44 +71,6 @@ onMounted(() => {
         </div>
       </div>
       <p class="home-hint">更多学习功能正在准备中</p>
-    </section>
-
-    <section
-      class="home-card"
-      aria-labelledby="practice-entry-title"
-      data-testid="practice-entry-card"
-    >
-      <h2 id="practice-entry-title" class="home-card__title">练习</h2>
-      <p class="home-hint">阅读判断题与单选题已开放，答完立即出分并给出解析。</p>
-      <div class="quick-actions">
-        <RouterLink
-          class="practice-link"
-          :to="ROUTES.STUDENT_PRACTICE"
-          data-testid="practice-entry"
-        >
-          进入练习中心
-        </RouterLink>
-      </div>
-    </section>
-
-    <section
-      class="home-card"
-      aria-labelledby="quick-actions-title"
-      data-testid="quick-actions-card"
-    >
-      <h2 id="quick-actions-title" class="home-card__title">快捷入口</h2>
-      <div class="quick-actions">
-        <AppButton
-          v-for="action in quickActions"
-          :key="action"
-          type="button"
-          disabled
-          title="功能正在准备中，敬请期待"
-          data-testid="quick-action"
-        >
-          {{ action }}
-        </AppButton>
-      </div>
     </section>
   </main>
 </template>
@@ -182,27 +138,5 @@ onMounted(() => {
   margin: 0;
   color: var(--color-text-subtle);
   font-size: 0.88rem;
-}
-
-.quick-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.75rem;
-}
-
-.practice-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.65rem 1rem;
-  color: var(--color-on-accent, #fff);
-  font-weight: 600;
-  text-decoration: none;
-  background: var(--color-accent, #4f46e5);
-  border-radius: var(--radius-md);
-}
-
-.practice-link:hover {
-  background: var(--color-accent-strong, #4338ca);
 }
 </style>

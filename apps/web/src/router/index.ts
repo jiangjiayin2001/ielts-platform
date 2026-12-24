@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 
 import { ROUTES } from '../constants/routes'
-import { homePathForRole, ROLE_ADMIN, type UserRole } from '../constants/roles'
+import { homePathForRole, ROLE_ADMIN, ROLE_STUDENT, type UserRole } from '../constants/roles'
 import { useAuthStore } from '../stores/auth'
 
 declare module 'vue-router' {
@@ -34,21 +34,21 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.STUDENT_HOME,
     name: 'student-home',
     component: () => import('../views/StudentHomeView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
     // 练习页只对学员开放；管理员令牌在后端 /api/v1/practice/** 已被拒绝。
     path: ROUTES.STUDENT_PRACTICE,
     name: 'student-practice',
     component: () => import('../views/PracticeView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
-    // 练习历史与练习页同款守卫：只需登录，后端按令牌限定为本人已交卷记录。
+    // 练习历史与练习页同款守卫：后端按令牌限定为本人已交卷记录。
     path: ROUTES.STUDENT_PRACTICE_HISTORY,
     name: 'student-practice-history',
     component: () => import('../views/PracticeHistoryView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
     path: ROUTES.ADMIN_HOME,
@@ -124,9 +124,9 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       return { path: ROUTES.LOGIN, query: { redirect: to.fullPath } }
     }
 
-    // 前端角色拦截仅用于体验，真正的权限边界在后端（/api/v1/admin/** 要求 ADMIN）。
+    // 前端角色拦截仅用于体验，真正的权限边界在后端；角色不符时整页交给 /403 渲染。
     if (to.meta.requiresRole && auth.role !== to.meta.requiresRole) {
-      return { path: ROUTES.FORBIDDEN }
+      return { path: ROUTES.FORBIDDEN, query: { required: to.meta.requiresRole } }
     }
 
     return true

@@ -1,11 +1,13 @@
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 
 import { ROUTES } from '../constants/routes'
-import { ROLE_ADMIN, ROLE_STUDENT } from '../constants/roles'
+import { ROLE_ADMIN, ROLE_STUDENT, type UserRole } from '../constants/roles'
 import { createAppRouter } from '../router'
 import { useAuthStore } from '../stores/auth'
+import ForbiddenView from '../views/ForbiddenView.vue'
 import { makeSession } from './helpers/mockFetch'
 
 describe('路由守卫', () => {
@@ -54,9 +56,59 @@ describe('路由守卫', () => {
     await router.push(ROUTES.ADMIN_HOME)
     await router.isReady()
     expect(router.currentRoute.value.path).toBe(ROUTES.FORBIDDEN)
+    expect(router.currentRoute.value.query.required).toBe(ROLE_ADMIN)
 
     auth.setSession(makeSession(ROLE_ADMIN))
     await router.push(ROUTES.ADMIN_HOME)
     expect(router.currentRoute.value.path).toBe(ROUTES.ADMIN_HOME)
+  })
+
+  it('ADMIN 访问学员页被拦截到 /403，不会渲染练习页内容', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_ADMIN))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.STUDENT_PRACTICE)
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe(ROUTES.FORBIDDEN)
+    expect(router.currentRoute.value.query.required).toBe(ROLE_STUDENT)
+
+    await router.push(ROUTES.STUDENT_HOME)
+    expect(router.currentRoute.value.path).toBe(ROUTES.FORBIDDEN)
+    expect(router.currentRoute.value.query.required).toBe(ROLE_STUDENT)
+
+    await router.push(ROUTES.STUDENT_PRACTICE_HISTORY)
+    expect(router.currentRoute.value.path).toBe(ROUTES.FORBIDDEN)
+    expect(router.currentRoute.value.query.required).toBe(ROLE_STUDENT)
+  })
+
+  it('无权限页按角色区分文案与返回按钮', async () => {
+    async function mountForbidden(required: UserRole | null, role: UserRole) {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const router = createAppRouter(createMemoryHistory())
+      useAuthStore(pinia).setSession(makeSession(role))
+      await router.push(
+        required ? { path: ROUTES.FORBIDDEN, query: { required } } : { path: ROUTES.FORBIDDEN },
+      )
+      await router.isReady()
+      const wrapper = mount(ForbiddenView, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      return wrapper
+    }
+
+    const studentBlocked = await mountForbidden(ROLE_ADMIN, ROLE_STUDENT)
+    expect(studentBlocked.text()).toContain('这是管理功能，你的账号是学员')
+    expect(studentBlocked.get('a').text()).toBe('回到我的练习')
+    expect(studentBlocked.get('a').attributes('href')).toBe(ROUTES.STUDENT_PRACTICE)
+
+    const adminBlocked = await mountForbidden(ROLE_STUDENT, ROLE_ADMIN)
+    expect(adminBlocked.text()).toContain('这是学员功能，你的账号是管理员')
+    expect(adminBlocked.get('a').text()).toBe('回到管理后台')
+    expect(adminBlocked.get('a').attributes('href')).toBe(ROUTES.ADMIN_HOME)
+
+    const generic = await mountForbidden(null, ROLE_STUDENT)
+    expect(generic.text()).toContain('当前账号无权访问该页面')
+    expect(generic.get('a').text()).toBe('返回首页')
   })
 })
