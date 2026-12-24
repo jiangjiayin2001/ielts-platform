@@ -13,9 +13,9 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V12）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V13）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
 | M1-1 身份与管理员学员管理 | 收尾 | 认证、令牌、限流、管理员学员管理 API + 后台页面已完成；剩 T09 越权测试矩阵 |
-| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表、5 个练习接口、学员练习页（选题→答题→交卷→看分+解析）、E2E 已实测 |
+| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表 + V13 索引、6 个练习接口、学员练习页（选题→答题→交卷→看分+解析）、管理员题库管理页、接口文档页 `/docs`、E2E/冒烟 30 项已实测 |
 | M1-3 起（AI 评分、听力/写作） | 未开始 | 见 `docs/11-ROADMAP.md` |
 
 任务级状态**只看** [`docs/backlog/board.md`](docs/backlog/board.md)，本页不复述。
@@ -44,7 +44,7 @@
 - 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
 - 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
 - `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`
-- Flyway 迁移只增不改，`V1`–`V11` 已冻结，V12 新增练习四表
+- Flyway 迁移只增不改，`V1`–`V11` 已冻结；V12 新增练习四表，V13 补练习历史复合索引
 
 ## 三、尚未实现
 
@@ -127,8 +127,9 @@ docker compose up -d --wait
 docker compose ps
 
 # 5. 访问
-# http://localhost:5173                  Web
+# http://localhost:5173                  Web（127.0.0.1:5173 也可，两端都已放行）
 # http://localhost:5173/api/v1/health    链路连通性
+# http://localhost:5173/docs             接口文档（Swagger UI，只读）
 ```
 
 停止用 `docker compose stop`。**禁止 `docker compose down -v`**，它会删掉 MySQL 数据卷。
@@ -146,7 +147,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-24 实测）：Java `business-api` **180** 例通过；Web **12 文件 / 53** 例通过；`ci:check` 退出码 0。
+当前基线（2026-12-25 实测）：Java `business-api` **232** 例通过；Web **17 文件 / 79** 例通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

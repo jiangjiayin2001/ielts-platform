@@ -35,6 +35,10 @@
 | T19 | 管理员题库管理（后端首批 + 契约） | W1 | T14-3 | DONE | 本次 | `/api/v1/admin/practice` 4 个操作（列表/新建/详情/追加题目）；level 必填 A1–C2、无哨兵值；`QuestionPayloadValidator` 入库前校验 JSON 结构；追加题目锁父行分配 seq、唯一键冲突 409；审计动作 `ADMIN_QUESTION_SET_CREATE`/`ADMIN_QUESTION_CREATE`；契约补 AdminPractice tag + 3 路径 + 10 schema；Java **219** 例 0 失败 |
 | T20 | 对外首页与全站文案去技术术语 | W2 | T06 | DONE | 本次 | `LandingView` 滚动叙事首页（纯 CSS/SVG、`IntersectionObserver` 淡入、进度条、`prefers-reduced-motion` 降级）；根路径改为首页；密码提示改「8–72 个字符（中文算 3 个）」；注册页时区/语言改中文下拉；账号页与后台详情的时区/语言按中文展示；未知错误不再展示 traceId；契约 `scorePercent` 非法 `nullable` 修正；Web 14 文件 / **64 例**通过 |
 | T21 | 管理员题库前端页（列表/新建/详情/追加题目） | W2 | T19 | DONE | 本次 | 列表（防抖搜索、条数、空态、失败重试）+ 新建对话框 + 详情页追加题目（单选动态 A–F、判断三选一、简答、解析、409 自动刷新）；管理员入口卡；Web **16 文件 / 77 例**通过；顺带修真实判分 bug：判断题/标签式单选题按选项标签作答永远判错，改为标签↔原文容忍匹配（Java **223** 例 0 失败），冒烟 30 项全 PASS |
+| T22 | 练习链路性能：索引 + 排序 + 只读事务 | W1 | T18 | DONE | 本次 | V13 建 `practice_sessions(user_id, status, submitted_at, id)` 复合索引，历史查询走索引、免临时表；`selectSubmittedHistory` 去掉 `CASE WHEN` 改 `submitted_at DESC, id DESC` 消除 filesort；`AdminPracticeService.getQuestionSet` 补 `@Transactional(readOnly = true)`；Java **226** 例 0 失败 |
+| T23 | 练习链路性能：题库短缓存 + 交卷复用判分行 | W1 | T22 | DONE | 本次 | `practice/cache/QuestionSetCache`（Redis、TTL 60s、读写与失效全部吞异常降级、空列表也缓存防穿透）；学员列题库命中不查库，管理员建题/加题后主动失效；`buildResult` 增 `answersOverride` 重载，交卷复用刚判分的行、少一次 `findAnswers` 回查；Java **232** 例 0 失败 |
+| T24 | 接口文档页（Swagger UI）与前端静态资源优化 | W2 | T21 | DONE | 本次 | `/docs` 页懒加载 `swagger-ui-dist`（独立 1.8MB chunk），契约唯一来源 `contracts/openapi/platform.yaml`（开发态 Vite 中间件直出，镜像内由 nginx 直出 `no-store`）；管理员入口卡「接口文档」；nginx 开 gzip 且 `/assets/` 保持一年 immutable；实测渲染 **20 个 operation**；Web **17 文件 / 79 例**通过 |
+| FIX-1 | 登录 403「Invalid CORS request」与管理员显示名乱码 | W1 | T07 | DONE | 本次 | 开发态 CORS 只放白名单 `localhost:5173`，用 `127.0.0.1:5173` 打开时登录被 403 拦下、前端显示成「当前账号不能访问这里」→ 改为同时放行 `localhost` 与 `127.0.0.1`；`user_profiles.display_name` 早期经 GBK 传参写成 `?????`，改为「平台管理员」并同步脚本默认值 |
 
 ## 下一迭代（排期待定）
 
@@ -56,9 +60,11 @@
 | L8 | 重建镜像的构建上下文是 `services/java`，易错（docs/07 §5.1） | P2 | 已固化 |
 | L9 | 12 个 Dependabot 分支未评估 | P3 | 维护窗口 |
 | L10 | Actions 免费并发 5，PR 的 CI 结论常未回读 | P2 | 合并前必查 |
-| L11 | 练习历史缺 `(user_id, status, submitted_at)` 索引 | P3 | 数据量小，filesort 风险留观 |
+| L11 | 练习历史缺 `(user_id, status, submitted_at)` 索引 | P3 | 已关闭：T22 由 V13 补复合索引并去掉 `CASE WHEN` 排序 |
 | L12 | `@PreAuthorize` 抛出的 `AccessDeniedException` 无 `@RestControllerAdvice` 映射 | P2 | 过滤链若放松会兜底 500 |
-| L13 | 管理端 `getQuestionSet` 两条查询不在同一事务 | P3 | 极端情况下题数与题目列表可能不一致 |
+| L13 | 管理端 `getQuestionSet` 两条查询不在同一事务 | P3 | 已关闭：T22 补 `@Transactional(readOnly = true)` |
+| L14 | 冒烟脚本每次留下 `e2e+` 学员与「E2E 冒烟题库」，无删除接口只能 SQL 清理 | P3 | 演示库可容忍，生产前补治理脚本 |
+| L15 | 非业务 403（如跨域被拒）也走「当前账号不能访问这里」文案，对零 IT 用户有误导 | P3 | 待产品确认文案与引导按钮 |
 
 ## 变更记录
 
@@ -85,3 +91,7 @@
 | 2026-12-25 | T20 对外首页与文案去术语：滚动叙事 LandingView、密码/时区提示改人话、未知错误不抛 traceId；Web 14 文件 64 例通过 | L1 |
 | 2026-12-25 | T21 管理员题库前端页落地，并修判分容忍匹配（判断题/标签式单选不再永远判错）；Java 223 例、Web 16 文件 77 例、冒烟 30 项全 PASS | L1 |
 | 2026-12-25 | 文档收口：删 `milestones/README.md`（计划快照与现状矛盾）、collab 02/04 并入 05 附录；`docs/04` 冻结口径更新为 V1–V12 | L1 |
+| 2026-12-25 | T22 性能：V13 复合索引 + 历史查询去 filesort + 只读事务，关闭 L11/L13；Java 226 例 0 失败 | L1 |
+| 2026-12-25 | T24 接口文档页：`/docs` 懒加载 Swagger UI、契约由 Vite/nginx 直出、nginx 开 gzip；实测 20 个 operation，Web 17 文件 79 例 | L1 |
+| 2026-12-25 | T23 性能：题库 Redis 短缓存（60s、降级静默）+ 交卷复用判分行；Java **232** 例 0 失败 | L1 |
+| 2026-12-25 | FIX-1：登录 403（开发态 CORS 未放 `127.0.0.1`）+ 管理员显示名乱码；修后 `127.0.0.1:5173` 登录直达 `/admin`，冒烟 30 项全 PASS | L1 |
