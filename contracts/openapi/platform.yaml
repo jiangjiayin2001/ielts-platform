@@ -4,8 +4,13 @@ info:
   title: IELTS Platform Public API
   version: 0.1.0
   description: >-
-    M0-2 public API contract. This contract intentionally contains only the
-    minimal business health endpoint.
+    IELTS SaaS public API contract exposed through the API Gateway. M0 froze the
+    minimal business health endpoint; M1-1 (T01) freezes the authentication and
+    personal space endpoints: register, login, refresh, logout and me.
+    All timestamps are RFC 3339 UTC strings and all IDs are UUID v4 strings.
+    Success envelopes use { data, meta: { traceId } }; errors use
+    { error: { code, message, details, traceId } }.
+    Token strategy is defined by docs/adr/0003-auth-token-strategy.md.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -17,6 +22,10 @@ servers:
 tags:
   - name: System
     description: Operational endpoints exposed through the API Gateway.
+  - name: Auth
+    description: Registration, login, token rotation and revocation.
+  - name: Me
+    description: Current authenticated user and personal space.
 
 paths:
   /api/v1/health:
@@ -70,10 +79,543 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                SERVICE_UNAVAILABLE:
+                  summary: Downstream Business API unavailable
+                  value:
+                    error:
+                      code: SERVICE_UNAVAILABLE
+                      message: The service is temporarily unavailable.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Auth
+      operationId: registerUser
+      summary: Register an account and create its personal space
+      description: >-
+        Registers a user and creates users, user_profiles, tenants
+        (type=PERSONAL), tenant_memberships and the default OWNER role in a
+        single transaction. The password is stored as BCrypt with cost 12.
+        Returns a 15-minute HS256 JWT access token and a 30-day opaque refresh
+        token; the refresh plaintext appears only once and the server stores
+        only its SHA-256 hex digest.
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: learner@example.com
+              password: Ielts2026!
+              displayName: 小明
+              timezone: Asia/Shanghai
+              locale: zh-CN
+      responses:
+        '201':
+          description: Account and personal space created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionEnvelope'
+              example:
+                data:
+                  user:
+                    id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                    email: learner@example.com
+                    displayName: 小明
+                    status: ACTIVE
+                    createdAt: '2026-12-24T08:00:00Z'
+                  tenant:
+                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
+                    name: 小明的个人空间
+                    type: PERSONAL
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3ZjJjOWUxOC0zYjVhLTRkNmYtOWMyMS0wYThlNWIxZDRmMzMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+                  accessTokenExpiresIn: 900
+                  refreshToken: 8Kx7mPq2Rv9Tn4Ws3Yz6Ab1Cd0Ef5Gh7Jk8Lm2Np4Q
+                  refreshTokenExpiresAt: '2027-01-23T08:00:00Z'
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '409':
+          $ref: '#/components/responses/EmailAlreadyExists'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Auth
+      operationId: loginUser
+      summary: Authenticate with email and password
+      description: >-
+        Verifies the password with BCrypt (cost 12) and issues a new access /
+        refresh token pair plus the user's personal tenant. Unknown email and
+        wrong password MUST return the same status, the same code
+        INVALID_CREDENTIALS and the same message to prevent account enumeration.
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: learner@example.com
+              password: Ielts2026!
+      responses:
+        '200':
+          description: Authentication succeeded.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionEnvelope'
+              example:
+                data:
+                  user:
+                    id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                    email: learner@example.com
+                    displayName: 小明
+                    status: ACTIVE
+                    createdAt: '2026-12-24T08:00:00Z'
+                  tenant:
+                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
+                    name: 小明的个人空间
+                    type: PERSONAL
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3ZjJjOWUxOC0zYjVhLTRkNmYtOWMyMS0wYThlNWIxZDRmMzMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+                  accessTokenExpiresIn: 900
+                  refreshToken: 3Lm9Qw7Er2Ty6Ui1Op5As8Df4Gh0Jk6Nz1Xc5Vb8Mq2W
+                  refreshTokenExpiresAt: '2027-01-23T08:00:00Z'
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - Auth
+      operationId: refreshAuthToken
+      summary: Rotate the refresh token and issue a new access token
+      description: >-
+        Exchanges a valid opaque refresh token for a new access / refresh token
+        pair. The old refresh token is revoked immediately (replaced_by points to
+        the new token) and all tokens in the chain share the same familyId. If a
+        revoked or already-rotated refresh token is presented again (reuse
+        detection), the entire token family is revoked and TOKEN_REVOKED is
+        returned. The refresh token is carried in the JSON body, never in the URL.
+        Rotation MUST be atomic: a conditional update guarded by the unique index
+        on token_hash (WHERE revoked_at IS NULL) ensures the same old token can be
+        consumed only once; under concurrency the second request is handled as
+        reuse detection and revokes the entire family.
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: 8Kx7mPq2Rv9Tn4Ws3Yz6Ab1Cd0Ef5Gh7Jk8Lm2Np4Q
+      responses:
+        '200':
+          description: Token pair rotated successfully.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensEnvelope'
+              example:
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3ZjJjOWUxOC0zYjVhLTRkNmYtOWMyMS0wYThlNWIxZDRmMzMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+                  accessTokenExpiresIn: 900
+                  refreshToken: 5Rt8Yy2Uu7Io4Pa9Sd1Fg6Hj3Kl0Zx7Cv2Bn4Mq9Ws3E
+                  refreshTokenExpiresAt: '2027-01-23T08:15:00Z'
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          description: Refresh token expired, revoked, or detected as reused.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                TOKEN_EXPIRED:
+                  summary: Refresh token is past its 30-day expiry
+                  value:
+                    error:
+                      code: TOKEN_EXPIRED
+                      message: The refresh token has expired.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+                TOKEN_REVOKED:
+                  summary: Token revoked or reuse detected (whole family revoked)
+                  value:
+                    error:
+                      code: TOKEN_REVOKED
+                      message: The refresh token has been revoked.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Auth
+      operationId: logoutUser
+      summary: Revoke the refresh token family
+      description: >-
+        Requires Authorization: Bearer <accessToken> and revokes the family that
+        owns the refreshToken in the JSON body. Idempotent: repeating logout by
+        the same authenticated user with an already-revoked refreshToken still
+        returns 204. Tokens are sent in the header/body, never in the URL.
+        The submitted refreshToken MUST belong to the current Bearer identity;
+        otherwise return 401 UNAUTHORIZED without disclosing whether the token
+        exists or whom it belongs to. Idempotency boundary: repeated logout by
+        the same user still returns 204; a token belonging to another user always
+        returns 401, never 204.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+            example:
+              refreshToken: 5Rt8Yy2Uu7Io4Pa9Sd1Fg6Hj3Kl0Zx7Cv2Bn4Mq9Ws3E
+      responses:
+        '204':
+          description: Refresh token family revoked (idempotent, no response body).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/me:
+    get:
+      tags:
+        - Me
+      operationId: getCurrentUser
+      summary: Get the current user, personal space, roles and permissions
+      description: >-
+        Returns the authenticated user, their personal tenant, role codes and
+        effective permission codes. 403 is intentionally not used because this
+        endpoint has no cross-resource authorization scenario.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Current user profile and personal space.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeEnvelope'
+              example:
+                data:
+                  user:
+                    id: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                    email: learner@example.com
+                    displayName: 小明
+                    status: ACTIVE
+                    timezone: Asia/Shanghai
+                    locale: zh-CN
+                    createdAt: '2026-12-24T08:00:00Z'
+                  tenant:
+                    id: 2c1f8a44-9d7b-4e30-b6a1-5c9e0f2d7a11
+                    name: 小明的个人空间
+                    type: PERSONAL
+                  roles:
+                    - OWNER
+                  permissions: []
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '401':
+          description: Missing, invalid, or expired Bearer access token.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                UNAUTHORIZED:
+                  summary: Missing or invalid Bearer access token
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: Authentication is required.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+                TOKEN_EXPIRED:
+                  summary: Access token past its 15-minute expiry
+                  value:
+                    error:
+                      code: TOKEN_EXPIRED
+                      message: The access token has expired.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
 
 security: []
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        HS256 JWT access token valid for 900 seconds (15 minutes), issued by
+        register or login. Claims: sub=userId, tid=tenantId, jti, iat, exp,
+        iss=ielts-platform, aud=ielts-web.
+
+  parameters:
+    RequestIdHeaderParam:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: >-
+        Optional request correlation ID. Invalid or missing values are replaced
+        by the Gateway with a generated ID.
+      schema:
+        $ref: '#/components/schemas/RequestId'
+
+  headers:
+    RequestIdHeader:
+      description: Correlation ID associated with the request.
+      schema:
+        $ref: '#/components/schemas/RequestId'
+    TraceIdHeader:
+      description: Trace ID associated with the request.
+      schema:
+        $ref: '#/components/schemas/TraceId'
+    CacheControlNoStore:
+      description: Authentication responses must not be cached.
+      schema:
+        type: string
+        const: no-store
+    RetryAfterHeader:
+      description: Minimum number of seconds the client must wait before retrying.
+      schema:
+        type: integer
+        minimum: 1
+      example: 60
+
+  responses:
+    BadRequestValidation:
+      description: Request body failed validation.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            VALIDATION_ERROR:
+              summary: Field-level validation error
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: The request is invalid.
+                  details:
+                    - field: password
+                      reason: Must be between 8 and 72 bytes.
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    EmailAlreadyExists:
+      description: Email is already registered.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            EMAIL_ALREADY_EXISTS:
+              summary: Duplicate registration attempt
+              value:
+                error:
+                  code: EMAIL_ALREADY_EXISTS
+                  message: This email is already registered.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    InvalidCredentials:
+      description: >-
+        Unknown email or wrong password. Both cases MUST return identical status,
+        code and message.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            INVALID_CREDENTIALS:
+              summary: Unknown email or wrong password (indistinguishable)
+              value:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Invalid email or password.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    Unauthorized:
+      description: Missing or invalid Bearer access token.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            UNAUTHORIZED:
+              summary: Authentication required
+              value:
+                error:
+                  code: UNAUTHORIZED
+                  message: Authentication is required.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    RateLimited:
+      description: Rate limit exceeded for this IP and/or email; retry after Retry-After seconds.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfterHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            RATE_LIMITED:
+              summary: Too many authentication attempts
+              value:
+                error:
+                  code: RATE_LIMITED
+                  message: Too many requests. Please try again later.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    InternalError:
+      description: Unexpected server error; no internal details are disclosed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            INTERNAL_ERROR:
+              summary: Unhandled server error
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: An unexpected error occurred.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+
   schemas:
     RequestId:
       type: string
@@ -82,6 +624,75 @@ components:
       pattern: '^[A-Za-z0-9._:-]+$'
       examples:
         - b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+
+    TraceId:
+      type: string
+      minLength: 16
+      maxLength: 32
+      pattern: '^[A-Fa-f0-9]{16}([A-Fa-f0-9]{16})?$'
+      description: 32-character lowercase hex trace ID generated by the Gateway.
+      examples:
+        - b3b8f63f9c4e4a12a8d72f8e75a59f31
+
+    UtcDateTime:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$'
+      description: RFC 3339 UTC timestamp string (always ends with Z).
+      examples:
+        - '2026-12-24T08:00:00Z'
+
+    Uuid:
+      type: string
+      format: uuid
+      description: UUID v4 string.
+      examples:
+        - 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+
+    Email:
+      type: string
+      format: email
+      minLength: 3
+      maxLength: 255
+      examples:
+        - learner@example.com
+
+    Locale:
+      type: string
+      enum:
+        - zh-CN
+        - en-US
+      default: zh-CN
+      examples:
+        - zh-CN
+
+    UserStatus:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: Server-managed account status (e.g. ACTIVE).
+      examples:
+        - ACTIVE
+
+    TenantType:
+      type: string
+      enum:
+        - PERSONAL
+        - ORG
+      examples:
+        - PERSONAL
+
+    RefreshTokenValue:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_-]+$'
+      description: >-
+        Opaque refresh token: 32 bytes from SecureRandom encoded as unpadded
+        Base64URL (43 characters). Plaintext appears only in the issuing
+        response; the server stores only its SHA-256 hex digest.
+      examples:
+        - 8Kx7mPq2Rv9Tn4Ws3Yz6Ab1Cd0Ef5Gh7Jk8Lm2Np4Q
 
     ApiMeta:
       type: object
@@ -118,7 +729,28 @@ components:
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
-    Error:
+    ErrorCode:
+      type: string
+      description: >-
+        Stable machine-readable error code. VALIDATION_ERROR, EMAIL_ALREADY_EXISTS,
+        INVALID_CREDENTIALS, UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_REVOKED,
+        RATE_LIMITED and INTERNAL_ERROR are the fixed M1-1 set;
+        SERVICE_UNAVAILABLE is reserved exclusively for the /api/v1/health 503
+        response from M0 and must not be reused by new endpoints.
+      enum:
+        - VALIDATION_ERROR
+        - EMAIL_ALREADY_EXISTS
+        - INVALID_CREDENTIALS
+        - UNAUTHORIZED
+        - TOKEN_EXPIRED
+        - TOKEN_REVOKED
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+      examples:
+        - VALIDATION_ERROR
+
+    ApiError:
       type: object
       additionalProperties: false
       required:
@@ -128,13 +760,16 @@ components:
         - traceId
       properties:
         code:
-          type: string
-          const: SERVICE_UNAVAILABLE
+          $ref: '#/components/schemas/ErrorCode'
         message:
           type: string
           minLength: 1
+          description: >-
+            User-facing message; must not contain SQL, internal class names,
+            stack traces, secrets or tokens.
         details:
           type: array
+          description: Optional structured details such as field-level validation errors.
           items:
             type: object
             additionalProperties: true
@@ -149,4 +784,265 @@ components:
         - error
       properties:
         error:
-          $ref: '#/components/schemas/Error'
+          $ref: '#/components/schemas/ApiError'
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+        - displayName
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          description: 8-72 bytes UTF-8; stored as BCrypt with cost 12.
+          examples:
+            - Ielts2026!
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+          examples:
+            - 小明
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          default: Asia/Shanghai
+          description: IANA time zone name.
+          examples:
+            - Asia/Shanghai
+        locale:
+          $ref: '#/components/schemas/Locale'
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          type: string
+          minLength: 1
+          maxLength: 72
+          description: Password to verify with BCrypt (cost 12).
+          examples:
+            - Ielts2026!
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          $ref: '#/components/schemas/RefreshTokenValue'
+
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          $ref: '#/components/schemas/RefreshTokenValue'
+
+    UserSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        email:
+          $ref: '#/components/schemas/Email'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    TenantSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - type
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples:
+            - 小明的个人空间
+        type:
+          $ref: '#/components/schemas/TenantType'
+
+    AuthTokens:
+      type: object
+      additionalProperties: false
+      required:
+        - accessToken
+        - accessTokenExpiresIn
+        - refreshToken
+        - refreshTokenExpiresAt
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+          description: HS256 JWT with sub, tid, jti, iat, exp, iss and aud claims.
+        accessTokenExpiresIn:
+          type: integer
+          const: 900
+          description: Access token lifetime in seconds (15 minutes).
+        refreshToken:
+          $ref: '#/components/schemas/RefreshTokenValue'
+        refreshTokenExpiresAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+        - tenant
+        - accessToken
+        - accessTokenExpiresIn
+        - refreshToken
+        - refreshTokenExpiresAt
+      properties:
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        tenant:
+          $ref: '#/components/schemas/TenantSummary'
+        accessToken:
+          type: string
+          minLength: 1
+          description: HS256 JWT with sub, tid, jti, iat, exp, iss and aud claims.
+        accessTokenExpiresIn:
+          type: integer
+          const: 900
+          description: Access token lifetime in seconds (15 minutes).
+        refreshToken:
+          $ref: '#/components/schemas/RefreshTokenValue'
+        refreshTokenExpiresAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    MeUser:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - timezone
+        - locale
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        email:
+          $ref: '#/components/schemas/Email'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: IANA time zone name.
+        locale:
+          $ref: '#/components/schemas/Locale'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    MeResponse:
+      type: object
+      additionalProperties: false
+      description: The data object of GET /api/v1/me.
+      required:
+        - user
+        - tenant
+        - roles
+        - permissions
+      properties:
+        user:
+          $ref: '#/components/schemas/MeUser'
+        tenant:
+          $ref: '#/components/schemas/TenantSummary'
+        roles:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          examples:
+            - - OWNER
+        permissions:
+          type: array
+          description: Effective permission codes resolved from the membership roles.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+          examples:
+            - []
+
+    AuthSessionEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AuthSession'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AuthTokensEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AuthTokens'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    MeEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/MeResponse'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
