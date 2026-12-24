@@ -401,6 +401,7 @@ corepack pnpm ci:check
 | 文件 | 作用 |
 |---|---|
 | `AGENTS.md` | 所有 agent 的协作规则与写权限 |
+| `docs/README.md` | 文档导航与状态表（新增文档必须先在此登记） |
 | `docs/12-MULTI-AGENT-WORKFLOW.md` | 本文件，流程总说明 |
 | `docs/backlog/board.md` | 任务看板（唯一状态源） |
 | `docs/backlog/M1-1-auth.md` | 首批可执行任务卡 |

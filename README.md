@@ -514,23 +514,15 @@ Gateway 或 Business API 未启动时，Vite 代理请求会失败或返回 503�
 
 ## 文档
 
-- `CODEX.md`：Codex 开发约束
-- `docs/01-PROJECT-CHARTER.md`：项目章程
-- `docs/02-PRD.md`：产品需求
-- `docs/03-ARCHITECTURE.md`：系统架构
-- `docs/04-DATABASE-DESIGN.md`：数据库设计
-- `docs/05-API-CONTRACTS.md`：API 契约
-- `docs/06-SECURITY.md`：安全要求
-- `docs/07-DEV-ENVIRONMENT.md`：本地开发环境
-- `docs/08-ALIYUN-DEPLOYMENT.md`：阿里云部署
-- `docs/09-ASYNC-AI-WORKFLOWS.md`：异步 AI 工作流
-- `docs/10-TESTING-QUALITY.md`：测试与质量
-- `docs/11-ROADMAP.md`：实施路线
-- `docs/12-MULTI-AGENT-WORKFLOW.md`：多智能体协作开发流程
-- `docs/13-BRANCHING-AND-ENVIRONMENTS.md`：分支模型、环境与发布规范
-- `docs/backlog/board.md`：任务看板
+**入口：[`docs/README.md`](docs/README.md)** —— 按"我想干什么"索引全部文档，并标注每篇的状态（有效 / 冻结 / 规划 / 历史）。
+
+- `docs/README.md`：文档导航与状态表（先看这个，不必逐篇翻）
 - `AGENTS.md`：AI agent 协作与写权限规则
-- `docs/adr/`：架构决策记录
+- `CODEX.md`：Codex 开发约束
+- `contracts/openapi/platform.yaml`：API 契约唯一事实源
+- `docs/backlog/board.md`：任务状态唯一事实源
+- `docs/adr/`：架构决策记录（0001–0003）
+- `docs/milestones/`：M0 历史归档，只读，不代表现状
 
 ## 重要说明
 

@@ -9,10 +9,12 @@
 
 1. 本文件 `AGENTS.md`
 2. `CODEX.md`
-3. `docs/11-ROADMAP.md`（当前阶段）
-4. 自己的任务卡（`docs/backlog/` 下）
-5. 任务涉及领域文档：`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/10-TESTING-QUALITY.md`
-6. `contracts/openapi/platform.yaml`（接口契约）
+3. `docs/README.md`（文档导航：每篇的状态与写权限，避免把"规划"当"现状"）
+4. `docs/backlog/board.md`（当前迭代状态）+ `docs/11-ROADMAP.md`（阶段目标）
+5. 自己的任务卡（`docs/backlog/` 下）
+6. 任务涉及领域文档：`docs/03-ARCHITECTURE.md`、`docs/04-DATABASE-DESIGN.md`、`docs/05-API-CONTRACTS.md`、`docs/06-SECURITY.md`、`docs/10-TESTING-QUALITY.md`
+7. `contracts/openapi/platform.yaml`（接口契约）
+8. 决策背景：`docs/adr/`（已 Accepted 的决策不得擅自推翻）
 
 禁止只读任务卡就开始写代码。
 
