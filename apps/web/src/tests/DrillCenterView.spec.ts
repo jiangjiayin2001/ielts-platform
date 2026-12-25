@@ -188,10 +188,12 @@ describe('题型精练 DrillCenterView', () => {
     const rows = wrapper.findAll('[data-testid="drill-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].get('[data-testid="drill-row-title"]').text()).toBe('Part 1 · 听力 Part 1')
-    expect(rows[0].get('[data-testid="drill-row-attempts"]').text()).toBe(
-      `练过 2 次 · 最近 ${formatDateTime('2026-12-25T02:11:00Z')}`,
+    expect(rows[0].get('[data-testid="drill-row-attempts"]').text()).toContain('练过 2 次')
+    expect(rows[0].get('[data-testid="drill-row-attempts-time"]').text()).toBe(
+      formatDateTime('2026-12-25T02:11:00Z'),
     )
-    expect(rows[0].get('[data-testid="drill-row-last-result"]').text()).toBe('3 / 10 · 30%')
+    expect(rows[0].get('[data-testid="drill-row-last-result"]').text()).toContain('3 / 10')
+    expect(rows[0].get('[data-testid="drill-row-last-result-percent"]').text()).toBe('30%')
 
     const doneDetail = rows[0].get('[data-testid="drill-detail"]')
     expect(doneDetail.attributes('disabled')).toBeUndefined()
@@ -199,6 +201,8 @@ describe('题型精练 DrillCenterView', () => {
     expect(newDetail.attributes('disabled')).toBeDefined()
     expect(rows[1].get('[data-testid="drill-row-attempts"]').text()).toBe('—')
     expect(rows[1].get('[data-testid="drill-row-last-result"]').text()).toBe('—')
+    expect(rows[1].find('[data-testid="drill-row-attempts-time"]').exists()).toBe(false)
+    expect(rows[1].find('[data-testid="drill-row-last-result-percent"]').exists()).toBe(false)
 
     await doneDetail.trigger('click')
     await flushPromises()

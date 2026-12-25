@@ -78,7 +78,6 @@ export const DRILL_TEXT = {
   inProgressAttempts: '有进行中的练习',
   attemptsUnit: '次',
   attemptsPrefix: '练过 ',
-  recentPrefix: ' · 最近 ',
   answerPrefix: '答对 ',
   pendingResult: '待评分',
   fallbackTitle: '未命名题组',
@@ -132,30 +131,37 @@ export function compareDrillSets(a: QuestionSetSummary, b: QuestionSetSummary): 
   return diff !== 0 ? diff : a.title.localeCompare(b.title, 'zh-Hans-CN')
 }
 
-export function drillAttemptsText(
-  source: QuestionSetSummary | number | undefined,
-  lastSubmittedAt?: string | null,
-): string {
-  const attempts = typeof source === 'number' ? source : source?.attempts
-  const submittedAt = typeof source === 'number' ? lastSubmittedAt : source?.lastResult?.submittedAt
-  const count = typeof attempts === 'number' && attempts > 0 ? attempts : 0
-  if (count === 0) {
-    if (typeof source !== 'number' && source?.inProgressSessionId) {
-      return DRILL_TEXT.inProgressAttempts
-    }
-    return EMPTY_PLACEHOLDER
-  }
-  const recent = submittedAt ? `${DRILL_TEXT.recentPrefix}${formatDateTime(submittedAt)}` : ''
-  return `${DRILL_TEXT.attemptsPrefix}${count} ${DRILL_TEXT.attemptsUnit}${recent}`
+function drillAttemptsCount(set: QuestionSetSummary): number {
+  return typeof set.attempts === 'number' && set.attempts > 0 ? set.attempts : 0
 }
 
-export function drillLastResultText(set: QuestionSetSummary): string {
-  const lastResult: PracticeDrillLastResult | null | undefined = set.lastResult
-  if (lastResult) {
-    const percentText =
-      lastResult.percent === null ? DRILL_TEXT.pendingResult : `${lastResult.percent}%`
-    return `${lastResult.correct} / ${lastResult.total} · ${percentText}`
+/** 列表行「练习记录」主行：只放练习次数，最近时间另起一行展示，避免中文按字竖排折行。 */
+export function drillAttemptsCountText(set: QuestionSetSummary): string {
+  const count = drillAttemptsCount(set)
+  if (count === 0) {
+    return set.inProgressSessionId ? DRILL_TEXT.inProgressAttempts : EMPTY_PLACEHOLDER
   }
+  return `${DRILL_TEXT.attemptsPrefix}${count} ${DRILL_TEXT.attemptsUnit}`
+}
+
+/** 列表行「练习记录」副行：最近一次提交时间，没有记录时为空串。 */
+export function drillAttemptsTimeText(set: QuestionSetSummary): string {
+  const submittedAt = set.lastResult?.submittedAt
+  if (drillAttemptsCount(set) === 0 || !submittedAt) return ''
+  return formatDateTime(submittedAt)
+}
+
+/** 列表行「上次成绩」主行：对题数 / 总题数。 */
+export function drillLastResultScoreText(set: QuestionSetSummary): string {
+  const lastResult: PracticeDrillLastResult | null | undefined = set.lastResult
+  if (lastResult) return `${lastResult.correct} / ${lastResult.total}`
   if (set.inProgressSessionId) return DRILL_TEXT.inProgressResult
   return EMPTY_PLACEHOLDER
+}
+
+/** 列表行「上次成绩」副行：正确率，未评分时显示「待评分」。 */
+export function drillLastResultPercentText(set: QuestionSetSummary): string {
+  const lastResult: PracticeDrillLastResult | null | undefined = set.lastResult
+  if (!lastResult) return ''
+  return lastResult.percent === null ? DRILL_TEXT.pendingResult : `${lastResult.percent}%`
 }

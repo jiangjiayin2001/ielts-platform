@@ -19,11 +19,13 @@ import {
   DRILL_SKILL_ICONS,
   DRILL_STATUS_OPTIONS,
   DRILL_TEXT,
-  drillAttemptsText,
+  drillAttemptsCountText,
+  drillAttemptsTimeText,
   drillGroupKey,
   drillGroupTitle,
   compareDrillSets,
-  drillLastResultText,
+  drillLastResultPercentText,
+  drillLastResultScoreText,
   drillModeLabel,
   drillRowTitle,
   drillSkillLabel,
@@ -425,13 +427,22 @@ onMounted(() => {
 
           <div class="drill-table-wrap">
             <table class="drill-table">
+              <colgroup>
+                <col class="drill-col--set" />
+                <col class="drill-col--scene" />
+                <col class="drill-col--attempts" />
+                <col class="drill-col--result" />
+                <col class="drill-col--actions" />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col">{{ DRILL_TEXT.columnSet }}</th>
                   <th scope="col">{{ DRILL_TEXT.columnScene }}</th>
                   <th scope="col">{{ DRILL_TEXT.columnAttempts }}</th>
                   <th scope="col">{{ DRILL_TEXT.columnLastResult }}</th>
-                  <th scope="col">{{ DRILL_TEXT.columnActions }}</th>
+                  <th scope="col" class="drill-col--actions">
+                    {{ DRILL_TEXT.columnActions }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -448,19 +459,39 @@ onMounted(() => {
                     </span>
                   </td>
                   <td data-label="场景">
-                    <span data-testid="drill-row-scene">{{ rowSceneText(set) }}</span>
+                    <span class="drill-row__scene" data-testid="drill-row-scene">
+                      {{ rowSceneText(set) }}
+                    </span>
                   </td>
                   <td data-label="练习记录">
-                    <span data-testid="drill-row-attempts">
-                      {{ drillAttemptsText(set) }}
+                    <span class="drill-row__meta" data-testid="drill-row-attempts">
+                      <span class="drill-row__meta-main">
+                        {{ drillAttemptsCountText(set) }}
+                      </span>
+                      <span
+                        v-if="drillAttemptsTimeText(set)"
+                        class="drill-row__meta-sub"
+                        data-testid="drill-row-attempts-time"
+                      >
+                        {{ drillAttemptsTimeText(set) }}
+                      </span>
                     </span>
                   </td>
                   <td data-label="上次成绩">
-                    <span data-testid="drill-row-last-result">
-                      {{ drillLastResultText(set) }}
+                    <span class="drill-row__meta" data-testid="drill-row-last-result">
+                      <span class="drill-row__meta-main">
+                        {{ drillLastResultScoreText(set) }}
+                      </span>
+                      <span
+                        v-if="drillLastResultPercentText(set)"
+                        class="drill-row__meta-sub"
+                        data-testid="drill-row-last-result-percent"
+                      >
+                        {{ drillLastResultPercentText(set) }}
+                      </span>
                     </span>
                   </td>
-                  <td data-label="操作">
+                  <td data-label="操作" class="drill-col--actions">
                     <div class="drill-row__actions">
                       <button
                         type="button"
@@ -733,15 +764,32 @@ onMounted(() => {
 
 .drill-table {
   width: 100%;
-  min-width: 640px;
+  min-width: 720px;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.92rem;
 }
 
+.drill-col--scene {
+  width: 84px;
+}
+
+.drill-col--attempts {
+  width: 112px;
+}
+
+.drill-col--result {
+  width: 96px;
+}
+
+.drill-col--actions {
+  width: 236px;
+}
+
 .drill-table th,
 .drill-table td {
-  padding: 0.7rem 0.6rem;
+  padding: 0.8rem 0.5rem;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
@@ -751,36 +799,76 @@ onMounted(() => {
   color: var(--color-text-subtle);
   font-size: 0.82rem;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.drill-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.drill-row:hover td {
+  background: var(--color-surface-muted);
 }
 
 .drill-row__title {
+  display: block;
   color: var(--color-text);
   font-weight: 600;
+  line-height: 1.45;
+}
+
+.drill-row__scene {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.drill-row__meta {
+  display: grid;
+  gap: 0.1rem;
+  white-space: nowrap;
+}
+
+.drill-row__meta-main {
+  color: var(--color-text);
+}
+
+.drill-row__meta-sub {
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
 }
 
 .drill-row__actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
 }
 
 .drill-action {
-  min-height: 44px;
-  padding: 0.5rem 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  min-height: 36px;
+  padding: 0 0.75rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   color: var(--color-primary);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  cursor: pointer;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.drill-action:hover:not(:disabled) {
+  border-color: var(--color-primary);
 }
 
 .drill-action:disabled {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
   color: var(--color-text-subtle);
   cursor: not-allowed;
-  opacity: 0.6;
 }
 
 .drill-action--primary {
@@ -789,8 +877,9 @@ onMounted(() => {
   color: #ffffff;
 }
 
-.drill-action--primary:hover {
+.drill-action--primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 
 @media (max-width: 899px) {
@@ -834,6 +923,30 @@ onMounted(() => {
     color: var(--color-text-subtle);
     font-size: 0.82rem;
     font-weight: 600;
+  }
+
+  /* 窄屏下题组名单独占一行，不再和其它字段挤在同一行。 */
+  .drill-table td:first-child {
+    padding-bottom: 0.45rem;
+    border-bottom: 1px dashed var(--color-border);
+  }
+
+  .drill-table td:first-child::before {
+    content: none;
+  }
+
+  .drill-row__scene,
+  .drill-row__meta {
+    text-align: right;
+  }
+
+  .drill-row__meta {
+    justify-items: end;
+  }
+
+  .drill-row__actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 }
 </style>
