@@ -44,14 +44,8 @@ const MODE_LABELS: Record<VocabularyStudyMode, string> = {
   SPELLING: '拼写',
   FLASHCARD: '单词卡',
 }
-const RATINGS: { value: FsrsRating; label: string; hint: string }[] = [
-  { value: 'AGAIN', label: '忘了', hint: '1' },
-  { value: 'HARD', label: '有点难', hint: '2' },
-  { value: 'GOOD', label: '记得', hint: '3' },
-  { value: 'EASY', label: '太简单', hint: '4' },
-]
+/** 卡片只留一个「记住了」按钮：答对按记得记，答错按忘了记，具体档位交给 FSRS 自己算。 */
 const RETENTION_OPTIONS = [0.8, 0.85, 0.9, 0.95]
-/** 每日新词数量的常用档位；档位之外用「自定义」手填 5–200。 */
 const NEW_PER_DAY_PRESETS = [10, 20, 50, 100, 150, 200]
 const MIN_NEW_PER_DAY = 5
 const MAX_NEW_PER_DAY = 200
@@ -82,7 +76,6 @@ const isLoading = ref(true)
 const loadError = ref('')
 const actionError = ref('')
 const isSubmitting = ref(false)
-const pendingRating = ref<FsrsRating | null>(null)
 const selectedOption = ref<string | null>(null)
 const spellingInput = ref('')
 const spellingChecked = ref(false)
@@ -436,24 +429,28 @@ function scheduleRetry(item: VocabularyStudyItem, usedMode: VocabularyStudyMode)
   }
 }
 
-async function submitRating(rating: FsrsRating): Promise<void> {
+/** 一个按钮走到底：客观题答对＝记得，答错＝忘了；单词卡翻面后点「记住了」即为记得。 */
+const answerRating = computed<FsrsRating>(() =>
+  currentMode.value === 'FLASHCARD' || selectedCorrect.value ? 'GOOD' : 'AGAIN',
+)
+const nextButtonLabel = computed(() =>
+  currentMode.value === 'FLASHCARD' || selectedCorrect.value ? '记住了' : '下一个',
+)
+
+async function advance(): Promise<void> {
   const item = currentItem.value
   if (!item || isSubmitting.value || !hasAnswered.value) return
   isSubmitting.value = true
-  pendingRating.value = rating
   actionError.value = ''
   const mode = currentMode.value
+  const rating = answerRating.value
   const elapsedMs = Math.max(0, Date.now() - cardStartedAt.value)
-  const correct =
-    mode === 'FLASHCARD' ? rating === 'GOOD' || rating === 'EASY' : selectedCorrect.value
-  // 客观答错、或自己点了「忘了」，都算没过关，稍后换题型再练一次。
-  const needsRetry =
-    mode === 'FLASHCARD' ? rating === 'AGAIN' : !selectedCorrect.value || rating === 'AGAIN'
+  const correct = mode === 'FLASHCARD' || selectedCorrect.value
   try {
     await answerVocabularyStudy({ wordId: item.wordId, rating, mode, elapsedMs })
     answeredCount.value += 1
     if (correct) correctCount.value += 1
-    if (needsRetry) {
+    if (!correct) {
       scheduleRetry(item, mode)
     } else {
       retryWordIds.value = retryWordIds.value.filter((id) => id !== item.wordId)
@@ -465,7 +462,6 @@ async function submitRating(rating: FsrsRating): Promise<void> {
     actionError.value = toErrorMessage(error)
   } finally {
     isSubmitting.value = false
-    pendingRating.value = null
   }
 }
 
@@ -543,10 +539,10 @@ function onKeydown(event: KeyboardEvent): void {
     return
   }
   if (!hasAnswered.value || !currentItem.value) return
-  const rating = RATINGS.find((entry) => entry.hint === event.key)
-  if (rating) {
+  // 答完直接按回车/空格进入下一张，不用去点按钮。
+  if (event.key === 'Enter') {
     event.preventDefault()
-    void submitRating(rating.value)
+    void advance()
   }
 }
 
@@ -975,24 +971,17 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="hasAnswered" class="study-ratings" data-testid="study-ratings">
-            <p class="study-ratings__label">你觉得刚才记得怎么样？点一下进入下一张</p>
-            <div class="study-ratings__buttons">
-              <AppButton
-                v-for="rating in RATINGS"
-                :key="rating.value"
-                type="button"
-                :variant="rating.value === 'GOOD' ? 'primary' : 'secondary'"
-                class="study-rating-button"
-                :loading="pendingRating === rating.value"
-                :disabled="isSubmitting"
-                :data-testid="`rating-${rating.value}`"
-                @click="submitRating(rating.value)"
-              >
-                <span>{{ rating.label }}</span>
-                <span class="study-rating__key" aria-hidden="true">{{ rating.hint }}</span>
-              </AppButton>
-            </div>
+          <div v-if="hasAnswered" class="study-actions" data-testid="study-actions">
+            <AppButton
+              type="button"
+              class="study-next-button"
+              :loading="isSubmitting"
+              :disabled="isSubmitting"
+              data-testid="study-next"
+              @click="advance"
+            >
+              {{ nextButtonLabel }}
+            </AppButton>
           </div>
         </article>
 
@@ -1706,36 +1695,15 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
-.study-ratings {
+.study-actions {
   display: grid;
-  gap: var(--space-2);
 }
 
-.study-ratings__label {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.85rem;
-  text-align: center;
-}
-
-.study-ratings__buttons {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.study-rating__key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  margin-left: 0.3rem;
-  padding: 0 0.2rem;
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  color: var(--color-text-subtle);
-  font-size: 0.7rem;
+/* 一个按钮走到底：答完就点它进下一张。 */
+.study-next-button {
+  width: 100%;
+  min-height: 2.9rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 
@@ -1883,10 +1851,6 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .study-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .study-ratings__buttons {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

@@ -266,13 +266,13 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="study-meaning-cn"]').text()).toContain('益处；好处')
     expect(wrapper.findAll('.study-option')).toHaveLength(4)
-    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-actions"]')).toHaveLength(0)
 
     await wrapper.get('[data-testid="study-choice-word-1"]').trigger('click')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
-    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-actions"]')).toHaveLength(1)
 
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(scenario.answerBodies).toHaveLength(1)
@@ -298,7 +298,7 @@ describe('今日学习页 VocabularyView', () => {
 
     await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答错了')
-    await wrapper.get('[data-testid="rating-AGAIN"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(scenario.answerBodies[0]).toMatchObject({
@@ -335,14 +335,14 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
     await wrapper.get('.study-spelling-form').trigger('submit')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
-    // 检查过之后按钮收起来，只留评分按钮，避免同一个动作摆两次。
+    // 检查过之后按钮收起来，只留「记住了」，避免同一个动作摆两次。
     expect(wrapper.findAll('[data-testid="study-check-spelling"]')).toHaveLength(0)
 
-    await wrapper.get('[data-testid="rating-HARD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
     expect(scenario.answerBodies[0]).toMatchObject({
       wordId: 'word-1',
-      rating: 'HARD',
+      rating: 'GOOD',
       mode: 'SPELLING',
     })
   })
@@ -485,7 +485,7 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-collect-decline"]').trigger('click')
     expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
 
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     // 第二张是拼写题，写对了不应该出现追问。
@@ -509,7 +509,7 @@ describe('今日学习页 VocabularyView', () => {
     // 第 1 张 benefit 看义选词选错：给提示，评「记得」也不算过关，词会插回队列。
     await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
     expect(wrapper.get('[data-testid="study-retry-hint"]').text()).toContain('再考一次')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 4 张')
     expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(0)
@@ -517,13 +517,13 @@ describe('今日学习页 VocabularyView', () => {
     // 第 2 张 climate 拼写答对过关，不插回。
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('climate')
     await wrapper.get('.study-spelling-form').trigger('submit')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 4 张')
 
     // 第 3 张 society 单词卡翻面评「记得」。
     await wrapper.get('[data-testid="study-reveal"]').trigger('click')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     // 第 4 张是 benefit 的重练卡：带「再练一次」标记，题型换成拼写。
@@ -533,7 +533,7 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
     await wrapper.get('.study-spelling-form').trigger('submit')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid="study-finished"]')).toHaveLength(1)
@@ -554,7 +554,7 @@ describe('今日学习页 VocabularyView', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     // 只剩一个词时重练卡紧接在后面，换成拼写题。
@@ -563,14 +563,14 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('benifit')
     await wrapper.get('.study-spelling-form').trigger('submit')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答错了')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     // 第二次答错：再插回一张，题型换成单词卡。
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 3 张')
     expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
     await wrapper.get('[data-testid="study-reveal"]').trigger('click')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid="study-finished"]')).toHaveLength(1)
@@ -587,7 +587,7 @@ describe('今日学习页 VocabularyView', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
-    await wrapper.get('[data-testid="rating-AGAIN"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(scenario.answerBodies[0]).toMatchObject({ wordId: 'word-1', rating: 'AGAIN' })
@@ -597,7 +597,7 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(1)
   })
 
-  it('单词卡模式：翻面前不显示评分，翻面后展示释义、例句与搭配', async () => {
+  it('单词卡模式：翻面前只有「翻面」按钮，翻面后展示释义、例句与搭配，再点「记住了」进下一张', async () => {
     stubRandom(0.6)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
@@ -605,7 +605,7 @@ describe('今日学习页 VocabularyView', () => {
 
     expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="study-word"]').text()).toBe('benefit')
-    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-actions"]')).toHaveLength(0)
 
     await wrapper.get('[data-testid="study-reveal"]').trigger('click')
     const back = wrapper.get('[data-testid="study-flashcard-back"]')
@@ -613,11 +613,13 @@ describe('今日学习页 VocabularyView', () => {
     expect(back.text()).toContain('bring benefits')
     expect(back.text()).toContain('Regular exercise has many benefits.')
 
-    await wrapper.get('[data-testid="rating-EASY"]').trigger('click')
+    const next = wrapper.get('[data-testid="study-next"]')
+    expect(next.text()).toBe('记住了')
+    await next.trigger('click')
     await flushPromises()
     expect(scenario.answerBodies[0]).toMatchObject({
       wordId: 'word-1',
-      rating: 'EASY',
+      rating: 'GOOD',
       mode: 'FLASHCARD',
     })
   })
@@ -675,7 +677,7 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.findAll('[data-testid="stats-topic-bars"]')).toHaveLength(0)
 
     await wrapper.get('[data-testid="study-choice-word-1"]').trigger('click')
-    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
     expect(scenario.answerBodies).toHaveLength(1)
