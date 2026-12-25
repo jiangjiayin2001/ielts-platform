@@ -1271,10 +1271,12 @@ onUnmounted(() => {
 <style scoped>
 .paper-exam {
   position: relative;
-  min-height: calc(100vh - var(--app-shell-height));
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 .paper-exam :deep(mark.exam-highlight) {
@@ -1357,8 +1359,9 @@ onUnmounted(() => {
 .exam-material {
   display: grid;
   gap: 1rem;
+  align-content: start;
   min-width: 0;
-  padding: 1rem clamp(0.85rem, 2vw, 1.5rem) 2rem;
+  padding: 1rem clamp(0.85rem, 2vw, 1.5rem) 2.5rem;
 }
 
 .exam-reading {
@@ -1446,6 +1449,7 @@ onUnmounted(() => {
 }
 
 .exam-writing-material__image-button {
+  display: flex;
   justify-self: start;
   max-width: 100%;
   padding: 0.25rem;
@@ -1455,10 +1459,14 @@ onUnmounted(() => {
   cursor: zoom-in;
 }
 
+/* 题目配图按视口高度收着点，避免一张图把任务文字和「不少于 N 词」挤出左栏。点图仍可放大看。 */
 .exam-writing-material__image {
   display: block;
+  width: auto;
   max-width: 100%;
   height: auto;
+  max-height: clamp(220px, 46vh, 520px);
+  object-fit: contain;
   border-radius: var(--radius-sm);
 }
 

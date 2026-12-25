@@ -354,16 +354,17 @@ watch(
   position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--app-shell-height));
-  min-height: 28rem;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   background: var(--color-bg);
   color: var(--color-text);
 }
 
+/* 机考页占满整屏（不套站内顶栏），顶部操作条固定在壳体内，不再叠加站内顶栏的偏移。 */
 .exam-shell__header {
-  position: sticky;
-  top: var(--app-shell-height);
+  position: relative;
   z-index: 30;
   display: flex;
   flex: 0 0 56px;
@@ -570,6 +571,7 @@ watch(
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: 52% 48%;
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -579,8 +581,10 @@ watch(
 
 .exam-shell__pane {
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .exam-shell__pane--material {
@@ -625,7 +629,8 @@ watch(
 @media (max-width: 899px) {
   .exam-shell {
     height: auto;
-    min-height: calc(100vh - var(--app-shell-height));
+    min-height: 100vh;
+    min-height: 100dvh;
     overflow: visible;
   }
 
@@ -649,7 +654,7 @@ watch(
 
   .exam-shell__tabs {
     position: sticky;
-    top: var(--app-shell-height);
+    top: 0;
     z-index: 20;
     display: flex;
   }
