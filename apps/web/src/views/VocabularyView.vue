@@ -560,12 +560,15 @@ onBeforeUnmount(() => {
     <section class="study-progress-card" aria-label="今日进度">
       <div class="study-progress-card__row">
         <span v-if="isReviewMode" data-testid="study-progress-text">
-          本轮已复习 {{ answeredCount }} / {{ items.length || 0 }} 张
+          <template v-if="items.length"
+            >本轮已复习 {{ answeredCount }} / {{ items.length }} 张</template
+          >
+          <template v-else>今日复习任务准备中…</template>
         </span>
         <span v-else data-testid="study-progress-text">
           今日已学 {{ stats.newToday }} / 目标 {{ settings.newPerDay }}
         </span>
-        <span class="study-progress-card__percent">
+        <span v-if="!isReviewMode || items.length" class="study-progress-card__percent">
           {{ isReviewMode ? reviewProgressPercent : progressPercent }}%
         </span>
       </div>
@@ -801,9 +804,10 @@ onBeforeUnmount(() => {
                 />
               </div>
               <AppButton
+                v-if="!spellingChecked"
                 type="submit"
                 class="study-inline-button"
-                :disabled="spellingChecked || !spellingInput.trim()"
+                :disabled="!spellingInput.trim()"
                 data-testid="study-check-spelling"
               >
                 检查
@@ -905,7 +909,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="hasAnswered" class="study-ratings" data-testid="study-ratings">
-            <p class="study-ratings__label">你记得怎么样？选完自动进入下一张</p>
+            <p class="study-ratings__label">你觉得刚才记得怎么样？点一下进入下一张</p>
             <div class="study-ratings__buttons">
               <AppButton
                 v-for="rating in RATINGS"
@@ -956,7 +960,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
 
-      <div class="study-panel" data-testid="stats-heatmap">
+      <div v-if="!isReviewMode" class="study-panel" data-testid="stats-heatmap">
         <h2 class="study-panel__title">近 30 天学习记录</h2>
         <div class="heatmap">
           <span
@@ -969,7 +973,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="study-panel" data-testid="stats-topic-bars">
+      <div v-if="!isReviewMode" class="study-panel" data-testid="stats-topic-bars">
         <h2 class="study-panel__title">话题掌握情况</h2>
         <ul class="topic-bars">
           <li v-for="topic in stats.byTopic" :key="topic.topic" class="topic-bars__item">
@@ -1161,7 +1165,7 @@ onBeforeUnmount(() => {
 .study-stage {
   display: grid;
   gap: var(--space-4);
-  min-height: 22rem;
+  align-content: start;
   place-items: center;
 }
 
@@ -1362,10 +1366,10 @@ onBeforeUnmount(() => {
 
 .study-prompt__hint {
   margin: 0;
-  color: var(--color-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 1.25rem;
-  letter-spacing: 0.12em;
+  color: var(--color-text-subtle);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .study-options {

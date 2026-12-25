@@ -309,6 +309,8 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
     await wrapper.get('.study-spelling-form').trigger('submit')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
+    // 检查过之后按钮收起来，只留评分按钮，避免同一个动作摆两次。
+    expect(wrapper.findAll('[data-testid="study-check-spelling"]')).toHaveLength(0)
 
     await wrapper.get('[data-testid="rating-HARD"]').trigger('click')
     await flushPromises()
@@ -483,6 +485,9 @@ describe('今日学习页 VocabularyView', () => {
     )
     expect(wrapper.findAll('[data-testid="study-review-link"]')).toHaveLength(0)
     expect(wrapper.findAll('[data-testid="study-new-words-link"]')).toHaveLength(1)
+    // 复习页只留四个数字，热力图和话题分布留在背单词页，避免下面一片花。
+    expect(wrapper.findAll('[data-testid="stats-heatmap"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="stats-topic-bars"]')).toHaveLength(0)
 
     await wrapper.get('[data-testid="study-choice-word-1"]').trigger('click')
     await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
