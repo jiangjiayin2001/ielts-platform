@@ -20,6 +20,7 @@ function makeItem(overrides: Partial<VocabularyItem> = {}): VocabularyItem {
     level: 'B2',
     stage: 0,
     dueNow: false,
+    favorited: false,
     ...overrides,
   }
 }
@@ -53,22 +54,74 @@ function makeProgress(overrides: Partial<VocabularyProgressData> = {}): Vocabula
   }
 }
 
+interface FavoriteCall {
+  method: string
+  wordId: string
+}
+
 interface FetchScenario {
   items: VocabularyItem[]
   todayRequests: number
   reviewBodies: Record<string, unknown>[]
   reviewedCount: number
+  favoriteCalls: FavoriteCall[]
+  favoriteTotal: number
+  notebookTotal: number
 }
 
-function setupFetch(initialItems: VocabularyItem[] = makeTodayItems()) {
+function setupFetch(
+  initialItems: VocabularyItem[] = makeTodayItems(),
+  options: { failFavorite?: boolean } = {},
+) {
   const scenario: FetchScenario = {
     items: initialItems,
     todayRequests: 0,
     reviewBodies: [],
     reviewedCount: 0,
+    favoriteCalls: [],
+    favoriteTotal: initialItems.filter((item) => item.favorited).length,
+    notebookTotal: initialItems.filter((item) => item.favorited).length,
   }
   const fetchMock = stubFetch(async (input, init) => {
     const url = String(input)
+    const method = init?.method ?? 'GET'
+    if (url.includes('/api/v1/vocabulary/favorites')) {
+      if (method === 'POST') {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+        const wordId = String(body.wordId ?? '')
+        scenario.favoriteCalls.push({ method: 'POST', wordId })
+        if (options.failFavorite) {
+          return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
+        }
+        scenario.favoriteTotal += 1
+        return mockResponse({
+          body: successEnvelope({
+            id: 'favorite-1',
+            wordId,
+            note: null,
+            createdAt: '2026-12-25T08:00:00Z',
+          }),
+        })
+      }
+      if (method === 'DELETE') {
+        const wordId = decodeURIComponent(url.split('/').pop() ?? '')
+        scenario.favoriteCalls.push({ method: 'DELETE', wordId })
+        if (options.failFavorite) {
+          return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
+        }
+        scenario.favoriteTotal = Math.max(0, scenario.favoriteTotal - 1)
+        scenario.notebookTotal = Math.max(0, scenario.notebookTotal - 1)
+        return mockResponse({ status: 204 })
+      }
+      return mockResponse({
+        body: successEnvelope({ items: [], total: scenario.favoriteTotal }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/notebook')) {
+      return mockResponse({
+        body: successEnvelope({ items: [], total: scenario.notebookTotal }),
+      })
+    }
     if (url.includes('/api/v1/vocabulary/today')) {
       scenario.todayRequests += 1
       return mockResponse({
@@ -85,7 +138,7 @@ function setupFetch(initialItems: VocabularyItem[] = makeTodayItems()) {
         body: successEnvelope(makeProgress({ todayReviewedCount: scenario.reviewedCount })),
       })
     }
-    if (url.endsWith('/review') && init?.method === 'POST') {
+    if (url.endsWith('/review') && method === 'POST') {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
       scenario.reviewBodies.push(body)
       scenario.reviewedCount += 1
@@ -107,6 +160,11 @@ function setupFetch(initialItems: VocabularyItem[] = makeTodayItems()) {
 
 enableAutoUnmount(afterEach)
 
+const mountView = () =>
+  mount(VocabularyView, {
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+  })
+
 describe('背单词页 VocabularyView', () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -119,7 +177,7 @@ describe('背单词页 VocabularyView', () => {
 
   it('显示释义 → 点认识 → 进度前进到下一个单词', async () => {
     const { fetchMock, scenario } = setupFetch()
-    const wrapper = mount(VocabularyView)
+    const wrapper = mountView()
     await flushPromises()
 
     expect(wrapper.get('[data-testid="word-text"]').text()).toBe('benefit')
@@ -154,7 +212,7 @@ describe('背单词页 VocabularyView', () => {
 
   it('空格显示释义，数字键 1 对应认识', async () => {
     const { scenario } = setupFetch()
-    const wrapper = mount(VocabularyView)
+    const wrapper = mountView()
     await flushPromises()
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))
@@ -169,7 +227,7 @@ describe('背单词页 VocabularyView', () => {
 
   it('一批背完后显示完成态，点再来一组重新拉取今日单词', async () => {
     const { scenario } = setupFetch([makeItem()])
-    const wrapper = mount(VocabularyView)
+    const wrapper = mountView()
     await flushPromises()
 
     await wrapper.get('[data-testid="reveal-button"]').trigger('click')
@@ -192,10 +250,85 @@ describe('背单词页 VocabularyView', () => {
     stubFetch(async () =>
       mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) }),
     )
-    const wrapper = mount(VocabularyView)
+    const wrapper = mountView()
     await flushPromises()
 
     expect(wrapper.get('[data-testid="vocab-error"]').text()).toContain('服务暂时不可用')
     expect(wrapper.findAll('[data-testid="vocab-retry"]')).toHaveLength(1)
+  })
+
+  it('星标点击即时切换收藏状态，再点一次取消收藏', async () => {
+    const { scenario } = setupFetch()
+    const wrapper = mountView()
+    await flushPromises()
+
+    const toggle = wrapper.get('[data-testid="favorite-toggle"]')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(toggle.text()).toContain('收藏')
+    expect(toggle.text()).not.toContain('已收藏')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(scenario.favoriteCalls).toEqual([{ method: 'POST', wordId: 'word-1' }])
+    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="favorite-toggle"]').text()).toContain('已收藏')
+    expect(wrapper.get('[data-testid="vocab-notebook-link"]').text()).toContain('已收藏 1 个')
+
+    await wrapper.get('[data-testid="favorite-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(scenario.favoriteCalls).toEqual([
+      { method: 'POST', wordId: 'word-1' },
+      { method: 'DELETE', wordId: 'word-1' },
+    ])
+    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('false')
+  })
+
+  it('收藏失败时回滚星标状态并提示错误', async () => {
+    const { scenario } = setupFetch(makeTodayItems(), { failFavorite: true })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="favorite-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(scenario.favoriteCalls).toEqual([{ method: 'POST', wordId: 'word-1' }])
+    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="favorite-toggle"]').text()).not.toContain('已收藏')
+    expect(wrapper.get('[data-testid="vocab-action-error"]').text()).toContain('服务暂时不可用')
+  })
+
+  it('浏览器不支持朗读时隐藏朗读按钮', async () => {
+    vi.stubGlobal('speechSynthesis', undefined)
+    vi.stubGlobal('SpeechSynthesisUtterance', undefined)
+    setupFetch()
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="speak-button"]')).toHaveLength(0)
+  })
+
+  it('浏览器支持朗读时点击朗读按钮以英文朗读当前单词', async () => {
+    const speak = vi.fn()
+    const cancel = vi.fn()
+    class FakeUtterance {
+      lang = ''
+      rate = 1
+      constructor(readonly text: string) {}
+    }
+    vi.stubGlobal('speechSynthesis', { speak, cancel })
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
+    setupFetch()
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="speak-button"]').trigger('click')
+
+    expect(speak).toHaveBeenCalledTimes(1)
+    const utterance = speak.mock.calls[0][0] as FakeUtterance
+    expect(utterance.text).toBe('benefit')
+    expect(utterance.lang).toBe('en-US')
+    expect(utterance.rate).toBe(0.9)
   })
 })

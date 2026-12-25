@@ -50,4 +50,15 @@ describe('管理员学员路由守卫', () => {
     expect(router.currentRoute.value.path).toBe(ROUTES.LOGIN)
     expect(router.currentRoute.value.query.redirect).toBe(ROUTES.ADMIN_STUDENTS)
   })
+
+  it('/admin/practice 重定向到 /admin/question-sets', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_ADMIN))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.ADMIN_PRACTICE)
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe(ROUTES.ADMIN_QUESTION_SETS)
+  })
 })

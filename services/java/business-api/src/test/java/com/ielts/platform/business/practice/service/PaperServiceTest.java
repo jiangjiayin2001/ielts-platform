@@ -96,11 +96,22 @@ class PaperServiceTest {
             assertThat(item.id()).isEqualTo(PAPER_ID.toString());
             assertThat(item.title()).isEqualTo("Cambridge 18 Test 1");
             assertThat(item.module()).isEqualTo("ACADEMIC");
-            assertThat(item.skills()).singleElement().satisfies(skill -> {
+            assertThat(item.skills()).hasSize(4);
+            assertThat(item.skills()).extracting(skill -> skill.skill())
+                    .containsExactly("LISTENING", "READING", "WRITING", "SPEAKING");
+            assertThat(item.skills().get(0)).satisfies(skill -> {
                 assertThat(skill.skill()).isEqualTo("LISTENING");
                 assertThat(skill.questionCount()).isEqualTo(20);
                 assertThat(skill.partCount()).isEqualTo(2);
                 assertThat(skill.durationSeconds()).isEqualTo(2400);
+                assertThat(skill.attempts()).isZero();
+                assertThat(skill.lastResult()).isNull();
+                assertThat(skill.inProgressSessionId()).isNull();
+            });
+            assertThat(item.skills().get(1)).satisfies(skill -> {
+                assertThat(skill.questionCount()).isZero();
+                assertThat(skill.partCount()).isZero();
+                assertThat(skill.durationSeconds()).isEqualTo(3600);
             });
         });
     }

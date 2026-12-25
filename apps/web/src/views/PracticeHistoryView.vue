@@ -42,12 +42,12 @@ onMounted(loadHistory)
 <template>
   <main class="practice">
     <header class="practice__header">
-      <p class="auth-eyebrow">历史成绩</p>
-      <h1 class="auth-title">练习历史</h1>
+      <p class="auth-eyebrow">练习记录</p>
+      <h1 class="auth-title">练习记录</h1>
     </header>
 
     <section class="home-card" aria-labelledby="history-title">
-      <h2 id="history-title" class="home-card__title">历史成绩</h2>
+      <h2 id="history-title" class="home-card__title">练习记录</h2>
 
       <p v-if="isLoading" class="practice__hint">加载中…</p>
       <p

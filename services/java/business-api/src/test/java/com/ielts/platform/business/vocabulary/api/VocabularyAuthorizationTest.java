@@ -7,6 +7,9 @@ import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
@@ -34,6 +37,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -65,8 +69,10 @@ class VocabularyAuthorizationTest {
     private static final String CLIENT_IP = "203.0.113.88";
     private static final UUID ADMIN_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID STUDENT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID OTHER_STUDENT_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID WORD_ONE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final UUID WORD_TWO_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    private static final UUID WORD_THREE_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
     private static final UUID UNKNOWN_WORD_ID = UUID.fromString("99999999-9999-4999-8999-999999999999");
 
     @Autowired
@@ -123,6 +129,7 @@ class VocabularyAuthorizationTest {
         assertThat((Integer) json.read("$.data.newCount")).isEqualTo(2);
         assertThat((Integer) json.read("$.data.learnedCount")).isZero();
         assertThat((Boolean) json.read("$.data.items[0].dueNow")).isFalse();
+        assertThat((Boolean) json.read("$.data.items[0].favorited")).isFalse();
     }
 
     @Test
@@ -265,7 +272,249 @@ class VocabularyAuthorizationTest {
         assertThat(fakeVocabulary.storedWords()).hasSize(2);
     }
 
+    @Test
+    void studentFavoriteIsIdempotentAndUnknownWordReturns404() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+
+        MvcResult first = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites",
+                        STUDENT_ID, UserRole.STUDENT,
+                        "{\"wordId\":\"" + WORD_ONE_ID + "\",\"note\":\"重点复习\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(first);
+        DocumentContext firstJson = JsonPath.parse(first.getResponse().getContentAsString());
+        String favoriteId = firstJson.read("$.data.id");
+        String createdAt = firstJson.read("$.data.createdAt");
+        assertThat(favoriteId).isNotBlank();
+        assertThat((String) firstJson.read("$.data.wordId")).isEqualTo(WORD_ONE_ID.toString());
+        assertThat((String) firstJson.read("$.data.note")).isEqualTo("重点复习");
+        assertThat(createdAt).endsWith("Z");
+
+        MvcResult second = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites",
+                        STUDENT_ID, UserRole.STUDENT,
+                        "{\"wordId\":\"" + WORD_ONE_ID + "\",\"note\":\"新的备注\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(second);
+        DocumentContext secondJson = JsonPath.parse(second.getResponse().getContentAsString());
+        assertThat((String) secondJson.read("$.data.id")).isEqualTo(favoriteId);
+        assertThat((String) secondJson.read("$.data.note")).isEqualTo("重点复习");
+        assertThat((String) secondJson.read("$.data.createdAt")).isEqualTo(createdAt);
+
+        MvcResult unknown = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites",
+                        STUDENT_ID, UserRole.STUDENT,
+                        "{\"wordId\":\"" + UNKNOWN_WORD_ID + "\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertErrorEnvelope(unknown, VocabularyErrorCodes.WORD_NOT_FOUND, 404);
+        assertNoStore(unknown);
+    }
+
+    @Test
+    void studentDeleteFavoriteIs204EvenWhenNotFavorited() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+
+        MvcResult missing = mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/favorites/" + WORD_ONE_ID, STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isNoContent())
+                .andReturn();
+        assertNoStore(missing);
+
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites",
+                        STUDENT_ID, UserRole.STUDENT,
+                        "{\"wordId\":\"" + WORD_ONE_ID + "\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/favorites/" + WORD_ONE_ID, STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/favorites/" + WORD_ONE_ID, STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isNoContent());
+
+        MvcResult list = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/favorites", STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(list);
+        DocumentContext json = JsonPath.parse(list.getResponse().getContentAsString());
+        assertThat(json.read("$.data.items", List.class)).isEmpty();
+        assertThat((Integer) json.read("$.data.total")).isZero();
+    }
+
+    @Test
+    void studentFavoritesListRespectsLimitAndTotal() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
+        favorite(WORD_ONE_ID, STUDENT_ID, null);
+        favorite(WORD_TWO_ID, STUDENT_ID, null);
+        favorite(WORD_THREE_ID, STUDENT_ID, "写作");
+
+        MvcResult limited = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/favorites?limit=1",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(limited);
+        DocumentContext json = JsonPath.parse(limited.getResponse().getContentAsString());
+        assertThat(json.read("$.data.items", List.class)).hasSize(1);
+        assertThat((Integer) json.read("$.data.total")).isEqualTo(3);
+        assertThat((String) json.read("$.data.items[0].word")).isNotBlank();
+        assertThat((String) json.read("$.data.items[0].meaningZh")).isNotBlank();
+
+        MvcResult clamped = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/favorites?limit=500",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext clampedJson = JsonPath.parse(clamped.getResponse().getContentAsString());
+        assertThat(clampedJson.read("$.data.items", List.class)).hasSize(3);
+
+        mockMvc.perform(authenticatedGet("/api/v1/vocabulary/favorites?limit=0",
+                        STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void studentNotebookMergesFavoritesAndForgotWordsWithoutDuplicates() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
+        favorite(WORD_ONE_ID, STUDENT_ID, "笔记");
+        favorite(WORD_TWO_ID, STUDENT_ID, null);
+        review(WORD_ONE_ID, STUDENT_ID, "FORGOT");
+        review(WORD_THREE_ID, STUDENT_ID, "FORGOT");
+
+        MvcResult result = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/notebook", STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(result);
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        List<Map<String, Object>> items = json.read("$.data.items");
+        assertThat(items).hasSize(3);
+        assertThat((Integer) json.read("$.data.total")).isEqualTo(3);
+        Map<String, String> sourceByWordId = new LinkedHashMap<>();
+        for (Map<String, Object> item : items) {
+            sourceByWordId.put((String) item.get("wordId"), (String) item.get("source"));
+            assertThat((String) item.get("meaningZh")).isNotBlank();
+            assertThat((String) item.get("lastReviewedAt")).endsWith("Z");
+        }
+        assertThat(sourceByWordId.get(WORD_ONE_ID.toString())).isEqualTo("FAVORITE");
+        assertThat(sourceByWordId.get(WORD_TWO_ID.toString())).isEqualTo("FAVORITE");
+        assertThat(sourceByWordId.get(WORD_THREE_ID.toString())).isEqualTo("FORGOT");
+
+        MvcResult clamped = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/notebook?limit=500",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext clampedJson = JsonPath.parse(clamped.getResponse().getContentAsString());
+        assertThat(clampedJson.read("$.data.items", List.class)).hasSize(3);
+    }
+
+    @Test
+    void studentTodayMarksFavoritedWords() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        favorite(WORD_ONE_ID, STUDENT_ID, null);
+
+        MvcResult result = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/today?limit=5",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        List<Map<String, Object>> items = json.read("$.data.items");
+        assertThat(items).hasSize(2);
+        Map<String, Boolean> favoritedByWord = new LinkedHashMap<>();
+        for (Map<String, Object> item : items) {
+            favoritedByWord.put((String) item.get("word"), (Boolean) item.get("favorited"));
+            assertThat((Integer) item.get("stage")).isNotNull();
+        }
+        assertThat(favoritedByWord.get("benefit")).isTrue();
+        assertThat(favoritedByWord.get("climate")).isFalse();
+    }
+
+    @Test
+    void studentFavoritesAndNotebookAreInvisibleToOtherLearners() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        favorite(WORD_ONE_ID, STUDENT_ID, "私密");
+        review(WORD_ONE_ID, STUDENT_ID, "FORGOT");
+
+        MvcResult otherFavorites = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/favorites",
+                                OTHER_STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext favoritesJson = JsonPath.parse(otherFavorites.getResponse().getContentAsString());
+        assertThat(favoritesJson.read("$.data.items", List.class)).isEmpty();
+        assertThat((Integer) favoritesJson.read("$.data.total")).isZero();
+
+        MvcResult otherNotebook = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/notebook",
+                                OTHER_STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext notebookJson = JsonPath.parse(otherNotebook.getResponse().getContentAsString());
+        assertThat(notebookJson.read("$.data.items", List.class)).isEmpty();
+        assertThat((Integer) notebookJson.read("$.data.total")).isZero();
+
+        mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/favorites/" + WORD_ONE_ID,
+                        OTHER_STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isNoContent());
+
+        MvcResult ownerFavorites = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/favorites",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext ownerJson = JsonPath.parse(ownerFavorites.getResponse().getContentAsString());
+        assertThat((Integer) ownerJson.read("$.data.total")).isEqualTo(1);
+    }
+
+    @Test
+    void adminCannotUseStudentFavoriteOrNotebookEndpoints() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/favorites", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites", ADMIN_ID, UserRole.ADMIN,
+                        "{\"wordId\":\"" + WORD_ONE_ID + "\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/favorites/" + WORD_ONE_ID, ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/notebook", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+    }
+
     // --- helpers ---
+
+    private void favorite(UUID wordId, UUID userId, String note) throws Exception {
+        String body = note == null
+                ? "{\"wordId\":\"" + wordId + "\"}"
+                : "{\"wordId\":\"" + wordId + "\",\"note\":\"" + note + "\"}";
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/favorites", userId, UserRole.STUDENT, body))
+                .andExpect(status().isOk());
+    }
+
+    private void review(UUID wordId, UUID userId, String result) throws Exception {
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/" + wordId + "/review",
+                        userId, UserRole.STUDENT, "{\"result\":\"" + result + "\"}"))
+                .andExpect(status().isOk());
+    }
 
     private static VocabularyWordRow word(UUID id, String spelling) {
         return new VocabularyWordRow(
@@ -341,10 +590,12 @@ class VocabularyAuthorizationTest {
 
         private final ConcurrentHashMap<UUID, VocabularyWordRow> words = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyProgressRow> progress = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, VocabularyFavoriteRow> favorites = new ConcurrentHashMap<>();
 
         void clear() {
             words.clear();
             progress.clear();
+            favorites.clear();
         }
 
         void seedWord(VocabularyWordRow word) {
@@ -365,7 +616,11 @@ class VocabularyAuthorizationTest {
                             .comparing(VocabularyProgressRow::nextReviewAt)
                             .thenComparing(row -> words.get(row.wordId()).word()))
                     .limit(limit)
-                    .map(row -> toToday(words.get(row.wordId()), row.stage(), row.nextReviewAt()))
+                    .map(row -> toToday(
+                            words.get(row.wordId()),
+                            row.stage(),
+                            row.nextReviewAt(),
+                            isFavorited(userId, row.wordId())))
                     .toList();
         }
 
@@ -375,7 +630,7 @@ class VocabularyAuthorizationTest {
                     .filter(word -> findProgress(userId, word.id()).isEmpty())
                     .sorted(Comparator.comparing(VocabularyWordRow::word).thenComparing(VocabularyWordRow::id))
                     .limit(limit)
-                    .map(word -> toToday(word, 0, null))
+                    .map(word -> toToday(word, 0, null, isFavorited(userId, word.id())))
                     .toList();
         }
 
@@ -446,6 +701,145 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
+        public Optional<VocabularyFavoriteRow> findFavorite(UUID userId, UUID wordId) {
+            return Optional.ofNullable(favorites.get(key(userId, wordId)));
+        }
+
+        @Override
+        public void insertFavoriteIfAbsent(VocabularyFavoriteRow favorite) {
+            if (!words.containsKey(favorite.wordId())) {
+                return;
+            }
+            favorites.putIfAbsent(key(favorite.userId(), favorite.wordId()), favorite);
+        }
+
+        @Override
+        public int deleteFavorite(UUID userId, UUID wordId) {
+            return favorites.remove(key(userId, wordId)) == null ? 0 : 1;
+        }
+
+        @Override
+        public List<VocabularyFavoriteItemRow> findFavorites(UUID userId, int limit) {
+            return favorites.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> words.containsKey(row.wordId()))
+                    .sorted(Comparator
+                            .comparing(VocabularyFavoriteRow::createdAt)
+                            .reversed()
+                            .thenComparing(row -> row.wordId().toString()))
+                    .limit(limit)
+                    .map(row -> {
+                        VocabularyWordRow word = words.get(row.wordId());
+                        return new VocabularyFavoriteItemRow(
+                                word.id(),
+                                word.word(),
+                                word.phonetic(),
+                                word.meaningCn(),
+                                word.meaningEn(),
+                                row.note(),
+                                row.createdAt());
+                    })
+                    .toList();
+        }
+
+        @Override
+        public int countFavorites(UUID userId) {
+            return (int) favorites.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> words.containsKey(row.wordId()))
+                    .count();
+        }
+
+        @Override
+        public List<VocabularyNotebookRow> findNotebook(UUID userId, int limit) {
+            return buildNotebookEntries(userId).stream()
+                    .limit(limit)
+                    .map(entry -> new VocabularyNotebookRow(
+                            entry.wordId(),
+                            entry.word(),
+                            entry.phonetic(),
+                            entry.meaningZh(),
+                            entry.source(),
+                            entry.stage(),
+                            entry.lastReviewedAt()))
+                    .toList();
+        }
+
+        @Override
+        public int countNotebook(UUID userId) {
+            return buildNotebookEntries(userId).size();
+        }
+
+        private List<NotebookEntry> buildNotebookEntries(UUID userId) {
+            Map<UUID, NotebookEntry> merged = new ConcurrentHashMap<>();
+            for (VocabularyFavoriteRow row : favorites.values()) {
+                if (!row.userId().equals(userId)) {
+                    continue;
+                }
+                VocabularyWordRow word = words.get(row.wordId());
+                if (word == null) {
+                    continue;
+                }
+                VocabularyProgressRow progressRow = findProgress(userId, row.wordId()).orElse(null);
+                int stage = progressRow == null ? 0 : progressRow.stage();
+                merged.put(row.wordId(), new NotebookEntry(
+                        word.id(),
+                        word.word(),
+                        word.phonetic(),
+                        word.meaningCn(),
+                        "FAVORITE",
+                        stage,
+                        row.createdAt()));
+            }
+            for (VocabularyProgressRow row : progress.values()) {
+                if (!row.userId().equals(userId)) {
+                    continue;
+                }
+                if (!"FORGOT".equals(row.lastResult())) {
+                    continue;
+                }
+                VocabularyWordRow word = words.get(row.wordId());
+                if (word == null) {
+                    continue;
+                }
+                NotebookEntry existing = merged.get(row.wordId());
+                if (existing != null) {
+                    Instant latest = existing.lastReviewedAt().isAfter(row.updatedAt())
+                            ? existing.lastReviewedAt()
+                            : row.updatedAt();
+                    merged.put(row.wordId(), new NotebookEntry(
+                            existing.wordId(),
+                            existing.word(),
+                            existing.phonetic(),
+                            existing.meaningZh(),
+                            existing.source(),
+                            row.stage(),
+                            latest));
+                } else {
+                    merged.put(row.wordId(), new NotebookEntry(
+                            word.id(),
+                            word.word(),
+                            word.phonetic(),
+                            word.meaningCn(),
+                            "FORGOT",
+                            row.stage(),
+                            row.updatedAt()));
+                }
+            }
+            return merged.values().stream()
+                    .sorted(Comparator
+                            .comparing(NotebookEntry::lastReviewedAt)
+                            .reversed()
+                            .thenComparing(NotebookEntry::word)
+                            .thenComparing(entry -> entry.wordId().toString()))
+                    .toList();
+        }
+
+        private boolean isFavorited(UUID userId, UUID wordId) {
+            return favorites.containsKey(key(userId, wordId));
+        }
+
+        @Override
         public List<VocabularyWordRow> findWords(String pattern, String level, int limit, long offset) {
             return filter(pattern, level).stream()
                     .sorted(Comparator.comparing(VocabularyWordRow::word).thenComparing(VocabularyWordRow::id))
@@ -502,7 +896,12 @@ class VocabularyAuthorizationTest {
             return userId + ":" + wordId;
         }
 
-        private static VocabularyTodayRow toToday(VocabularyWordRow word, int stage, Instant nextReviewAt) {
+        private static VocabularyTodayRow toToday(
+                VocabularyWordRow word,
+                int stage,
+                Instant nextReviewAt,
+                boolean favorited
+        ) {
             return new VocabularyTodayRow(
                     word.id(),
                     word.word(),
@@ -515,7 +914,19 @@ class VocabularyAuthorizationTest {
                     word.tags(),
                     word.level(),
                     stage,
-                    nextReviewAt);
+                    nextReviewAt,
+                    favorited);
+        }
+
+        private record NotebookEntry(
+                UUID wordId,
+                String word,
+                String phonetic,
+                String meaningZh,
+                String source,
+                int stage,
+                Instant lastReviewedAt
+        ) {
         }
     }
 

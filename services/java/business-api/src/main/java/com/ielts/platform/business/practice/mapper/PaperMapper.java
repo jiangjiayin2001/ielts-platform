@@ -3,6 +3,7 @@ package com.ielts.platform.business.practice.mapper;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
+import com.ielts.platform.business.practice.domain.PaperSessionProgressRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
@@ -24,6 +25,9 @@ public interface PaperMapper {
 
     /** Aggregated skill summaries for the given paper ids (never called with an empty list). */
     List<PaperSkillSummaryRow> selectSkillSummaries(@Param("paperIds") List<String> paperIds);
+
+    /** Whole-paper sessions of one learner, newest started first, for per-skill progress. */
+    List<PaperSessionProgressRow> selectPaperSessionProgress(@Param("userId") String userId);
 
     ExamPaperRow selectPaper(@Param("id") String id);
 

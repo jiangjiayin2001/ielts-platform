@@ -4,6 +4,7 @@ import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -34,6 +35,9 @@ public interface PracticeMapper {
             @Param("userId") String userId);
 
     List<PracticeAnswerRow> selectAnswers(@Param("sessionId") String sessionId);
+
+    /** Session progress rows of one learner on standalone question sets (never paper sessions). */
+    List<QuestionSetProgressRow> selectQuestionSetProgress(@Param("userId") String userId);
 
     /**
      * Bounded history of submitted attempts owned by one learner. Only {@code limit} is applied

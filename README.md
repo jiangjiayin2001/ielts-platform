@@ -149,7 +149,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-25 实测）：Java `business-api` **249** 例通过；Web **18 文件 / 102** 例通过；契约 `redocly lint` 通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
+当前基线（2026-12-25 实测，T38–T49 与本轮走查修复之后）：Java `business-api` **420** 例通过；Web **30 文件 / 187** 例通过；契约 `redocly lint` 通过（1 warning）；数据库迁移到 **V23**；镜像 `ielts-web:m0-17`、`ielts-business-api:m0-15`。冒烟脚本仍是 30 项（未覆盖本轮新增的管理端题库/单题接口）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

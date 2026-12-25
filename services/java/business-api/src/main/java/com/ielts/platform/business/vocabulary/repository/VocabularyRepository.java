@@ -1,5 +1,8 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
@@ -45,4 +48,21 @@ public interface VocabularyRepository {
 
     /** Distinct words whose progress row was updated at or after {@code startOfDay} (UTC). */
     int countTodayReviewed(UUID userId, Instant startOfDay, Instant endOfDay);
+
+    Optional<VocabularyFavoriteRow> findFavorite(UUID userId, UUID wordId);
+
+    /** Inserts the favorite unless the same (user, word) pair already exists. */
+    void insertFavoriteIfAbsent(VocabularyFavoriteRow favorite);
+
+    int deleteFavorite(UUID userId, UUID wordId);
+
+    /** Favorites of this learner ordered by created_at descending, bounded by {@code limit}. */
+    List<VocabularyFavoriteItemRow> findFavorites(UUID userId, int limit);
+
+    int countFavorites(UUID userId);
+
+    /** Merged favorites + words last marked FORGOT, de-duplicated, most recent first. */
+    List<VocabularyNotebookRow> findNotebook(UUID userId, int limit);
+
+    int countNotebook(UUID userId);
 }

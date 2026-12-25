@@ -3,6 +3,7 @@ package com.ielts.platform.business.admin.practice.repository;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetRow;
 import com.ielts.platform.business.admin.practice.mapper.AdminPracticeMapper;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -46,6 +47,12 @@ public class MyBatisAdminPracticeRepository implements AdminPracticeRepository {
     }
 
     @Override
+    public Optional<QuestionRow> findQuestion(UUID questionSetId, UUID questionId) {
+        return Optional.ofNullable(
+                mapper.selectQuestion(questionSetId.toString(), questionId.toString()));
+    }
+
+    @Override
     public int findMaxSeq(UUID questionSetId) {
         return mapper.selectMaxSeq(questionSetId.toString());
     }
@@ -58,6 +65,14 @@ public class MyBatisAdminPracticeRepository implements AdminPracticeRepository {
                 questionSet.skill().name(),
                 questionSet.level(),
                 questionSet.audioUrl(),
+                questionSet.partLabel(),
+                questionSet.instructions(),
+                questionSet.passageText(),
+                questionSet.scene(),
+                questionSet.difficulty(),
+                questionSet.sortOrder(),
+                questionSet.published(),
+                questionSet.sourceLabel(),
                 INITIAL_CONTENT_VERSION,
                 questionSet.licenseStatus().name(),
                 questionSet.createdAt());
@@ -74,5 +89,39 @@ public class MyBatisAdminPracticeRepository implements AdminPracticeRepository {
                 question.answerJson(),
                 question.explanationJson(),
                 createdAt);
+    }
+
+    @Override
+    public void updateQuestion(
+            UUID questionSetId,
+            UUID questionId,
+            QuestionType type,
+            String contentJson,
+            String answerJson,
+            String explanationJson
+    ) {
+        mapper.updateQuestion(
+                questionSetId.toString(),
+                questionId.toString(),
+                type.name(),
+                contentJson,
+                answerJson,
+                explanationJson);
+    }
+
+    @Override
+    public boolean questionHasAnswers(UUID questionId) {
+        return mapper.selectQuestionAnswerExists(questionId.toString()) > 0;
+    }
+
+    @Override
+    public void deleteQuestion(UUID questionSetId, UUID questionId) {
+        mapper.deleteQuestion(questionSetId.toString(), questionId.toString());
+    }
+
+    @Override
+    public void compactSeqsAfterDelete(UUID questionSetId, int deletedSeq, int offset) {
+        mapper.shiftSeqsUp(questionSetId.toString(), deletedSeq, offset);
+        mapper.shiftSeqsDown(questionSetId.toString(), deletedSeq, offset);
     }
 }

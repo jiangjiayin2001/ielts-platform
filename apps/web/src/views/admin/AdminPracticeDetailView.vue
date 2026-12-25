@@ -2,7 +2,12 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
-import { appendQuestion, getQuestionSet } from '../../api/adminPractice'
+import {
+  appendQuestion,
+  deleteQuestion,
+  getQuestionSet,
+  patchQuestion,
+} from '../../api/adminPractice'
 import { ApiClientError } from '../../api/http'
 import type {
   AdminPracticeQuestion,
@@ -10,14 +15,21 @@ import type {
   AdminPracticeQuestionType,
   AdminSpeakingPart,
   AdminTrueFalseValue,
+  AdminYesNoValue,
 } from '../../api/types'
 import AppButton from '../../components/AppButton.vue'
 import {
   ADMIN_BULLET_POINT_MAX_COUNT,
   ADMIN_BULLET_POINT_MAX_LENGTH,
+  ADMIN_COMPLETION_MAX_BLANKS,
   ADMIN_ESSAY_MIN_WORDS_MAX,
   ADMIN_ESSAY_MIN_WORDS_MIN,
   ADMIN_EXPLANATION_MAX_LENGTH,
+  ADMIN_MATCHING_POOL_MAX_COUNT,
+  ADMIN_MATCHING_POOL_MIN_COUNT,
+  ADMIN_MULTIPLE_MAX_ANSWERS,
+  ADMIN_MULTIPLE_MIN_ANSWERS,
+  ADMIN_MULTIPLE_MIN_OPTIONS,
   ADMIN_OPTION_LABELS,
   ADMIN_OPTION_MAX_COUNT,
   ADMIN_OPTION_MIN_COUNT,
@@ -30,6 +42,8 @@ import {
   ADMIN_SPEAKING_PART_LABELS,
   ADMIN_TRUE_FALSE_LABELS,
   ADMIN_TRUE_FALSE_OPTIONS,
+  ADMIN_YES_NO_LABELS,
+  ADMIN_YES_NO_OPTIONS,
   adminLicenseStatusLabel,
   adminQuestionTypeLabel,
   adminSkillLabel,
@@ -37,7 +51,14 @@ import {
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../../constants/errorCodes'
 import { ROUTES } from '../../constants/routes'
 import { formatDateTime } from '../../utils/format'
-import { buildQuestionRequest, parseQuestionPrompt } from '../../utils/practiceAdmin'
+import {
+  analyzeCompletionPrompt,
+  buildQuestionRequest,
+  matchingPoolKey,
+  parseQuestionPrompt,
+  questionToFormInput,
+} from '../../utils/practiceAdmin'
+import { formatPromptBlanks } from '../../utils/promptBlanks'
 
 const route = useRoute()
 const questionSetId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
@@ -55,6 +76,11 @@ const prompt = ref('')
 const options = ref<string[]>(['', ''])
 const correctOption = ref('')
 const trueFalseAnswer = ref<AdminTrueFalseValue | ''>('')
+const yesNoAnswer = ref<AdminYesNoValue | ''>('')
+const multipleAnswers = ref<string[]>([])
+const matchingPool = ref<string[]>(['', ''])
+const matchingAnswer = ref('')
+const completionAnswers = ref<string[]>([''])
 const shortAnswer = ref('')
 const essayMinWords = ref('')
 const speakingPart = ref<AdminSpeakingPart | ''>('')
@@ -63,9 +89,70 @@ const explanation = ref('')
 const formErrors = reactive<Record<string, string>>({})
 const formAlert = ref('')
 const submitting = ref(false)
+const editingQuestion = ref<AdminPracticeQuestion | null>(null)
+const deleteTarget = ref<AdminPracticeQuestion | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
+
+const completionInfo = computed(() => analyzeCompletionPrompt(prompt.value))
+
+const completionBlankCount = computed(() =>
+  completionInfo.value.valid && completionInfo.value.blankCount <= ADMIN_COMPLETION_MAX_BLANKS
+    ? completionInfo.value.blankCount
+    : 0,
+)
+
+interface MatchingPoolOption {
+  key: string
+  label: string
+}
+
+const matchingPoolOptions = computed<MatchingPoolOption[]>(() => {
+  const seen = new Set<string>()
+  const result: MatchingPoolOption[] = []
+  for (const raw of matchingPool.value) {
+    const label = raw.trim()
+    if (!label) continue
+    const key = matchingPoolKey(label)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    result.push({ key, label })
+  }
+  return result
+})
+
+watch(
+  [prompt, questionType],
+  () => {
+    if (questionType.value !== 'COMPLETION') return
+    const count = completionBlankCount.value
+    if (count === 0) return
+    const current = completionAnswers.value
+    if (current.length === count) return
+    completionAnswers.value = Array.from({ length: count }, (_, index) => current[index] ?? '')
+  },
+  { immediate: true },
+)
+
+watch(questionType, (next) => {
+  if (next === 'MULTIPLE_ANSWER' && options.value.length < ADMIN_MULTIPLE_MIN_OPTIONS) {
+    options.value = Array.from(
+      { length: ADMIN_MULTIPLE_MIN_OPTIONS },
+      (_, index) => options.value[index] ?? '',
+    )
+  }
+})
 
 const sortedQuestions = computed<AdminPracticeQuestion[]>(() =>
   [...(questionSet.value?.questions ?? [])].sort((a, b) => a.seq - b.seq),
+)
+
+const isEditing = computed(() => editingQuestion.value !== null)
+
+const formTitle = computed(() =>
+  editingQuestion.value
+    ? ADMIN_PRACTICE_TEXT.editQuestionTitle(editingQuestion.value.seq)
+    : ADMIN_PRACTICE_TEXT.addQuestionTitle,
 )
 
 function isCorrupt(question: AdminPracticeQuestion): boolean {
@@ -97,6 +184,12 @@ function isSeqConflict(error: unknown): boolean {
   return (
     error instanceof ApiClientError &&
     (error.code === ERROR_CODES.ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT || error.status === 409)
+  )
+}
+
+function isQuestionNotFound(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError && error.code === ERROR_CODES.ADMIN_PRACTICE_QUESTION_NOT_FOUND
   )
 }
 
@@ -139,11 +232,17 @@ watch(
 )
 
 function resetForm(): void {
+  editingQuestion.value = null
   questionType.value = 'SINGLE_CHOICE'
   prompt.value = ''
   options.value = ['', '']
   correctOption.value = ''
   trueFalseAnswer.value = ''
+  yesNoAnswer.value = ''
+  multipleAnswers.value = []
+  matchingPool.value = ['', '']
+  matchingAnswer.value = ''
+  completionAnswers.value = ['']
   shortAnswer.value = ''
   essayMinWords.value = ''
   speakingPart.value = ''
@@ -151,6 +250,75 @@ function resetForm(): void {
   explanation.value = ''
   for (const key of Object.keys(formErrors)) delete formErrors[key]
   formAlert.value = ''
+}
+
+function startEdit(question: AdminPracticeQuestion): void {
+  const input = questionToFormInput(question)
+  if (!input) {
+    setNotice(ADMIN_PRACTICE_TEXT.corruptPrompt, 'error')
+    return
+  }
+  resetForm()
+  editingQuestion.value = question
+  questionType.value = input.type
+  prompt.value = input.prompt
+  options.value = [...input.options]
+  correctOption.value = input.correctOption
+  trueFalseAnswer.value = input.trueFalseAnswer
+  yesNoAnswer.value = input.yesNoAnswer ?? ''
+  multipleAnswers.value = [...(input.multipleAnswers ?? [])]
+  matchingPool.value = [...(input.matchingPool ?? ['', ''])]
+  matchingAnswer.value = input.matchingAnswer ?? ''
+  completionAnswers.value = [...(input.completionAnswers ?? [''])]
+  shortAnswer.value = input.shortAnswer
+  essayMinWords.value = input.minWords ?? ''
+  speakingPart.value = (input.speakingPart ?? '') as AdminSpeakingPart | ''
+  bulletPoints.value = [...(input.bulletPoints ?? [])]
+  explanation.value = input.explanation
+  notice.value = ''
+}
+
+function cancelEdit(): void {
+  resetForm()
+  notice.value = ''
+}
+
+function openDeleteDialog(question: AdminPracticeQuestion): void {
+  deleteTarget.value = question
+  deleteError.value = ''
+}
+
+function closeDeleteDialog(): void {
+  if (deleting.value) return
+  deleteTarget.value = null
+  deleteError.value = ''
+}
+
+async function confirmDelete(): Promise<void> {
+  const target = deleteTarget.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await deleteQuestion(questionSetId.value, target.id)
+    deleteTarget.value = null
+    if (editingQuestion.value?.id === target.id) resetForm()
+    setNotice(ADMIN_PRACTICE_TEXT.deletedNotice, 'success')
+    await loadQuestionSet()
+  } catch (error) {
+    if (isQuestionNotFound(error)) {
+      deleteTarget.value = null
+      if (editingQuestion.value?.id === target.id) resetForm()
+      setNotice(toErrorMessage(error), 'error')
+      await loadQuestionSet()
+    } else {
+      const message = toErrorMessage(error)
+      deleteError.value = message
+      setNotice(message, 'error')
+    }
+  } finally {
+    deleting.value = false
+  }
 }
 
 function addBulletPoint(): void {
@@ -169,9 +337,36 @@ function addOption(): void {
 
 function removeOption(index: number): void {
   if (options.value.length <= ADMIN_OPTION_MIN_COUNT) return
-  const removedLabel = ADMIN_OPTION_LABELS[index]
   options.value = options.value.filter((_, current) => current !== index)
-  if (correctOption.value === removedLabel) correctOption.value = ''
+  const shiftLabel = (label: string): string => {
+    const labelIndex = ADMIN_OPTION_LABELS.indexOf(label as (typeof ADMIN_OPTION_LABELS)[number])
+    if (labelIndex < 0) return label
+    if (labelIndex === index) return ''
+    if (labelIndex > index) return ADMIN_OPTION_LABELS[labelIndex - 1] ?? ''
+    return label
+  }
+  if (correctOption.value) correctOption.value = shiftLabel(correctOption.value)
+  multipleAnswers.value = multipleAnswers.value
+    .map((label) => shiftLabel(label))
+    .filter((label) => label !== '')
+}
+
+function addMatchingPoolEntry(): void {
+  if (matchingPool.value.length >= ADMIN_MATCHING_POOL_MAX_COUNT) return
+  matchingPool.value = [...matchingPool.value, '']
+}
+
+function removeMatchingPoolEntry(index: number): void {
+  if (matchingPool.value.length <= ADMIN_MATCHING_POOL_MIN_COUNT) return
+  const removedEntry = matchingPool.value[index] ?? ''
+  const removedKey = removedEntry.trim() ? matchingPoolKey(removedEntry) : ''
+  matchingPool.value = matchingPool.value.filter((_, current) => current !== index)
+  if (removedKey && matchingAnswer.value === removedKey) matchingAnswer.value = ''
+}
+
+function currentCompletionAnswers(): string[] {
+  const count = completionBlankCount.value
+  return Array.from({ length: count }, (_, index) => completionAnswers.value[index] ?? '')
 }
 
 function validateForm(): boolean {
@@ -196,8 +391,66 @@ function validateForm(): boolean {
     if (!correctOption.value || selectedIndex < 0 || selectedIndex >= options.value.length) {
       formErrors.answer = ADMIN_PRACTICE_TEXT.correctOptionRequired
     }
+  } else if (questionType.value === 'MULTIPLE_ANSWER') {
+    const validOptions =
+      options.value.length >= ADMIN_MULTIPLE_MIN_OPTIONS &&
+      options.value.every((option) => option.trim() !== '')
+    if (!validOptions) formErrors.options = ADMIN_PRACTICE_TEXT.multiOptionsRequired
+    const selected = [...new Set(multipleAnswers.value)]
+    const allWithinRange = selected.every((label) => {
+      const labelIndex = ADMIN_OPTION_LABELS.indexOf(label as (typeof ADMIN_OPTION_LABELS)[number])
+      return labelIndex >= 0 && labelIndex < options.value.length
+    })
+    if (
+      selected.length < ADMIN_MULTIPLE_MIN_ANSWERS ||
+      selected.length > ADMIN_MULTIPLE_MAX_ANSWERS ||
+      !allWithinRange
+    ) {
+      formErrors.answer = ADMIN_PRACTICE_TEXT.multiAnswersRequired
+    }
   } else if (questionType.value === 'TRUE_FALSE_NOT_GIVEN') {
     if (!trueFalseAnswer.value) formErrors.answer = ADMIN_PRACTICE_TEXT.trueFalseRequired
+  } else if (questionType.value === 'YES_NO_NOT_GIVEN') {
+    if (!yesNoAnswer.value) formErrors.answer = ADMIN_PRACTICE_TEXT.yesNoRequired
+  } else if (questionType.value === 'MATCHING') {
+    const trimmedPool = matchingPool.value.map((entry) => entry.trim())
+    const nonEmptyPool = trimmedPool.filter((entry) => entry !== '')
+    const keys = nonEmptyPool.map((entry) => matchingPoolKey(entry))
+    const uniqueKeys = new Set(keys.filter((key) => key !== ''))
+    if (trimmedPool.length > ADMIN_MATCHING_POOL_MAX_COUNT) {
+      formErrors.options = ADMIN_PRACTICE_TEXT.matchingPoolTooMany
+    } else if (
+      nonEmptyPool.length < ADMIN_MATCHING_POOL_MIN_COUNT ||
+      nonEmptyPool.length !== trimmedPool.length ||
+      keys.some((key) => key === '')
+    ) {
+      formErrors.options = ADMIN_PRACTICE_TEXT.matchingPoolRequired
+    } else if (uniqueKeys.size !== keys.length) {
+      formErrors.options = ADMIN_PRACTICE_TEXT.matchingPoolDuplicate
+    }
+    if (!matchingAnswer.value || !uniqueKeys.has(matchingPoolKey(matchingAnswer.value))) {
+      formErrors.answer = ADMIN_PRACTICE_TEXT.matchingAnswerRequired
+    }
+  } else if (questionType.value === 'COMPLETION') {
+    if (!formErrors.prompt) {
+      if (!completionInfo.value.valid) {
+        formErrors.prompt = ADMIN_PRACTICE_TEXT.completionPlaceholderRequired
+      } else if (completionInfo.value.blankCount > ADMIN_COMPLETION_MAX_BLANKS) {
+        formErrors.prompt = ADMIN_PRACTICE_TEXT.completionBlankTooMany
+      }
+    }
+    if (
+      completionInfo.value.valid &&
+      completionInfo.value.blankCount <= ADMIN_COMPLETION_MAX_BLANKS
+    ) {
+      const answers = currentCompletionAnswers()
+      if (
+        answers.length !== completionInfo.value.blankCount ||
+        answers.some((value) => value.trim() === '')
+      ) {
+        formErrors.answer = ADMIN_PRACTICE_TEXT.completionAnswerRequired
+      }
+    }
   } else if (questionType.value === 'ESSAY') {
     const rawMinWords = essayMinWords.value.trim()
     if (rawMinWords !== '') {
@@ -248,24 +501,42 @@ async function onSubmit(): Promise<void> {
       options: options.value,
       correctOption: correctOption.value,
       trueFalseAnswer: trueFalseAnswer.value,
+      yesNoAnswer: yesNoAnswer.value,
+      multipleAnswers: multipleAnswers.value,
+      matchingPool: matchingPool.value,
+      matchingAnswer: matchingAnswer.value,
+      completionAnswers: currentCompletionAnswers(),
       shortAnswer: shortAnswer.value,
       explanation: explanation.value,
       minWords: essayMinWords.value,
       speakingPart: speakingPart.value,
       bulletPoints: bulletPoints.value,
     })
-    const created = await appendQuestion(questionSetId.value, body)
-    const nextQuestions = [...current.questions, created]
-    questionSet.value = {
-      ...current,
-      questionCount: current.questionCount + 1,
-      questions: nextQuestions,
+    const editing = editingQuestion.value
+    if (editing) {
+      const updated = await patchQuestion(questionSetId.value, editing.id, body)
+      const seq = Number.isFinite(updated.seq) ? updated.seq : editing.seq
+      resetForm()
+      setNotice(ADMIN_PRACTICE_TEXT.updatedNotice(seq), 'success')
+      await loadQuestionSet()
+    } else {
+      const created = await appendQuestion(questionSetId.value, body)
+      const nextQuestions = [...current.questions, created]
+      questionSet.value = {
+        ...current,
+        questionCount: current.questionCount + 1,
+        questions: nextQuestions,
+      }
+      const seq = Number.isFinite(created.seq) ? created.seq : nextQuestions.length
+      resetForm()
+      setNotice(`已添加第 ${seq} 题`, 'success')
     }
-    const seq = Number.isFinite(created.seq) ? created.seq : nextQuestions.length
-    resetForm()
-    setNotice(`已添加第 ${seq} 题`, 'success')
   } catch (error) {
-    if (isSeqConflict(error)) {
+    if (isQuestionNotFound(error)) {
+      resetForm()
+      setNotice(toErrorMessage(error), 'error')
+      await loadQuestionSet()
+    } else if (isSeqConflict(error)) {
       setNotice(formatErrorMessage(ERROR_CODES.ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT), 'error')
       await loadQuestionSet()
     } else if (isSetNotFound(error)) {
@@ -278,9 +549,12 @@ async function onSubmit(): Promise<void> {
         for (const [field, message] of Object.entries(details)) {
           if (field === 'content.prompt') formErrors.prompt = message
           else if (field === 'content.options') formErrors.options = message
+          else if (field === 'content.pool') formErrors.options = message
+          else if (field === 'content.blankCount') formErrors.prompt = message
           else if (field === 'content.minWords') formErrors.minWords = message
           else if (field === 'content.bulletPoints') formErrors.bulletPoints = message
           else if (field === 'answer.value') formErrors.answer = message
+          else if (field === 'answer.values') formErrors.answer = message
           else if (field === 'explanation.text') formErrors.explanation = message
         }
       }
@@ -293,6 +567,14 @@ async function onSubmit(): Promise<void> {
 
 <template>
   <main class="detail-page">
+    <RouterLink
+      class="detail-link back-link"
+      :to="ROUTES.ADMIN_QUESTION_SETS"
+      data-testid="back-to-question-sets"
+    >
+      返回题库管理
+    </RouterLink>
+
     <section
       v-if="isLoading"
       class="detail-card state-block"
@@ -317,8 +599,8 @@ async function onSubmit(): Promise<void> {
             : ADMIN_PRACTICE_TEXT.detailNotFoundMessage
         }}
       </p>
-      <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_PRACTICE">
-        返回题库列表
+      <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_QUESTION_SETS">
+        返回题库管理
       </RouterLink>
     </section>
 
@@ -422,25 +704,46 @@ async function onSubmit(): Promise<void> {
               :class="{ 'question-row__prompt--corrupt': isCorrupt(question) }"
               data-testid="question-prompt"
             >
-              {{ promptOf(question) }}
+              {{ formatPromptBlanks(promptOf(question)) }}
             </span>
-            <AppButton
-              v-if="isCorrupt(question)"
-              type="button"
-              variant="secondary"
-              class="inline-button"
-              disabled
-              data-testid="question-edit-disabled"
-            >
-              {{ ADMIN_PRACTICE_TEXT.corruptEditDisabled }}
-            </AppButton>
+            <div class="question-row__actions">
+              <AppButton
+                v-if="isCorrupt(question)"
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                disabled
+                data-testid="question-edit-disabled"
+              >
+                {{ ADMIN_PRACTICE_TEXT.corruptEditDisabled }}
+              </AppButton>
+              <AppButton
+                v-else
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                data-testid="admin-question-edit"
+                @click="startEdit(question)"
+              >
+                {{ ADMIN_PRACTICE_TEXT.editButton }}
+              </AppButton>
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                data-testid="admin-question-delete"
+                @click="openDeleteDialog(question)"
+              >
+                {{ ADMIN_PRACTICE_TEXT.deleteButton }}
+              </AppButton>
+            </div>
           </li>
         </ol>
       </section>
 
       <section class="detail-card" aria-labelledby="add-question-title">
-        <h2 id="add-question-title" class="section-title">
-          {{ ADMIN_PRACTICE_TEXT.addQuestionTitle }}
+        <h2 id="add-question-title" class="section-title" data-testid="question-form-title">
+          {{ formTitle }}
         </h2>
 
         <form class="question-form" novalidate @submit.prevent="onSubmit">
@@ -568,6 +871,88 @@ async function onSubmit(): Promise<void> {
           </div>
 
           <div
+            v-else-if="questionType === 'MULTIPLE_ANSWER'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.options || formErrors.answer) }"
+            data-testid="multiple-answer-fields"
+          >
+            <span class="app-field__label">
+              {{ ADMIN_PRACTICE_TEXT.formOptionsLabel }}
+              <span aria-hidden="true">*</span>
+            </span>
+            <p class="app-field__hint" data-testid="multiple-answer-hint">
+              {{ ADMIN_PRACTICE_TEXT.formCorrectOptionsHint }}
+            </p>
+            <div
+              v-for="(_option, index) in options"
+              :key="index"
+              class="option-row"
+              data-testid="multiple-option-row"
+            >
+              <label class="option-row__choice">
+                <input
+                  v-model="multipleAnswers"
+                  type="checkbox"
+                  name="multiple-answers"
+                  :value="ADMIN_OPTION_LABELS[index]"
+                  :aria-label="`把选项 ${ADMIN_OPTION_LABELS[index]} 设为正确答案`"
+                  :data-testid="`multiple-answer-${ADMIN_OPTION_LABELS[index]}`"
+                />
+                <span>{{ ADMIN_OPTION_LABELS[index] }}</span>
+              </label>
+              <input
+                v-model="options[index]"
+                class="app-field__input"
+                type="text"
+                :name="`multiple-option-${ADMIN_OPTION_LABELS[index]}`"
+                placeholder="请输入选项内容"
+                :data-testid="`multiple-option-input-${index}`"
+              />
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :disabled="options.length <= ADMIN_MULTIPLE_MIN_OPTIONS"
+                :data-testid="`remove-multiple-option-${index}`"
+                @click="removeOption(index)"
+              >
+                {{ ADMIN_PRACTICE_TEXT.formRemoveOption }}
+              </AppButton>
+            </div>
+            <div class="option-actions">
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :disabled="options.length >= ADMIN_OPTION_MAX_COUNT"
+                data-testid="add-multiple-option"
+                @click="addOption"
+              >
+                {{ ADMIN_PRACTICE_TEXT.formAddOption }}
+              </AppButton>
+              <span class="option-actions__hint">
+                {{ options.length }} / {{ ADMIN_OPTION_MAX_COUNT }}
+              </span>
+            </div>
+            <p
+              v-if="formErrors.options"
+              class="app-field__error"
+              role="alert"
+              data-testid="options-error"
+            >
+              {{ formErrors.options }}
+            </p>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
             v-else-if="questionType === 'TRUE_FALSE_NOT_GIVEN'"
             class="form-field"
             :class="{ 'app-field--invalid': Boolean(formErrors.answer) }"
@@ -593,6 +978,171 @@ async function onSubmit(): Promise<void> {
                 <span>{{ ADMIN_TRUE_FALSE_LABELS[value] }}</span>
               </label>
             </div>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
+            v-else-if="questionType === 'YES_NO_NOT_GIVEN'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.answer) }"
+            data-testid="yes-no-fields"
+          >
+            <span class="app-field__label">
+              {{ ADMIN_PRACTICE_TEXT.formCorrectLabel }}
+              <span aria-hidden="true">*</span>
+            </span>
+            <div class="radio-group">
+              <label
+                v-for="(value, index) in ADMIN_YES_NO_OPTIONS"
+                :key="value"
+                class="radio-option"
+              >
+                <input
+                  v-model="yesNoAnswer"
+                  type="radio"
+                  name="yes-no-answer"
+                  :value="value"
+                  :data-testid="`yes-no-option-${index}`"
+                />
+                <span>{{ ADMIN_YES_NO_LABELS[value] }}</span>
+              </label>
+            </div>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
+            v-else-if="questionType === 'MATCHING'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.options || formErrors.answer) }"
+            data-testid="matching-fields"
+          >
+            <span class="app-field__label">
+              {{ ADMIN_PRACTICE_TEXT.formMatchingPoolLabel }}
+              <span aria-hidden="true">*</span>
+            </span>
+            <p class="app-field__hint">{{ ADMIN_PRACTICE_TEXT.formMatchingPoolHint }}</p>
+            <div
+              v-for="(_entry, index) in matchingPool"
+              :key="index"
+              class="option-row"
+              data-testid="matching-pool-row"
+            >
+              <input
+                v-model="matchingPool[index]"
+                class="app-field__input"
+                type="text"
+                :name="`matching-pool-${index}`"
+                :placeholder="ADMIN_PRACTICE_TEXT.formMatchingPoolPlaceholder"
+                :data-testid="`matching-pool-input-${index}`"
+              />
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :disabled="matchingPool.length <= ADMIN_MATCHING_POOL_MIN_COUNT"
+                :data-testid="`remove-matching-pool-${index}`"
+                @click="removeMatchingPoolEntry(index)"
+              >
+                {{ ADMIN_PRACTICE_TEXT.formMatchingPoolRemove }}
+              </AppButton>
+            </div>
+            <div class="option-actions">
+              <AppButton
+                type="button"
+                variant="secondary"
+                class="inline-button"
+                :disabled="matchingPool.length >= ADMIN_MATCHING_POOL_MAX_COUNT"
+                data-testid="add-matching-pool"
+                @click="addMatchingPoolEntry"
+              >
+                {{ ADMIN_PRACTICE_TEXT.formMatchingPoolAdd }}
+              </AppButton>
+              <span class="option-actions__hint">
+                {{ matchingPool.length }} / {{ ADMIN_MATCHING_POOL_MAX_COUNT }}
+              </span>
+            </div>
+            <label class="app-field__label" for="matching-answer">
+              {{ ADMIN_PRACTICE_TEXT.formMatchingAnswerLabel }}
+              <span aria-hidden="true">*</span>
+            </label>
+            <select
+              id="matching-answer"
+              v-model="matchingAnswer"
+              class="app-field__input"
+              name="matchingAnswer"
+              data-testid="matching-answer"
+            >
+              <option value="">{{ ADMIN_PRACTICE_TEXT.formMatchingAnswerPlaceholder }}</option>
+              <option v-for="option in matchingPoolOptions" :key="option.key" :value="option.key">
+                {{ option.label }}
+              </option>
+            </select>
+            <p
+              v-if="formErrors.options"
+              class="app-field__error"
+              role="alert"
+              data-testid="options-error"
+            >
+              {{ formErrors.options }}
+            </p>
+            <p
+              v-if="formErrors.answer"
+              class="app-field__error"
+              role="alert"
+              data-testid="answer-error"
+            >
+              {{ formErrors.answer }}
+            </p>
+          </div>
+
+          <div
+            v-else-if="questionType === 'COMPLETION'"
+            class="form-field"
+            :class="{ 'app-field--invalid': Boolean(formErrors.answer) }"
+            data-testid="completion-fields"
+          >
+            <p class="app-field__hint" data-testid="completion-hint">
+              {{ ADMIN_PRACTICE_TEXT.formCompletionHint }}
+            </p>
+            <span class="app-field__label">
+              {{ ADMIN_PRACTICE_TEXT.formCompletionAnswerLabel }}
+              <span aria-hidden="true">*</span>
+            </span>
+            <template v-if="completionBlankCount > 0">
+              <div
+                v-for="index in completionBlankCount"
+                :key="index"
+                class="option-row"
+                data-testid="completion-blank-row"
+              >
+                <span class="option-row__choice">{{ index }}</span>
+                <input
+                  v-model="completionAnswers[index - 1]"
+                  class="app-field__input"
+                  type="text"
+                  :name="`completion-answer-${index - 1}`"
+                  :placeholder="`第 ${index} 空的答案`"
+                  :data-testid="`completion-answer-${index - 1}`"
+                />
+              </div>
+            </template>
+            <p v-else class="app-field__hint" data-testid="completion-empty-hint">
+              {{ ADMIN_PRACTICE_TEXT.completionPlaceholderRequired }}
+            </p>
             <p
               v-if="formErrors.answer"
               class="app-field__error"
@@ -794,11 +1344,72 @@ async function onSubmit(): Promise<void> {
               :loading="submitting"
               data-testid="question-submit"
             >
-              {{ ADMIN_PRACTICE_TEXT.formSubmit }}
+              {{ isEditing ? ADMIN_PRACTICE_TEXT.saveEdit : ADMIN_PRACTICE_TEXT.formSubmit }}
+            </AppButton>
+            <AppButton
+              v-if="isEditing"
+              type="button"
+              variant="secondary"
+              class="inline-button"
+              :disabled="submitting"
+              data-testid="question-edit-cancel"
+              @click="cancelEdit"
+            >
+              {{ ADMIN_PRACTICE_TEXT.cancelEdit }}
             </AppButton>
           </div>
         </form>
       </section>
+
+      <div
+        v-if="deleteTarget"
+        class="dialog-backdrop"
+        data-testid="admin-question-delete-dialog"
+        @click.self="closeDeleteDialog"
+      >
+        <div
+          class="dialog-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="question-delete-title"
+        >
+          <div>
+            <h2 id="question-delete-title" class="dialog-title">
+              {{ ADMIN_PRACTICE_TEXT.deleteDialogTitle }}
+            </h2>
+            <p class="dialog-description" data-testid="admin-question-delete-message">
+              {{ ADMIN_PRACTICE_TEXT.deleteConfirmMessage(deleteTarget.seq) }}
+            </p>
+          </div>
+          <p
+            v-if="deleteError"
+            class="form-alert"
+            role="alert"
+            data-testid="admin-question-delete-error"
+          >
+            {{ deleteError }}
+          </p>
+          <div class="dialog-actions">
+            <AppButton
+              type="button"
+              variant="secondary"
+              data-testid="admin-question-delete-cancel"
+              :disabled="deleting"
+              @click="closeDeleteDialog"
+            >
+              {{ ADMIN_PRACTICE_TEXT.deleteCancel }}
+            </AppButton>
+            <AppButton
+              type="button"
+              data-testid="admin-question-delete-confirm"
+              :loading="deleting"
+              @click="confirmDelete"
+            >
+              {{ ADMIN_PRACTICE_TEXT.deleteConfirmButton }}
+            </AppButton>
+          </div>
+        </div>
+      </div>
     </template>
   </main>
 </template>
@@ -978,6 +1589,13 @@ async function onSubmit(): Promise<void> {
   color: var(--color-danger);
 }
 
+.question-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 .question-form {
   display: grid;
   gap: 1rem;
@@ -1049,6 +1667,47 @@ async function onSubmit(): Promise<void> {
 
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   justify-content: flex-start;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  padding: 1rem;
+  background: var(--color-backdrop);
+  place-items: center;
+}
+
+.dialog-panel {
+  display: grid;
+  gap: 0.9rem;
+  width: min(100%, 26rem);
+  padding: 1.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.dialog-description {
+  margin: 0.35rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.dialog-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 </style>

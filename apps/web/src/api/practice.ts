@@ -4,9 +4,30 @@ import { request } from './http'
 export type PracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
 
 export type PracticeQuestionType =
-  'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER' | 'ESSAY' | 'SPEAKING_PROMPT'
+  | 'SINGLE_CHOICE'
+  | 'MULTIPLE_ANSWER'
+  | 'TRUE_FALSE_NOT_GIVEN'
+  | 'YES_NO_NOT_GIVEN'
+  | 'MATCHING'
+  | 'COMPLETION'
+  | 'SHORT_ANSWER'
+  | 'ESSAY'
+  | 'SPEAKING_PROMPT'
 
 export type SpeakingPart = 'PART1' | 'PART2' | 'PART3'
+
+export type PracticeDrillStatus = 'ALL' | 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
+
+export type PracticeDifficulty = 'EASY' | 'MEDIUM' | 'HARD'
+
+/** 题组最近一次已交卷练习的摘要；无自动判分题时 percent 为 null。 */
+export interface PracticeDrillLastResult {
+  sessionId?: string
+  correct: number
+  total: number
+  percent: number | null
+  submittedAt: string | null
+}
 
 export interface QuestionSetSummary {
   id: string
@@ -14,7 +35,45 @@ export interface QuestionSetSummary {
   skill: PracticeSkill
   level: string
   audioUrl?: string | null
+  scene?: string | null
+  difficulty?: PracticeDifficulty | null
   questionCount: number
+  questionTypes?: string[]
+  passageText?: string | null
+  instructions?: string | null
+  paperId?: string | null
+  paperTitle?: string | null
+  sourceLabel?: string | null
+  paperTestLabel?: string | null
+  partLabel?: string | null
+  published?: boolean
+  attempts?: number
+  lastResult?: PracticeDrillLastResult | null
+  inProgressSessionId?: string | null
+  bestPercent?: number | null
+}
+
+export interface QuestionSetListParams {
+  skill?: PracticeSkill
+  paperId?: string
+  sourceLabel?: string
+  questionType?: string
+  scene?: string
+  status?: PracticeDrillStatus
+  limit?: number
+}
+
+export interface PracticeDrillFacet {
+  value: string
+  label: string
+  count: number
+}
+
+export interface PracticeQuestionSetFacetsData {
+  sources: PracticeDrillFacet[]
+  scenes: PracticeDrillFacet[]
+  types: PracticeDrillFacet[]
+  total: number
 }
 
 export interface PracticeQuestion {
@@ -93,13 +152,40 @@ export interface PracticeHistoryData {
   items: PracticeHistoryItem[]
 }
 
+function buildQuestionSetQuery(params: QuestionSetListParams): string {
+  const search = new URLSearchParams()
+  if (params.skill) search.set('skill', params.skill)
+  const paperId = params.paperId?.trim()
+  if (paperId) search.set('paperId', paperId)
+  const sourceLabel = params.sourceLabel?.trim()
+  if (sourceLabel) search.set('sourceLabel', sourceLabel)
+  const questionType = params.questionType?.trim()
+  if (questionType) search.set('questionType', questionType)
+  const scene = params.scene?.trim()
+  if (scene) search.set('scene', scene)
+  if (params.status && params.status !== 'ALL') search.set('status', params.status)
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  return search.toString()
+}
+
 /** 学员练习接口：路径与字段严格对齐 OpenAPI 契约，userId 永远由后端从令牌取。 */
 export const practiceApi = {
-  async listQuestionSets(): Promise<QuestionSetSummary[]> {
-    const envelope = await request<{ items: QuestionSetSummary[] }>('/v1/practice/question-sets', {
-      method: 'GET',
-    })
+  async listQuestionSets(params: QuestionSetListParams = {}): Promise<QuestionSetSummary[]> {
+    const query = buildQuestionSetQuery(params)
+    const envelope = await request<{ items: QuestionSetSummary[] }>(
+      `/v1/practice/question-sets${query ? `?${query}` : ''}`,
+      { method: 'GET' },
+    )
     return envelope.data.items
+  },
+
+  async getFacets(skill?: PracticeSkill): Promise<PracticeQuestionSetFacetsData> {
+    const query = skill ? `?skill=${encodeURIComponent(skill)}` : ''
+    const envelope = await request<PracticeQuestionSetFacetsData>(
+      `/v1/practice/question-sets/facets${query}`,
+      { method: 'GET' },
+    )
+    return envelope.data
   },
 
   async startSession(questionSetId: string): Promise<PracticeSessionData> {
@@ -107,6 +193,22 @@ export const practiceApi = {
       method: 'POST',
       body: { questionSetId },
     })
+    return envelope.data
+  },
+
+  async getSession(sessionId: string): Promise<PracticeSessionData> {
+    const envelope = await request<PracticeSessionData>(
+      `/v1/practice/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'GET' },
+    )
+    return envelope.data
+  },
+
+  async getSessionResult(sessionId: string): Promise<PracticeResultData> {
+    const envelope = await request<PracticeResultData>(
+      `/v1/practice/sessions/${encodeURIComponent(sessionId)}/result`,
+      { method: 'GET' },
+    )
     return envelope.data
   },
 

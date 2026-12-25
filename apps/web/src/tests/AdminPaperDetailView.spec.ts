@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import type { AdminPaperDetail, AdminPaperPart } from '../api/types'
-import { ROUTES, adminPaperDetailPath } from '../constants/routes'
+import { ROUTES, adminPaperDetailPath, adminPracticeDetailPath } from '../constants/routes'
 import AdminPaperDetailView from '../views/admin/AdminPaperDetailView.vue'
 import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
 
@@ -154,21 +154,33 @@ describe('管理员试卷详情页 AdminPaperDetailView', () => {
     expect(wrapper.get('[data-testid="detail-questionCount"]').text()).toBe('3 题')
     expect(wrapper.get('[data-testid="detail-createdAt"]').text()).toContain('2026-12-24')
 
+    const skillsText = wrapper.get('[data-testid="detail-skills"]').text()
+    expect(skillsText).toContain('听力 · 2 题 · 时长 20:00')
+    expect(skillsText).toContain('阅读 · 1 题 · 时长 30:00')
+
     const rows = wrapper.findAll('[data-testid="part-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].get('[data-testid="part-order-label"]').text()).toBe('Part 1')
     expect(rows[0].get('[data-testid="part-skill"]').text()).toBe('听力')
     expect(rows[0].get('[data-testid="part-title"]').text()).toBe('Listening Part 1')
+    expect(rows[0].get('[data-testid="part-edit-attributes"]').text()).toBe('编辑属性')
+    expect(rows[0].get('[data-testid="part-questions-link"]').text()).toBe('题目')
+    expect(rows[0].get('[data-testid="part-questions-link"]').attributes('href')).toBe(
+      adminPracticeDetailPath('part-1'),
+    )
     expect(rows[0].findAll('[data-testid="part-type-tag"]').map((tag) => tag.text())).toEqual([
       '单选题 × 1',
       '填空题 × 1',
     ])
+    expect(rows[0].text()).not.toContain('时长')
+    expect(rows[0].text()).not.toContain('20:00')
 
     expect(rows[1].get('[data-testid="part-order-label"]').text()).toBe('Part 2')
     expect(rows[1].get('[data-testid="part-skill"]').text()).toBe('阅读')
     expect(rows[1].findAll('[data-testid="part-type-tag"]').map((tag) => tag.text())).toEqual([
       '简答题 × 1',
     ])
+    expect(rows[1].text()).not.toContain('时长')
   })
 
   it('添加 Part 时批量粘贴 JSON 校验失败会显示错误清单且禁用提交', async () => {

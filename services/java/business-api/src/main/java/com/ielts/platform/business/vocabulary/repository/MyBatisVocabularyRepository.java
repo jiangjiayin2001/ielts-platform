@@ -1,5 +1,8 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
@@ -92,5 +95,45 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     @Override
     public int countTodayReviewed(UUID userId, Instant startOfDay, Instant endOfDay) {
         return mapper.countTodayReviewed(userId.toString(), startOfDay, endOfDay);
+    }
+
+    @Override
+    public Optional<VocabularyFavoriteRow> findFavorite(UUID userId, UUID wordId) {
+        return Optional.ofNullable(mapper.selectFavorite(userId.toString(), wordId.toString()));
+    }
+
+    @Override
+    public void insertFavoriteIfAbsent(VocabularyFavoriteRow favorite) {
+        mapper.insertFavorite(
+                favorite.id().toString(),
+                favorite.userId().toString(),
+                favorite.wordId().toString(),
+                favorite.note(),
+                favorite.createdAt());
+    }
+
+    @Override
+    public int deleteFavorite(UUID userId, UUID wordId) {
+        return mapper.deleteFavorite(userId.toString(), wordId.toString());
+    }
+
+    @Override
+    public List<VocabularyFavoriteItemRow> findFavorites(UUID userId, int limit) {
+        return mapper.selectFavorites(userId.toString(), limit);
+    }
+
+    @Override
+    public int countFavorites(UUID userId) {
+        return mapper.countFavorites(userId.toString());
+    }
+
+    @Override
+    public List<VocabularyNotebookRow> findNotebook(UUID userId, int limit) {
+        return mapper.selectNotebook(userId.toString(), limit);
+    }
+
+    @Override
+    public int countNotebook(UUID userId) {
+        return mapper.countNotebook(userId.toString());
     }
 }

@@ -6,6 +6,7 @@ import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
+import com.ielts.platform.business.practice.domain.PaperSessionProgressRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeException;
@@ -25,6 +26,7 @@ import com.ielts.platform.business.practice.dto.PaperResultPartDto;
 import com.ielts.platform.business.practice.dto.PaperResultQuestionDto;
 import com.ielts.platform.business.practice.dto.PaperSessionDataDto;
 import com.ielts.platform.business.practice.dto.PaperSessionQuestionDto;
+import com.ielts.platform.business.practice.dto.PaperSkillLastResultDto;
 import com.ielts.platform.business.practice.dto.PaperSkillSummaryDto;
 import com.ielts.platform.business.practice.dto.PaperSummaryDto;
 import com.ielts.platform.business.practice.dto.SavePaperAnswersDataDto;
@@ -87,27 +89,43 @@ public class PaperService {
 
     @PreAuthorize("hasRole('STUDENT')")
     public PaperListDataDto listPapers() {
-        requireStudentId();
+        UUID userId = requireStudentId();
         List<ExamPaperRow> papers = repository.findPapersWithParts();
         if (papers.isEmpty()) {
             return new PaperListDataDto(List.of());
         }
         List<UUID> paperIds = papers.stream().map(ExamPaperRow::id).toList();
-        Map<UUID, List<PaperSkillSummaryRow>> summariesByPaper = new LinkedHashMap<>();
+        Map<UUID, Map<PracticeSkill, PaperSkillSummaryRow>> summariesByPaper = new LinkedHashMap<>();
         for (PaperSkillSummaryRow summary : repository.findSkillSummaries(paperIds)) {
-            summariesByPaper.computeIfAbsent(summary.paperId(), ignored -> new ArrayList<>()).add(summary);
+            summariesByPaper
+                    .computeIfAbsent(summary.paperId(), ignored -> new LinkedHashMap<>())
+                    .put(summary.skill(), summary);
+        }
+        Map<UUID, Map<PracticeSkill, SkillProgress>> progressByPaper = new LinkedHashMap<>();
+        for (PaperSessionProgressRow row : repository.findPaperSessionProgress(userId)) {
+            PracticeSkill skill = parseRowSkill(row.skill());
+            if (skill == null) {
+                continue;
+            }
+            progressByPaper
+                    .computeIfAbsent(row.paperId(), ignored -> new LinkedHashMap<>())
+                    .compute(skill, (ignoredSkill, current) ->
+                            (current == null ? SkillProgress.EMPTY : current).merge(row));
         }
         List<PaperSummaryDto> items = new ArrayList<>(papers.size());
         for (ExamPaperRow paper : papers) {
-            List<PaperSkillSummaryDto> skills = summariesByPaper
-                    .getOrDefault(paper.id(), List.of()).stream()
-                    .sorted(Comparator.comparingInt(summary -> summary.skill().ordinal()))
-                    .map(summary -> new PaperSkillSummaryDto(
-                            summary.skill().name(),
-                            summary.questionCount(),
-                            summary.partCount(),
-                            effectiveDuration(summary.skill(), summary.durationSeconds())))
-                    .toList();
+            Map<PracticeSkill, PaperSkillSummaryRow> summaries =
+                    summariesByPaper.getOrDefault(paper.id(), Map.of());
+            Map<PracticeSkill, SkillProgress> progress =
+                    progressByPaper.getOrDefault(paper.id(), Map.of());
+            List<PaperSkillSummaryDto> skills = new ArrayList<>(PracticeSkill.values().length);
+            // Fixed four entries in skill order (listening, reading, writing, speaking) so the
+            // client can render progress for skills the paper has never attempted / does not contain.
+            for (PracticeSkill skill : PracticeSkill.values()) {
+                PaperSkillSummaryRow summary = summaries.get(skill);
+                SkillProgress aggregate = progress.getOrDefault(skill, SkillProgress.EMPTY);
+                skills.add(toSkillSummary(skill, summary, aggregate));
+            }
             items.add(new PaperSummaryDto(
                     paper.id().toString(),
                     paper.title(),
@@ -118,6 +136,125 @@ public class PaperService {
                     skills));
         }
         return new PaperListDataDto(items);
+    }
+
+    private static PaperSkillSummaryDto toSkillSummary(
+            PracticeSkill skill,
+            PaperSkillSummaryRow summary,
+            SkillProgress progress
+    ) {
+        int questionCount = summary == null ? 0 : summary.questionCount();
+        int partCount = summary == null ? 0 : summary.partCount();
+        Integer durationSeconds = summary == null ? null : summary.durationSeconds();
+        PaperSkillLastResultDto lastResult = null;
+        if (progress.last() != null) {
+            SubmittedAttempt last = progress.last();
+            Integer percent = last.gradableCount() <= 0
+                    ? null
+                    : Integer.valueOf((int) Math.round(last.correct() * 100.0 / last.gradableCount()));
+            Double band = EstimatedBandTable.estimate(skill, last.correct(), last.gradableCount());
+            lastResult = new PaperSkillLastResultDto(
+                    last.correct(),
+                    last.total(),
+                    percent,
+                    band,
+                    formatUtc(last.submittedAt()));
+        }
+        return new PaperSkillSummaryDto(
+                skill.name(),
+                questionCount,
+                partCount,
+                effectiveDuration(skill, durationSeconds),
+                progress.attempts(),
+                lastResult,
+                progress.inProgressSessionId() == null ? null : progress.inProgressSessionId().toString());
+    }
+
+    private static PracticeSkill parseRowSkill(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return PracticeSkill.valueOf(raw);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private record SubmittedAttempt(
+            int correct,
+            int total,
+            int gradableCount,
+            Instant submittedAt,
+            UUID sessionId
+    ) {
+    }
+
+    private record SkillProgress(
+            int attempts,
+            SubmittedAttempt last,
+            UUID inProgressSessionId,
+            Instant inProgressStartedAt
+    ) {
+        static final SkillProgress EMPTY = new SkillProgress(0, null, null, null);
+
+        SkillProgress merge(PaperSessionProgressRow row) {
+            int nextAttempts = attempts;
+            SubmittedAttempt nextLast = last;
+            UUID nextInProgress = inProgressSessionId;
+            Instant nextInProgressStartedAt = inProgressStartedAt;
+            if (row.status() == PracticeSessionStatus.SUBMITTED) {
+                nextAttempts++;
+                int correct = row.correctCount() == null ? 0 : row.correctCount();
+                SubmittedAttempt candidate = new SubmittedAttempt(
+                        correct, row.totalQuestions(), row.gradableCount(), row.submittedAt(), row.sessionId());
+                if (nextLast == null || isLaterAttempt(candidate, nextLast)) {
+                    nextLast = candidate;
+                }
+            } else if (row.status() == PracticeSessionStatus.IN_PROGRESS) {
+                if (isLaterInProgress(row, nextInProgress, nextInProgressStartedAt)) {
+                    nextInProgress = row.sessionId();
+                    nextInProgressStartedAt = row.startedAt();
+                }
+            }
+            return new SkillProgress(nextAttempts, nextLast, nextInProgress, nextInProgressStartedAt);
+        }
+
+        private static boolean isLaterAttempt(SubmittedAttempt candidate, SubmittedAttempt current) {
+            Instant candidateAt = candidate.submittedAt();
+            Instant currentAt = current.submittedAt();
+            if (candidateAt != null && currentAt != null && !candidateAt.equals(currentAt)) {
+                return candidateAt.isAfter(currentAt);
+            }
+            if (candidateAt != null && currentAt == null) {
+                return true;
+            }
+            if (candidateAt == null && currentAt != null) {
+                return false;
+            }
+            return candidate.sessionId().toString().compareTo(current.sessionId().toString()) > 0;
+        }
+
+        private static boolean isLaterInProgress(
+                PaperSessionProgressRow candidate,
+                UUID currentSessionId,
+                Instant currentStartedAt
+        ) {
+            if (currentSessionId == null) {
+                return true;
+            }
+            Instant candidateAt = candidate.startedAt();
+            if (candidateAt != null && currentStartedAt != null && !candidateAt.equals(currentStartedAt)) {
+                return candidateAt.isAfter(currentStartedAt);
+            }
+            if (candidateAt != null && currentStartedAt == null) {
+                return true;
+            }
+            if (candidateAt == null && currentStartedAt != null) {
+                return false;
+            }
+            return candidate.sessionId().toString().compareTo(currentSessionId.toString()) > 0;
+        }
     }
 
     /** Creates an IN_PROGRESS attempt or returns the learner's existing IN_PROGRESS one (idempotent). */

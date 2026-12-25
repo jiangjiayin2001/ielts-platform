@@ -1,24 +1,42 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
 import { getPaperSession, savePaperAnswers, startPaperSession, submitPaper } from '../api/papers'
 import type {
   PaperAnswerInput,
+  PaperPart,
   PaperSessionData,
   PaperSessionQuestion,
   PaperSkill,
+  WritingTaskType,
 } from '../api/types'
-import AppButton from '../components/AppButton.vue'
+import { submitReview } from '../api/writing'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
-import BrandMark from '../components/BrandMark.vue'
 import AnswerCardStrip from '../components/exam/AnswerCardStrip.vue'
-import ExamCountdown from '../components/exam/ExamCountdown.vue'
+import ExamNoteEditor from '../components/exam/ExamNoteEditor.vue'
+import ExamNotesPanel from '../components/exam/ExamNotesPanel.vue'
 import ExamRunner from '../components/exam/ExamRunner.vue'
+import ExamShell from '../components/exam/ExamShell.vue'
+import HighlightToolbar from '../components/exam/HighlightToolbar.vue'
+import { useTextHighlights, type TextNote } from '../composables/useTextHighlights'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
-import { PAPER_EXAM_TEXT, PAPER_SKILLS, paperSkillLabel } from '../constants/papers'
-import { ROUTES, paperResultPath } from '../constants/routes'
+import {
+  PAPER_EXAM_TEXT,
+  PAPER_SKILLS,
+  paperQuestionTypeLabel,
+  paperSkillLabel,
+} from '../constants/papers'
+import { PRACTICE_SPEAKING_PART_LABELS, countEnglishWords } from '../constants/practice'
+import { ROUTES, paperResultPath, writingReviewDetailPath } from '../constants/routes'
+import {
+  clampNoteText,
+  rangeInHighlightScope,
+  rangeToolbarPosition,
+  scrollRangeIntoView,
+  sortNotesByAnchor,
+} from '../utils/examMarks'
 
 const SAVE_DEBOUNCE_MS = 800
 const SAVE_RETRY_MS = 3000
@@ -34,15 +52,24 @@ const submitError = ref('')
 const isSubmitting = ref(false)
 const submitted = ref(false)
 const confirmOpen = ref(false)
+const paused = ref(false)
+const writingImageOpen = ref(false)
+const notesOpen = ref(false)
 
 const answers = ref<Record<number, string | string[]>>({})
 const markedNumbers = ref<number[]>([])
 const currentNumber = ref(1)
 const remainingSeconds = ref(0)
-
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const savedAtLabel = ref('')
 
+const highlightRootRef = ref<HTMLElement | null>(null)
+const highlightVisible = ref(false)
+const highlightX = ref(0)
+const highlightY = ref(0)
+const noteEditor = ref<{ top: number; left: number; text: string } | null>(null)
+
+let pendingRange: Range | null = null
 let deadlineMs = 0
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -50,6 +77,18 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null
 let saveInFlight = false
 let pendingResave = false
 let autoSubmitTriggered = false
+
+const sessionIdRef = computed(() => session.value?.sessionId ?? '')
+const {
+  notes,
+  restoreMarks,
+  addHighlightFromRange,
+  addNoteFromRange,
+  removeHighlightAtTarget,
+  removeNote,
+  clearNotes,
+  findAnchorRange,
+} = useTextHighlights(sessionIdRef, highlightRootRef)
 
 const paperId = computed(() =>
   typeof route.params.paperId === 'string' ? route.params.paperId : '',
@@ -61,14 +100,187 @@ const skill = computed<PaperSkill | null>(() => {
     : null
 })
 
-const allQuestions = computed<PaperSessionQuestion[]>(() => {
-  if (!session.value) return []
-  return [...(session.value.parts ?? [])]
-    .sort((a, b) => a.partOrder - b.partOrder)
-    .flatMap((part) => [...(part.questions ?? [])].sort((a, b) => a.number - b.number))
-})
+const sortedParts = computed<PaperPart[]>(() =>
+  [...(session.value?.parts ?? [])].sort((a, b) => a.partOrder - b.partOrder),
+)
+
+const allQuestions = computed<PaperSessionQuestion[]>(() =>
+  sortedParts.value.flatMap((part) =>
+    [...(part.questions ?? [])].sort((a, b) => a.number - b.number),
+  ),
+)
 
 const totalQuestions = computed(() => allQuestions.value.length)
+const disabled = computed(() => isSubmitting.value || submitted.value)
+
+const currentQuestion = computed<PaperSessionQuestion | null>(
+  () =>
+    allQuestions.value.find((question) => question.number === currentNumber.value) ??
+    allQuestions.value[0] ??
+    null,
+)
+
+function partHeading(part: PaperPart): string {
+  const label = part.partLabel?.trim()
+  return label ? label : `Part ${part.partOrder}`
+}
+
+const currentPart = computed<PaperPart | null>(() => {
+  const number = currentQuestion.value?.number
+  if (number !== undefined) {
+    const found = sortedParts.value.find((part) =>
+      (part.questions ?? []).some((question) => question.number === number),
+    )
+    if (found) return found
+  }
+  return sortedParts.value[0] ?? null
+})
+
+const readingParts = computed(() =>
+  sortedParts.value.filter((part) => (part.passageText ?? '').trim() !== ''),
+)
+
+// 机考形态：一次只看当前 Part 的文章，避免整卷 40 题/三篇文章同时上屏。
+const visibleReadingParts = computed(() => {
+  const all = readingParts.value
+  if (all.length <= 1) return all
+  const active = currentPart.value
+  if (!active) return all.slice(0, 1)
+  const hit = all.find((part) => part.id === active.id)
+  return hit ? [hit] : all.slice(0, 1)
+})
+
+const audioSrc = computed(() => {
+  if (session.value?.skill !== 'LISTENING') return ''
+  return currentPart.value?.audioUrl ?? ''
+})
+
+const singleColumn = computed(() => session.value?.skill === 'LISTENING')
+
+const subtitle = computed(() => {
+  if (!session.value) return ''
+  if (session.value.skill === 'WRITING') {
+    const list = writingQuestions.value
+    const index = activeWritingIndex.value
+    if (!list[index]) return ''
+    return `${PAPER_EXAM_TEXT.taskLabel(index)} · ${PAPER_EXAM_TEXT.writingPromptTitle}`
+  }
+  const part = currentPart.value
+  if (!part) return ''
+  return `${partHeading(part)} · ${part.title}`
+})
+
+interface GroupRange {
+  key: string
+  numbers: number[]
+}
+
+const questionGroups = computed<GroupRange[]>(() => {
+  const groups: GroupRange[] = []
+  for (const part of sortedParts.value) {
+    const byKey = new Map<string, GroupRange>()
+    for (const question of [...(part.questions ?? [])].sort((a, b) => a.number - b.number)) {
+      const groupKey = question.content.groupKey?.trim()
+      const key = groupKey ? `g:${part.id}:${groupKey}` : `q:${question.id}`
+      let group = byKey.get(key)
+      if (!group) {
+        group = { key, numbers: [] }
+        byKey.set(key, group)
+        groups.push(group)
+      }
+      group.numbers.push(question.number)
+    }
+  }
+  return groups
+})
+
+const currentGroupNumbers = computed<number[]>(() => {
+  const group = questionGroups.value.find((entry) => entry.numbers.includes(currentNumber.value))
+  if (group) return group.numbers
+  return allQuestions.value.map((question) => question.number)
+})
+
+const currentGroupRangeLabel = computed(() => {
+  if (currentGroupNumbers.value.length === 0) return ''
+  const from = Math.min(...currentGroupNumbers.value)
+  const to = Math.max(...currentGroupNumbers.value)
+  return PAPER_EXAM_TEXT.questionRangeLabel(from, to)
+})
+
+const writingQuestions = computed<PaperSessionQuestion[]>(() =>
+  session.value?.skill === 'WRITING' ? allQuestions.value : [],
+)
+
+const activeWritingIndex = computed(() => {
+  const index = writingQuestions.value.findIndex(
+    (question) => question.number === currentNumber.value,
+  )
+  return index >= 0 ? index : 0
+})
+
+const writingQuestion = computed<PaperSessionQuestion | null>(
+  () => writingQuestions.value[activeWritingIndex.value] ?? null,
+)
+
+const writingAnswer = computed(() => {
+  const question = writingQuestion.value
+  if (!question) return ''
+  const value = answers.value[question.number]
+  return typeof value === 'string' ? value : ''
+})
+
+const writingWordCount = computed(() => countEnglishWords(writingAnswer.value))
+
+const writingMinWords = computed(() => {
+  const configured = writingQuestion.value?.content.minWords
+  if (typeof configured === 'number' && configured > 0) return configured
+  return activeWritingIndex.value === 0 ? 150 : 250
+})
+
+const writingWordsToGo = computed(() => Math.max(0, writingMinWords.value - writingWordCount.value))
+
+const writingImageUrl = computed(() => writingQuestion.value?.content.imageUrl ?? '')
+
+// —— 单篇作文提交批改（不交整卷）——
+const reviewSubmitting = ref(false)
+const reviewError = ref('')
+const submittedReviewId = ref('')
+
+const writingTaskType = computed<WritingTaskType>(() =>
+  activeWritingIndex.value === 0 ? 'TASK1' : 'TASK2',
+)
+
+async function submitWritingTask(): Promise<void> {
+  const question = writingQuestion.value
+  const essay = writingAnswer.value.trim()
+  if (!question || !essay || reviewSubmitting.value || disabled.value) return
+  reviewSubmitting.value = true
+  reviewError.value = ''
+  submittedReviewId.value = ''
+  try {
+    const result = await submitReview({
+      taskType: writingTaskType.value,
+      promptText: question.content.prompt ?? '',
+      essayText: essay,
+      sessionId: session.value?.sessionId ?? null,
+      questionId: question.id ?? null,
+    })
+    submittedReviewId.value = result.reviewId
+  } catch (error) {
+    reviewError.value =
+      error instanceof ApiClientError
+        ? error.message
+        : formatErrorMessage(ERROR_CODES.UNKNOWN_ERROR)
+  } finally {
+    reviewSubmitting.value = false
+  }
+}
+
+const speakingPartLabel = computed(() => {
+  const part = currentQuestion.value?.content.part
+  if (!part) return ''
+  return PRACTICE_SPEAKING_PART_LABELS[part] ?? part
+})
 
 function normalizeBlankCount(question: PaperSessionQuestion): number {
   const configured = question.content.blankCount
@@ -101,7 +313,6 @@ const answeredNumbers = computed<number[]>(() =>
 
 const answeredCount = computed(() => answeredNumbers.value.length)
 const unansweredCount = computed(() => Math.max(0, totalQuestions.value - answeredCount.value))
-
 const confirmTitle = computed(() => PAPER_EXAM_TEXT.confirmSubmitTitle(unansweredCount.value))
 
 const saveStatusText = computed(() => {
@@ -226,7 +437,6 @@ function buildAnswerInputs(): PaperAnswerInput[] {
       if (!Array.isArray(value)) continue
       const count = normalizeBlankCount(question)
       const values = Array.from({ length: count }, (_, index) => (value[index] ?? '').trim())
-      // 契约要求 values 每项非空；未填满时先保留本地草稿，填满后再一并保存。
       if (values.every((entry) => entry !== '')) {
         inputs.push({ questionNumber: question.number, values })
       }
@@ -332,6 +542,7 @@ function applySession(data: PaperSessionData): void {
   session.value = data
   submitted.value = false
   submitError.value = ''
+  paused.value = false
   autoSubmitTriggered = false
   answers.value = restoreAnswers(data)
   markedNumbers.value = []
@@ -357,7 +568,8 @@ async function loadSession(): Promise<void> {
     return
   }
   try {
-    const storedSessionId = readStoredSessionId(id, examSkill)
+    const querySessionId = typeof route.query.sessionId === 'string' ? route.query.sessionId : ''
+    const storedSessionId = querySessionId || readStoredSessionId(id, examSkill)
     let data: PaperSessionData | null = null
     if (storedSessionId) {
       try {
@@ -391,11 +603,43 @@ function selectQuestion(questionNumber: number): void {
   currentNumber.value = questionNumber
 }
 
+function jumpToQuestion(questionNumber: number): void {
+  selectQuestion(questionNumber)
+  void nextTick(() => {
+    document
+      .getElementById(`exam-q-${questionNumber}`)
+      ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  })
+}
+
+function selectWritingTask(index: number): void {
+  const question = writingQuestions.value[index]
+  if (!question) return
+  selectQuestion(question.number)
+}
+
+function onWritingInput(event: Event): void {
+  const question = writingQuestion.value
+  if (!question) return
+  const value = (event.target as HTMLTextAreaElement).value
+  onAnswerChange(question.number, value)
+}
+
 function toggleMark(questionNumber: number): void {
   if (isSubmitting.value || submitted.value) return
   markedNumbers.value = markedNumbers.value.includes(questionNumber)
     ? markedNumbers.value.filter((item) => item !== questionNumber)
     : [...markedNumbers.value, questionNumber]
+}
+
+function togglePause(): void {
+  if (!session.value || disabled.value) return
+  paused.value = !paused.value
+  if (paused.value) hideSelectionTools()
+}
+
+function quitExam(): void {
+  void router.push(ROUTES.STUDENT_PRACTICE)
 }
 
 function requestSubmit(): void {
@@ -454,59 +698,146 @@ async function confirmSubmit(): Promise<void> {
   await doSubmit(false)
 }
 
+function hideSelectionTools(): void {
+  highlightVisible.value = false
+  noteEditor.value = null
+  pendingRange = null
+}
+
+function clearSelection(): void {
+  window.getSelection()?.removeAllRanges()
+}
+
+function onSelectionEnd(): void {
+  if (!session.value || disabled.value || paused.value) return
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    hideSelectionTools()
+    return
+  }
+  const range = selection.getRangeAt(0)
+  const text = range.toString().trim()
+  if (text.length < 2 || !rangeInHighlightScope(range, highlightRootRef.value)) {
+    hideSelectionTools()
+    return
+  }
+  pendingRange = range.cloneRange()
+  const position = rangeToolbarPosition(range, window.innerWidth || 1024)
+  highlightX.value = position.x
+  highlightY.value = position.y
+  highlightVisible.value = true
+}
+
+function onRootClick(event: MouseEvent): void {
+  removeHighlightAtTarget(event.target)
+}
+
+function applyHighlight(): void {
+  if (!pendingRange) return
+  addHighlightFromRange(pendingRange)
+  clearSelection()
+  hideSelectionTools()
+}
+
+function openNoteEditor(): void {
+  if (!pendingRange) return
+  noteEditor.value = { top: highlightY.value, left: highlightX.value, text: '' }
+  highlightVisible.value = false
+  clearSelection()
+}
+
+function saveNote(): void {
+  if (!pendingRange || !noteEditor.value) return
+  const text = clampNoteText(noteEditor.value.text)
+  if (!text) return
+  addNoteFromRange(pendingRange, text)
+  notesOpen.value = true
+  clearSelection()
+  hideSelectionTools()
+}
+
+function cancelNoteEditor(): void {
+  noteEditor.value = null
+  clearSelection()
+  pendingRange = null
+}
+
+function openNotes(): void {
+  notesOpen.value = true
+}
+
+function closeNotes(): void {
+  notesOpen.value = false
+}
+
+const sortedNotes = computed(() => sortNotesByAnchor(notes.value, highlightRootRef.value))
+
+function jumpToNote(note: TextNote): void {
+  scrollRangeIntoView(findAnchorRange(note.anchorText))
+  closeNotes()
+}
+
+function deleteNote(noteId: string): void {
+  removeNote(noteId)
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  if (writingImageOpen.value) {
+    writingImageOpen.value = false
+    return
+  }
+  if (noteEditor.value) {
+    cancelNoteEditor()
+    return
+  }
+  if (highlightVisible.value) {
+    hideSelectionTools()
+    return
+  }
+  if (notesOpen.value) closeNotes()
+}
+
+watch(
+  () => sessionIdRef.value,
+  async (id) => {
+    if (!id) return
+    await nextTick()
+    restoreMarks(true)
+  },
+)
+
+watch(
+  () => currentNumber.value,
+  async (number) => {
+    await nextTick()
+    document
+      .getElementById(`exam-q-${number}`)
+      ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  },
+)
+
 onMounted(() => {
+  document.addEventListener('keydown', onKeydown)
   void loadSession()
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
   stopCountdown()
   clearSaveTimers()
 })
 </script>
 
 <template>
-  <main class="paper-exam">
-    <header class="paper-exam__topbar" data-testid="paper-exam-topbar">
-      <div class="paper-exam__brand">
-        <RouterLink class="paper-exam__brand-link" :to="ROUTES.STUDENT_PRACTICE">
-          <BrandMark />
-          <span>{{ PAPER_EXAM_TEXT.brand }}</span>
-        </RouterLink>
-        <span v-if="session" class="paper-exam__paper-title" data-testid="exam-paper-title">
-          {{ session.paperTitle }}
-        </span>
-        <span v-if="session" class="paper-exam__skill" data-testid="exam-paper-skill">
-          {{ paperSkillLabel(session.skill) }}
-        </span>
-      </div>
-
-      <div class="paper-exam__status">
-        <span class="paper-exam__timer-label">剩余时间</span>
-        <ExamCountdown :remaining-seconds="remainingSeconds" />
-        <span class="paper-exam__progress" data-testid="exam-progress">
-          已答 {{ answeredCount }} / {{ totalQuestions }}
-        </span>
-        <span
-          v-if="saveStatusText"
-          class="paper-exam__save"
-          :class="{ 'paper-exam__save--error': saveState === 'error' }"
-          data-testid="save-status"
-        >
-          {{ saveStatusText }}
-        </span>
-        <AppButton
-          type="button"
-          class="paper-exam__submit"
-          :disabled="!session || isSubmitting || submitted"
-          :loading="isSubmitting"
-          data-testid="submit-paper-button"
-          @click="requestSubmit"
-        >
-          {{ PAPER_EXAM_TEXT.submitButton }}
-        </AppButton>
-      </div>
-    </header>
-
+  <main
+    ref="highlightRootRef"
+    class="paper-exam"
+    data-testid="paper-exam-root"
+    @mouseup="onSelectionEnd"
+    @keyup="onSelectionEnd"
+    @click="onRootClick"
+  >
     <p v-if="submitError" class="paper-exam__alert" role="alert" data-testid="exam-submit-error">
       {{ submitError }}
     </p>
@@ -528,25 +859,319 @@ onUnmounted(() => {
     </section>
 
     <template v-else-if="session">
-      <ExamRunner
-        :session="session"
-        :answers="answers"
-        :current-number="currentNumber"
-        :marked-numbers="markedNumbers"
-        :disabled="isSubmitting || submitted"
-        @answer-change="onAnswerChange"
-        @select-question="selectQuestion"
-        @toggle-mark="toggleMark"
+      <ExamShell
+        :title="session.paperTitle"
+        :subtitle="subtitle"
+        :remaining-seconds="remainingSeconds"
+        :paused="paused"
+        :show-pause="true"
+        :show-submit="true"
+        :show-quit="true"
+        :audio-src="audioSrc"
+        :single-column="singleColumn"
+        :submit-disabled="disabled"
+        :submit-loading="isSubmitting"
+        @quit="quitExam"
+        @toggle-pause="togglePause"
+        @submit="requestSubmit"
+      >
+        <template #header-meta>
+          <span class="paper-exam__skill" data-testid="exam-paper-skill">
+            {{ paperSkillLabel(session.skill) }}
+          </span>
+        </template>
+
+        <template #header-actions>
+          <span class="paper-exam__progress" data-testid="exam-progress">
+            已答 {{ answeredCount }} / {{ totalQuestions }}
+          </span>
+          <span
+            v-if="saveStatusText"
+            class="paper-exam__save"
+            :class="{ 'paper-exam__save--error': saveState === 'error' }"
+            data-testid="save-status"
+          >
+            {{ saveStatusText }}
+          </span>
+          <button
+            type="button"
+            class="paper-exam__notes-button"
+            data-testid="notes-button"
+            @click="openNotes"
+          >
+            {{ PAPER_EXAM_TEXT.notesButton(notes.length) }}
+          </button>
+        </template>
+
+        <template #material>
+          <div
+            v-if="session.skill === 'READING'"
+            class="exam-material exam-reading"
+            data-testid="exam-material"
+            data-highlight-scope
+          >
+            <section v-if="readingParts.length === 0" class="exam-reading__block">
+              <h2 class="exam-reading__title">{{ PAPER_EXAM_TEXT.passageTitle }}</h2>
+              <p class="exam-reading__hint">本部分暂无阅读原文</p>
+            </section>
+            <section
+              v-for="part in visibleReadingParts"
+              :key="part.id"
+              class="exam-reading__block"
+              data-testid="exam-passage"
+            >
+              <h2 class="exam-reading__title">{{ partHeading(part) }} · {{ part.title }}</h2>
+              <p v-if="part.instructions" class="exam-reading__instructions">
+                {{ part.instructions }}
+              </p>
+              <p class="exam-reading__passage">{{ part.passageText }}</p>
+            </section>
+          </div>
+
+          <div
+            v-else-if="session.skill === 'LISTENING'"
+            class="exam-material"
+            data-testid="exam-listening"
+          >
+            <section v-if="currentPart" class="exam-reading__block">
+              <p class="exam-material__eyebrow">{{ paperSkillLabel(session.skill) }}</p>
+              <h2 class="exam-reading__title">
+                {{ partHeading(currentPart) }} · {{ currentPart.title }}
+              </h2>
+              <p v-if="currentPart.instructions" class="exam-reading__instructions">
+                {{ currentPart.instructions }}
+              </p>
+              <p v-if="!currentPart.audioUrl" class="exam-reading__hint">本部分暂无音频</p>
+            </section>
+          </div>
+
+          <div
+            v-else-if="session.skill === 'WRITING'"
+            class="exam-material exam-writing-material"
+            data-testid="exam-writing-material"
+            data-highlight-scope
+          >
+            <div class="exam-writing-tabs" role="tablist" aria-label="写作任务">
+              <button
+                v-for="(task, index) in writingQuestions"
+                :key="task.id"
+                type="button"
+                role="tab"
+                class="exam-writing-tab"
+                :class="{ 'exam-writing-tab--active': activeWritingIndex === index }"
+                :aria-selected="activeWritingIndex === index"
+                :data-testid="`writing-task-tab-${index}`"
+                @click="selectWritingTask(index)"
+              >
+                {{ PAPER_EXAM_TEXT.taskLabel(index) }}
+              </button>
+            </div>
+            <template v-if="writingQuestion">
+              <p class="exam-material__eyebrow">{{ PAPER_EXAM_TEXT.writingPromptTitle }}</p>
+              <h2 class="exam-reading__title">
+                {{ PAPER_EXAM_TEXT.taskLabel(activeWritingIndex) }}
+              </h2>
+              <p class="exam-writing-material__prompt">{{ writingQuestion.content.prompt }}</p>
+              <button
+                v-if="writingImageUrl"
+                type="button"
+                class="exam-writing-material__image-button"
+                data-testid="writing-image-button"
+                :aria-label="PAPER_EXAM_TEXT.writingImageAlt"
+                @click="writingImageOpen = true"
+              >
+                <img
+                  class="exam-writing-material__image"
+                  :src="writingImageUrl"
+                  :alt="PAPER_EXAM_TEXT.writingImageAlt"
+                />
+              </button>
+              <p class="exam-reading__hint" data-testid="exam-writing-min-words">
+                {{ PAPER_EXAM_TEXT.essayMinWords(writingMinWords) }}
+              </p>
+            </template>
+            <p v-else class="exam-reading__hint">本部分暂无写作题</p>
+          </div>
+
+          <div
+            v-else-if="session.skill === 'SPEAKING'"
+            class="exam-material"
+            data-testid="exam-speaking-material"
+            data-highlight-scope
+          >
+            <section v-if="currentQuestion" class="exam-reading__block">
+              <p class="exam-material__eyebrow">{{ PAPER_EXAM_TEXT.speakingPromptTitle }}</p>
+              <span v-if="speakingPartLabel" class="exam-speaking-part">
+                {{ speakingPartLabel }}
+              </span>
+              <h2 class="exam-reading__title">
+                {{ paperQuestionTypeLabel(currentQuestion.type) }}
+              </h2>
+              <p class="exam-writing-material__prompt">{{ currentQuestion.content.prompt }}</p>
+              <ul
+                v-if="(currentQuestion.content.bulletPoints ?? []).length > 0"
+                class="exam-speaking-points"
+              >
+                <li v-for="(point, index) in currentQuestion.content.bulletPoints" :key="index">
+                  {{ point }}
+                </li>
+              </ul>
+            </section>
+          </div>
+        </template>
+
+        <template #questions>
+          <div v-if="session.skill === 'WRITING'" class="exam-writing" data-testid="exam-writing">
+            <textarea
+              class="exam-writing__input"
+              :value="writingAnswer"
+              :disabled="disabled"
+              :aria-label="PAPER_EXAM_TEXT.writingAnswerLabel"
+              data-testid="exam-writing-input"
+              @input="onWritingInput"
+            />
+            <div class="exam-writing__footer">
+              <span class="exam-writing__count" data-testid="exam-writing-word-count">
+                {{ PAPER_EXAM_TEXT.wordCountLabel(writingWordCount) }}
+              </span>
+              <span
+                v-if="writingWordsToGo > 0"
+                class="exam-writing__remaining"
+                data-testid="exam-writing-words-to-go"
+              >
+                {{ PAPER_EXAM_TEXT.wordsToGo(writingWordsToGo) }}
+              </span>
+              <button
+                type="button"
+                class="exam-writing__submit"
+                :disabled="disabled || reviewSubmitting || writingAnswer.trim() === ''"
+                data-testid="exam-writing-submit-task"
+                @click="submitWritingTask"
+              >
+                {{ reviewSubmitting ? '提交中…' : PAPER_EXAM_TEXT.submitTask }}
+              </button>
+            </div>
+            <p
+              v-if="submittedReviewId"
+              class="exam-writing__review-hint"
+              data-testid="exam-writing-review-submitted"
+            >
+              已提交批改，去
+              <RouterLink :to="writingReviewDetailPath(submittedReviewId)">批改报告</RouterLink>
+              看结果。
+            </p>
+            <p
+              v-else-if="reviewError"
+              class="exam-writing__review-error"
+              data-testid="exam-writing-review-error"
+            >
+              {{ reviewError }}
+            </p>
+          </div>
+
+          <template v-else>
+            <div
+              v-if="session.skill === 'READING' && currentGroupRangeLabel"
+              class="exam-reading-nav"
+              data-testid="exam-question-group-nav"
+            >
+              <span class="exam-reading-nav__range" data-testid="question-range-label">
+                {{ currentGroupRangeLabel }}
+              </span>
+              <div class="exam-reading-nav__numbers">
+                <button
+                  v-for="number in currentGroupNumbers"
+                  :key="number"
+                  type="button"
+                  class="exam-reading-nav__number"
+                  :class="{ 'exam-reading-nav__number--active': number === currentNumber }"
+                  :aria-current="number === currentNumber ? 'true' : undefined"
+                  :aria-label="`${PAPER_EXAM_TEXT.questionPrefix}${number}${PAPER_EXAM_TEXT.questionNumberSuffix}`"
+                  :data-testid="`mini-nav-${number}`"
+                  @click="jumpToQuestion(number)"
+                >
+                  {{ number }}
+                </button>
+              </div>
+            </div>
+
+            <ExamRunner
+              :session="session"
+              :answers="answers"
+              :current-number="currentNumber"
+              :marked-numbers="markedNumbers"
+              :only-part-id="currentPart?.id ?? ''"
+              :disabled="disabled"
+              @answer-change="onAnswerChange"
+              @select-question="selectQuestion"
+              @toggle-mark="toggleMark"
+            />
+          </template>
+        </template>
+
+        <template #footer>
+          <AnswerCardStrip
+            :questions="allQuestions"
+            :answered-numbers="answeredNumbers"
+            :current-number="currentNumber"
+            :marked-numbers="markedNumbers"
+            :disabled="disabled"
+            @select="selectQuestion"
+            @toggle-mark="toggleMark"
+          />
+        </template>
+      </ExamShell>
+
+      <HighlightToolbar
+        :visible="highlightVisible"
+        :x="highlightX"
+        :y="highlightY"
+        @highlight="applyHighlight"
+        @note="openNoteEditor"
+        @cancel="hideSelectionTools"
       />
 
-      <div class="paper-exam__bottom">
-        <AnswerCardStrip
-          :questions="allQuestions"
-          :answered-numbers="answeredNumbers"
-          :current-number="currentNumber"
-          :marked-numbers="markedNumbers"
-          :disabled="isSubmitting || submitted"
-          @select="selectQuestion"
+      <ExamNoteEditor
+        v-if="noteEditor"
+        v-model:text="noteEditor.text"
+        :top="noteEditor.top"
+        :left="noteEditor.left"
+        @save="saveNote"
+        @cancel="cancelNoteEditor"
+      />
+
+      <ExamNotesPanel
+        v-if="notesOpen"
+        :title="PAPER_EXAM_TEXT.notesTitle"
+        :notes="sortedNotes"
+        :empty-text="PAPER_EXAM_TEXT.notesEmpty"
+        @close="closeNotes"
+        @jump="jumpToNote"
+        @remove="deleteNote"
+        @clear="clearNotes"
+      />
+
+      <div
+        v-if="writingImageOpen && writingImageUrl"
+        class="exam-image-preview"
+        role="dialog"
+        aria-modal="true"
+        data-testid="writing-image-preview"
+        @mouseup.stop
+        @click.self="writingImageOpen = false"
+      >
+        <button
+          type="button"
+          class="exam-image-preview__close"
+          data-testid="writing-image-close"
+          @click="writingImageOpen = false"
+        >
+          {{ PAPER_EXAM_TEXT.closeImage }}
+        </button>
+        <img
+          class="exam-image-preview__image"
+          :src="writingImageUrl"
+          :alt="PAPER_EXAM_TEXT.writingImageAlt"
         />
       </div>
     </template>
@@ -566,102 +1191,60 @@ onUnmounted(() => {
 
 <style scoped>
 .paper-exam {
+  position: relative;
   min-height: calc(100vh - var(--app-shell-height));
   background: var(--color-bg);
+  color: var(--color-text);
+  overflow-x: hidden;
 }
 
-.paper-exam__topbar {
-  position: sticky;
-  top: var(--app-shell-height);
-  z-index: 30;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem 1rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.6rem clamp(0.9rem, 2.5vw, 1.75rem);
-  background: var(--color-exam-bar);
-  color: var(--color-exam-bar-text);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+.paper-exam :deep(mark.exam-highlight) {
+  color: inherit;
+  border-radius: 2px;
+  cursor: pointer;
 }
 
-.paper-exam__brand {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  align-items: center;
-  min-width: 0;
-}
-
-.paper-exam__brand-link {
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
-  color: var(--color-exam-bar-text);
-  font-size: 0.9rem;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.paper-exam__brand-link:hover {
-  color: var(--color-primary-soft);
-  text-decoration: none;
-}
-
-.paper-exam__paper-title {
-  overflow: hidden;
-  max-width: 24rem;
-  color: var(--color-exam-bar-text);
-  font-size: 0.94rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.paper-exam :deep(.exam-highlight-block) {
+  border-radius: var(--radius-sm);
 }
 
 .paper-exam__skill {
-  padding: 0.15rem 0.55rem;
-  background: rgba(255, 255, 255, 0.14);
+  padding: 0.12rem 0.5rem;
+  background: var(--color-exam-divider);
   border-radius: 999px;
-  color: var(--color-exam-bar-muted);
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.paper-exam__status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem 0.75rem;
-  align-items: center;
-}
-
-.paper-exam__timer-label {
-  color: var(--color-exam-bar-muted);
-  font-size: 0.8rem;
-}
-
-.paper-exam__progress {
   color: var(--color-exam-bar-text);
-  font-size: 0.86rem;
+  font-size: 0.76rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
+.paper-exam__progress,
 .paper-exam__save {
   color: var(--color-exam-bar-muted);
   font-size: 0.78rem;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .paper-exam__save--error {
-  color: #fca5a5;
+  color: var(--color-danger-soft);
 }
 
-.paper-exam__submit {
-  width: auto;
-  padding: 0.42rem 1rem;
-  font-size: 0.86rem;
+.paper-exam__notes-button {
+  padding: 0.3rem 0.65rem;
+  background: var(--color-exam-divider);
+  border: 1px solid var(--color-exam-divider);
+  border-radius: var(--radius-sm);
+  color: var(--color-exam-bar-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.paper-exam__notes-button:hover {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .paper-exam__alert {
@@ -692,19 +1275,329 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.paper-exam__bottom {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 25;
-  background: var(--color-surface);
-  box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.08);
+.exam-material {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem clamp(0.85rem, 2vw, 1.5rem) 2rem;
 }
 
-@media (min-width: 1100px) {
-  .paper-exam__bottom {
-    padding-left: 0;
+.exam-reading {
+  max-width: 100%;
+}
+
+.exam-reading__block {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.exam-reading__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.exam-reading__instructions {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.exam-reading__passage {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.exam-reading__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+}
+
+.exam-material__eyebrow {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.exam-writing-material {
+  align-content: start;
+}
+
+.exam-writing-tabs {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.exam-writing-tab {
+  padding: 0.4rem 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exam-writing-tab--active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.exam-writing-material__prompt {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
+.exam-writing-material__image-button {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0.25rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: zoom-in;
+}
+
+.exam-writing-material__image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+
+.exam-speaking-part {
+  justify-self: start;
+  padding: 0.18rem 0.55rem;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.exam-speaking-points {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.exam-reading-nav {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem clamp(0.85rem, 2vw, 1.5rem);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.exam-reading-nav__range {
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.exam-reading-nav__numbers {
+  display: flex;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0.1rem;
+}
+
+.exam-reading-nav__number {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exam-reading-nav__number--active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.exam-writing {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  height: 100%;
+  min-height: 320px;
+  padding: 1rem clamp(0.85rem, 2vw, 1.5rem);
+}
+
+.exam-writing__input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 280px;
+  padding: 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: 16px;
+  line-height: 1.7;
+  resize: none;
+}
+
+.exam-writing__input:focus {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.exam-writing__footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.exam-writing__count {
+  margin-right: auto;
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.exam-writing__remaining {
+  color: var(--color-danger);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.exam-writing__submit {
+  padding: 0.45rem 0.9rem;
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  color: var(--color-surface);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exam-writing__submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.exam-writing__review-hint,
+.exam-writing__review-error {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.exam-writing__review-hint {
+  color: var(--color-primary);
+}
+
+.exam-writing__review-hint a {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.exam-writing__review-error {
+  color: var(--color-danger);
+}
+
+.exam-image-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  gap: 0.75rem;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--color-backdrop);
+}
+
+.exam-image-preview__close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  padding: 0.4rem 0.8rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exam-image-preview__image {
+  max-width: 100%;
+  max-height: 90vh;
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
+@media (max-width: 899px) {
+  .paper-exam__progress,
+  .paper-exam__save {
+    display: none;
+  }
+
+  .exam-writing {
+    min-height: 420px;
+  }
+
+  .exam-reading-nav {
+    position: static;
+  }
+}
+
+@media (max-width: 599px) {
+  .exam-reading__passage {
+    font-size: 16px;
+  }
+
+  .paper-exam__notes-button {
+    padding: 0.28rem 0.45rem;
+    font-size: 0.74rem;
   }
 }
 </style>

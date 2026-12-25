@@ -1,5 +1,9 @@
 package com.ielts.platform.business.vocabulary.api;
 
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
@@ -9,6 +13,7 @@ import com.ielts.platform.business.web.ApiResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -56,5 +61,40 @@ public class VocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(vocabularyService.getProgress()));
+    }
+
+    @PostMapping("/favorites")
+    public ResponseEntity<ApiResponse<VocabularyFavoriteDto>> addFavorite(
+            @Valid @RequestBody VocabularyFavoriteRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.addFavorite(request)));
+    }
+
+    @DeleteMapping("/favorites/{wordId}")
+    public ResponseEntity<Void> removeFavorite(@PathVariable("wordId") String wordId) {
+        vocabularyService.removeFavorite(wordId);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    @GetMapping("/favorites")
+    public ResponseEntity<ApiResponse<VocabularyFavoriteListDataDto>> listFavorites(
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.getFavorites(limit)));
+    }
+
+    @GetMapping("/notebook")
+    public ResponseEntity<ApiResponse<VocabularyNotebookDataDto>> getNotebook(
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.getNotebook(limit)));
     }
 }

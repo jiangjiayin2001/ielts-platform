@@ -3,19 +3,29 @@ import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import { addAdminPaperPart, getAdminPaper } from '../../api/adminPapers'
+import { getAdminQuestionSet, patchAdminQuestionSet } from '../../api/adminQuestionSets'
 import { ApiClientError } from '../../api/http'
 import type {
   AdminPaperDetail,
   AdminPaperPart,
   AdminPaperQuestion,
   AdminPaperTypeCount,
+  AdminQuestionSetItem,
+  AdminQuestionSetLibraryDetail,
   CreateAdminPaperPartRequest,
   PaperQuestionType,
+  PaperSkillSummary,
+  PatchAdminQuestionSetRequest,
 } from '../../api/types'
 import AdminPaperPartCreateDialog from '../../components/AdminPaperPartCreateDialog.vue'
+import AdminQuestionSetFormDialog from '../../components/AdminQuestionSetFormDialog.vue'
 import AppButton from '../../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../../constants/errorCodes'
 import { paperQuestionTypeLabel } from '../../constants/papers'
+import {
+  ADMIN_QUESTION_SET_TEXT,
+  type AdminQuestionSetFormValue,
+} from '../../constants/questionSetsAdmin'
 import {
   ADMIN_PAPER_SKILLS,
   ADMIN_PAPER_TEXT,
@@ -23,7 +33,7 @@ import {
   adminPaperModuleLabel,
   adminPaperSkillLabel,
 } from '../../constants/papersAdmin'
-import { ROUTES } from '../../constants/routes'
+import { ROUTES, adminPracticeDetailPath } from '../../constants/routes'
 import { formatDateTime, formatElapsedSeconds } from '../../utils/format'
 
 const route = useRoute()
@@ -41,6 +51,23 @@ const partDialogOpen = ref(false)
 const partSubmitting = ref(false)
 const partError = ref('')
 const partFieldErrors = reactive<Record<string, string>>({})
+
+const attrDialogOpen = ref(false)
+const attrTargetId = ref('')
+const attrInitial = ref<
+  | (Partial<AdminQuestionSetItem> &
+      Partial<
+        Pick<
+          AdminQuestionSetLibraryDetail,
+          'level' | 'instructions' | 'passageText' | 'audioUrl' | 'sourceLabel'
+        >
+      >)
+  | null
+>(null)
+const attrSubmitting = ref(false)
+const attrError = ref('')
+const attrFieldErrors = reactive<Record<string, string>>({})
+let attrLookupId = 0
 
 const sortedParts = computed<AdminPaperPart[]>(() => {
   const skillOrder = (skill: AdminPaperPart['skill']): number => {
@@ -133,6 +160,14 @@ function typeCountLabel(entry: AdminPaperTypeCount): string {
   return `${paperQuestionTypeLabel(entry.type)} × ${entry.count}`
 }
 
+function skillSummaryText(summary: PaperSkillSummary): string {
+  const base = `${adminPaperSkillLabel(summary.skill)} · ${summary.questionCount} 题`
+  if (summary.durationSeconds > 0) {
+    return `${base} · 时长 ${formatElapsedSeconds(summary.durationSeconds)}`
+  }
+  return base
+}
+
 function sortedQuestions(part: AdminPaperPart): AdminPaperQuestion[] {
   return [...part.questions].sort((a, b) => a.number - b.number)
 }
@@ -191,6 +226,81 @@ async function submitPart(payload: CreateAdminPaperPartRequest): Promise<void> {
 
 function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
   return count.type
+}
+
+function clearAttrErrors(): void {
+  for (const key of Object.keys(attrFieldErrors)) delete attrFieldErrors[key]
+  attrError.value = ''
+}
+
+async function openPartAttrDialog(part: AdminPaperPart): Promise<void> {
+  const requestId = ++attrLookupId
+  clearAttrErrors()
+  attrTargetId.value = part.id
+  attrInitial.value = {
+    id: part.id,
+    title: part.title,
+    skill: part.skill,
+    level: part.level,
+    partLabel: part.partLabel,
+    instructions: part.instructions,
+    passageText: part.passageText,
+    audioUrl: part.audioUrl,
+    scene: null,
+    difficulty: null,
+    published: true,
+    sortOrder: part.partOrder,
+    sourceLabel: null,
+  }
+  try {
+    const detail = await getAdminQuestionSet(part.id)
+    if (requestId === attrLookupId && detail.id === part.id) attrInitial.value = detail
+  } catch {
+    // 查不到最新属性时沿用 Part 上已知的内容。
+  }
+  if (requestId !== attrLookupId) return
+  attrDialogOpen.value = true
+}
+
+function closeAttrDialog(): void {
+  if (attrSubmitting.value) return
+  attrDialogOpen.value = false
+  clearAttrErrors()
+}
+
+async function submitPartAttr(value: AdminQuestionSetFormValue): Promise<void> {
+  if (!attrTargetId.value || attrSubmitting.value) return
+  clearAttrErrors()
+  attrSubmitting.value = true
+  try {
+    const request: PatchAdminQuestionSetRequest = {
+      title: value.title,
+      scene: value.scene || null,
+      difficulty: value.difficulty || null,
+      published: value.published,
+      sortOrder: value.sortOrder,
+      partLabel: value.partLabel || null,
+      instructions: value.instructions || null,
+      passageText: value.passageText || null,
+      sourceLabel: value.sourceLabel || null,
+      audioUrl: value.audioUrl || null,
+    }
+    if (value.level) request.level = value.level
+    await patchAdminQuestionSet(attrTargetId.value, request)
+    attrDialogOpen.value = false
+    setNotice(ADMIN_QUESTION_SET_TEXT.savedNotice, 'success')
+    await loadPaper()
+  } catch (error) {
+    attrError.value = toErrorMessage(error)
+    if (error instanceof ApiClientError && error.code === ERROR_CODES.VALIDATION_ERROR) {
+      const details = mapFieldErrors(error.details)
+      for (const [field, message] of Object.entries(details)) {
+        attrFieldErrors[field] = message
+      }
+    }
+  } finally {
+    attrSubmitting.value = false
+  }
 }
 </script>
 
@@ -291,7 +401,7 @@ function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
                 class="skill-chip"
                 data-testid="detail-skill"
               >
-                {{ adminPaperSkillLabel(summary.skill) }} · {{ summary.questionCount }} 题
+                {{ skillSummaryText(summary) }}
               </span>
               <span v-if="paper.skills.length === 0">—</span>
             </dd>
@@ -349,6 +459,21 @@ function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
                 {{ adminPaperSkillLabel(part.skill) }}
               </span>
               <span class="part-row__title" data-testid="part-title">{{ part.title }}</span>
+              <button
+                type="button"
+                class="part-edit-button"
+                data-testid="part-edit-attributes"
+                @click="openPartAttrDialog(part)"
+              >
+                {{ ADMIN_QUESTION_SET_TEXT.detailEditButton }}
+              </button>
+              <RouterLink
+                class="part-questions-link"
+                :to="adminPracticeDetailPath(part.id)"
+                data-testid="part-questions-link"
+              >
+                {{ ADMIN_QUESTION_SET_TEXT.questionsLink }}
+              </RouterLink>
               <span class="part-row__meta">
                 {{ part.questionCount }} {{ ADMIN_PAPER_TEXT.questionCountSuffix }}
               </span>
@@ -356,9 +481,6 @@ function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
 
             <div class="part-row__meta-line">
               <span>等级 {{ part.level }}</span>
-              <span v-if="part.durationSeconds !== null && part.durationSeconds > 0">
-                时长 {{ formatElapsedSeconds(part.durationSeconds) }}
-              </span>
               <span v-if="part.instructions" class="part-row__instructions">
                 说明：{{ part.instructions }}
               </span>
@@ -402,6 +524,16 @@ function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
         :field-errors="partFieldErrors"
         @close="closePartDialog"
         @submit="submitPart"
+      />
+
+      <AdminQuestionSetFormDialog
+        :open="attrDialogOpen"
+        :initial="attrInitial"
+        :loading="attrSubmitting"
+        :error="attrError"
+        :field-errors="attrFieldErrors"
+        @close="closeAttrDialog"
+        @submit="submitPartAttr"
       />
     </template>
   </main>
@@ -606,6 +738,22 @@ function typeOf(count: AdminPaperTypeCount): PaperQuestionType {
 .part-row__title {
   font-size: 0.98rem;
   font-weight: 700;
+}
+
+.part-edit-button,
+.part-questions-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.4rem 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .part-row__meta {

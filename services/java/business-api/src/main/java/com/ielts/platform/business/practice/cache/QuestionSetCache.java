@@ -22,7 +22,11 @@ import java.util.Optional;
 public class QuestionSetCache {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(QuestionSetCache.class);
-    private static final String KEY = "practice:question-sets:v1";
+    /**
+     * v2：T42 给 QuestionSetRow 增加了 scene / difficulty / published / sortOrder / 套卷字段，
+     * 旧 key 里的 JSON 缺 published 等字段，反序列化会把题组误判为未发布，因此换 key 版本。
+     */
+    private static final String KEY = "practice:question-sets:v2";
     /**
      * 60 秒：题集极少变化，短 TTL 既能扛住学员首页高频读，又能把管理员改动后的最多 stale 窗口
      * 限制在 1 分钟内（写操作还会主动 evict），同时避免缓存长期持有旧数据。

@@ -159,6 +159,15 @@ public class SecurityConfig {
                         // learner-only: an ADMIN token must never read a learner's attempt.
                         .requestMatchers(SecurityPaths.PAPER_SESSIONS_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Learning goals are learner-only: goals always belong to the caller.
+                        .requestMatchers(SecurityPaths.GOALS)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // The learner dashboard aggregates the caller's own learning data.
+                        .requestMatchers(SecurityPaths.DASHBOARD)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Writing reviews are learner-only: an ADMIN token must never read them.
+                        .requestMatchers(SecurityPaths.WRITING_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt

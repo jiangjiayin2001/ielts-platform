@@ -5,19 +5,26 @@ export const ROUTES = {
   LOGIN: '/login',
   REGISTER: '/register',
   STUDENT_HOME: '/app',
+  STUDENT_GOALS: '/app/goals',
   STUDENT_PRACTICE: '/app/practice',
-  /** 旧版单组练习列表与答题页，保留为底部折叠区的入口。 */
+  /** 题型精练：按题型 / 场景挑题组练。 */
+  STUDENT_DRILLS: '/app/drills',
+  /** 旧版单组练习列表与答题页，保留给题型精练的答题与详解入口。 */
   STUDENT_PRACTICE_SETS: '/app/practice/sets',
   STUDENT_PRACTICE_HISTORY: '/app/practice/history',
   STUDENT_PAPER_EXAM: '/app/papers/:paperId/:skill',
   STUDENT_PAPER_RESULT: '/app/papers/:paperId/:skill/result',
   STUDENT_VOCABULARY: '/app/vocabulary',
+  STUDENT_VOCABULARY_NOTEBOOK: '/app/vocabulary/notebook',
+  /** 写作批改列表与详情（T39），仅学员可见。 */
+  STUDENT_WRITING_REVIEWS: '/app/writing/reviews',
   ADMIN_HOME: '/admin',
   ADMIN_STUDENTS: '/admin/students',
   ADMIN_PRACTICE: '/admin/practice',
   ADMIN_PRACTICE_DETAIL: '/admin/practice/:id',
   ADMIN_PAPERS: '/admin/papers',
   ADMIN_PAPER_DETAIL: '/admin/papers/:id',
+  ADMIN_QUESTION_SETS: '/admin/question-sets',
   ADMIN_VOCABULARY: '/admin/vocabulary',
   /** 接口文档（Swagger UI），公开可读，内容来自 contracts/openapi/platform.yaml。 */
   API_DOCS: '/docs',
@@ -43,6 +50,18 @@ export function paperExamPath(paperId: string, skill: string): string {
 
 export function paperResultPath(paperId: string, skill: string): string {
   return `${paperExamPath(paperId, skill)}/result`
+}
+
+export function writingReviewDetailPath(reviewId: string): string {
+  return `${ROUTES.STUDENT_WRITING_REVIEWS}/${encodeURIComponent(reviewId)}`
+}
+
+/** 题型精练的答题 / 详解页：`?set=<题组 id>&result=<会话 id>` 直接落在详解态。 */
+export function drillResultLocation(
+  questionSetId: string,
+  sessionId: string,
+): { path: string; query: Record<string, string> } {
+  return { path: ROUTES.STUDENT_PRACTICE_SETS, query: { set: questionSetId, result: sessionId } }
 }
 
 export const AUTH_ROUTES = [ROUTES.LOGIN, ROUTES.REGISTER] as const

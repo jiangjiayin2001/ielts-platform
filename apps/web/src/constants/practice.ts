@@ -1,4 +1,5 @@
 import type { PracticeQuestion } from '../api/practice'
+import { formatPromptBlanks } from '../utils/promptBlanks'
 
 /** 练习页文案与显示映射的唯一来源，禁止在组件里散落中文字面量与魔法值。 */
 export const PRACTICE_SKILL_LABELS: Record<string, string> = {
@@ -18,7 +19,11 @@ export const PRACTICE_SKILL_ICONS: Record<string, string> = {
 
 export const PRACTICE_QUESTION_TYPE_LABELS: Record<string, string> = {
   SINGLE_CHOICE: '单选题',
+  MULTIPLE_ANSWER: '多选题',
   TRUE_FALSE_NOT_GIVEN: '判断题',
+  YES_NO_NOT_GIVEN: '是/否/未给出',
+  MATCHING: '匹配题',
+  COMPLETION: '填空题',
   SHORT_ANSWER: '简答题',
   ESSAY: '写作题',
   SPEAKING_PROMPT: '口语题',
@@ -49,9 +54,21 @@ export const PRACTICE_TEXT = {
     `还没到 ${min} 词（当前 ${count} 词），可以继续写，也可以直接交卷`,
   essayShortHint: '作文不会自动判分，交卷后显示为待评分',
   pendingReview: '待评分',
-  gradableSummary: (gradable: number, total: number) => `可判分 ${gradable} / ${total} 题`,
+  gradableSummary: (gradable: number, total: number) =>
+    gradable === total ? `可判分 ${gradable} 题` : `可判分 ${gradable} / 共 ${total} 题`,
   noAutoScore: '不自动评分',
   elapsedTimer: (text: string) => `已用 ${text}`,
+  answerSheetAction: '答题卡',
+  submitAction: '交卷',
+  exitAction: '退出',
+  exitConfirm: '退出后本次作答不会保存，确定退出？',
+  submitConfirm: (unanswered: number) =>
+    unanswered > 0 ? `还有 ${unanswered} 题未作答，确定交卷？` : '确定交卷？',
+  resultScore: (correct: number, gradable: number, percentText: string) =>
+    `得分 ${correct}/${gradable} · 正确率 ${percentText}`,
+  resultPending: (count: number) => `待评分 ${count} 题`,
+  retryAction: '再练一次',
+  backToListAction: '返回精练列表',
 } as const
 
 /** 统计英文词数：按空白分词，空文本为 0。 */
@@ -114,5 +131,5 @@ export function formatPracticeAnswer(
   const resolved = index >= 0 && index < options.length ? options[index].trim() : value
   const judgementLabel = PRACTICE_TRUE_FALSE_LABELS[resolved]
   if (typeof judgementLabel === 'string') return judgementLabel
-  return resolved
+  return formatPromptBlanks(resolved)
 }

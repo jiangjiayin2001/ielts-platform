@@ -7,20 +7,28 @@ import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
+import com.ielts.platform.business.practice.domain.PracticeDrillFacet;
+import com.ielts.platform.business.practice.domain.PracticeDrillStatus;
 import com.ielts.platform.business.practice.domain.PracticeException;
 import com.ielts.platform.business.practice.domain.PracticeGrader;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
+import com.ielts.platform.business.practice.domain.PracticeSkill;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionAnswer;
 import com.ielts.platform.business.practice.domain.QuestionContent;
 import com.ielts.platform.business.practice.domain.QuestionExplanation;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
+import com.ielts.platform.business.practice.domain.QuestionTypeLabels;
 import com.ielts.platform.business.practice.dto.PracticeAnswerSubmission;
+import com.ielts.platform.business.practice.dto.PracticeDrillLastResultDto;
 import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
 import com.ielts.platform.business.practice.dto.PracticeHistoryItemDto;
 import com.ielts.platform.business.practice.dto.PracticeQuestionDto;
+import com.ielts.platform.business.practice.dto.PracticeQuestionSetFacetsDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDto;
 import com.ielts.platform.business.practice.dto.PracticeResultItemDto;
@@ -42,12 +50,16 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -71,6 +83,10 @@ public class PracticeService {
 
     private static final int DEFAULT_HISTORY_LIMIT = 20;
     private static final int MAX_HISTORY_LIMIT = 50;
+    private static final int DEFAULT_DRILL_LIMIT = 50;
+    private static final int MAX_DRILL_LIMIT = 200;
+    private static final int MAX_SCENE_LENGTH = 32;
+    private static final int MAX_SOURCE_LABEL_LENGTH = 120;
     private static final int MAX_ID_LENGTH = 36;
     // 作文可能达到数百词，答案上限按字符放宽；简答/单选/判断不受影响。
     private static final int MAX_ANSWER_LENGTH = 5000;
@@ -78,6 +94,8 @@ public class PracticeService {
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
+    private static final Pattern TEST_LABEL_PATTERN =
+            Pattern.compile("(?i)\\btest\\s*(\\d+)\\b");
 
     private final PracticeRepository repository;
     private final ObjectMapper objectMapper;
@@ -93,20 +111,394 @@ public class PracticeService {
         this.questionSetCache = questionSetCache;
     }
 
+    /** Backwards-compatible entry point (no filters) used by older callers/tests. */
     @PreAuthorize("hasRole('STUDENT')")
     public QuestionSetListDataDto listQuestionSets() {
+        return listQuestionSets(null, null, null, null, null, null, null);
+    }
+
+    /**
+     * Learner drill list with optional filters. All filters are optional; when absent they do not
+     * filter. Only published sets are returned, ordered by paperTestLabel (Test number), skill
+     * (listening/reading/writing/speaking), sort_order and title. Progress fields are computed from
+     * this learner's own sessions only.
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    public QuestionSetListDataDto listQuestionSets(
+            String rawSkill,
+            String rawPaperId,
+            String rawSourceLabel,
+            String rawQuestionType,
+            String rawScene,
+            String rawStatus,
+            String rawLimit
+    ) {
+        UUID userId = requireStudentId();
+        PracticeSkill skill = optionalSkill(rawSkill);
+        UUID paperId = optionalUuid(rawPaperId, "paperId");
+        String sourceLabel = optionalText(rawSourceLabel, "sourceLabel", MAX_SOURCE_LABEL_LENGTH);
+        QuestionType questionType = optionalQuestionType(rawQuestionType);
+        String scene = optionalText(rawScene, "scene", MAX_SCENE_LENGTH);
+        PracticeDrillStatus status = normalizeDrillStatus(rawStatus);
+        int limit = normalizeDrillLimit(rawLimit);
+
+        List<QuestionSetRow> rows = loadQuestionSetRows();
+        Map<UUID, ProgressAggregate> progressBySet = aggregateProgress(
+                repository.findQuestionSetProgress(userId));
+
+        List<QuestionSetRow> filtered = rows.stream()
+                .filter(QuestionSetRow::published)
+                .filter(row -> skill == null || row.skill() == skill)
+                .filter(row -> paperId == null || paperId.equals(row.paperId()))
+                .filter(row -> sourceLabel == null || sourceLabel.equalsIgnoreCase(row.sourceLabel()))
+                .filter(row -> questionType == null || row.questionTypes().contains(questionType))
+                .filter(row -> scene == null || scene.equals(row.scene()))
+                .filter(row -> matchesStatus(status, progressBySet.get(row.id())))
+                .sorted(DRILL_ORDER)
+                .limit(limit)
+                .toList();
+
+        List<QuestionSetSummaryDto> items = filtered.stream()
+                .map(row -> toSummary(row, progressBySet.getOrDefault(row.id(), ProgressAggregate.EMPTY)))
+                .toList();
+        return new QuestionSetListDataDto(items);
+    }
+
+    /**
+     * Facet values for the drill filters under one skill: source labels, scenes and Chinese question
+     * type labels with the number of published sets they cover. No data yields three empty arrays
+     * and {@code total = 0}.
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    public PracticeQuestionSetFacetsDto getQuestionSetFacets(String rawSkill) {
         requireStudentId();
+        PracticeSkill skill = optionalSkill(rawSkill);
+        List<QuestionSetRow> rows = loadQuestionSetRows().stream()
+                .filter(QuestionSetRow::published)
+                .filter(row -> skill == null || row.skill() == skill)
+                .toList();
+
+        Map<String, Integer> sourceCounts = new LinkedHashMap<>();
+        Map<String, Integer> sceneCounts = new LinkedHashMap<>();
+        Map<QuestionType, Integer> typeCounts = new LinkedHashMap<>();
+        for (QuestionSetRow row : rows) {
+            String sourceLabel = trimToNull(row.sourceLabel());
+            if (sourceLabel != null) {
+                sourceCounts.merge(sourceLabel, 1, Integer::sum);
+            }
+            String scene = trimToNull(row.scene());
+            if (scene != null) {
+                sceneCounts.merge(scene, 1, Integer::sum);
+            }
+            Set<QuestionType> distinctTypes = new LinkedHashSet<>(row.questionTypes());
+            for (QuestionType type : distinctTypes) {
+                if (type != null) {
+                    typeCounts.merge(type, 1, Integer::sum);
+                }
+            }
+        }
+
+        List<PracticeDrillFacet> sources = toFacets(sourceCounts);
+        List<PracticeDrillFacet> scenes = toFacets(sceneCounts);
+        List<PracticeDrillFacet> types = typeCounts.entrySet().stream()
+                .map(entry -> new PracticeDrillFacet(
+                        entry.getKey().name(),
+                        QuestionTypeLabels.labelOf(entry.getKey()),
+                        entry.getValue()))
+                .sorted(FACET_ORDER)
+                .toList();
+        return new PracticeQuestionSetFacetsDto(sources, scenes, types, rows.size());
+    }
+
+    private List<QuestionSetRow> loadQuestionSetRows() {
         Optional<List<QuestionSetRow>> cached = questionSetCache.get();
-        List<QuestionSetRow> rows = cached.orElseGet(() -> {
+        return cached.orElseGet(() -> {
             List<QuestionSetRow> loaded = repository.findQuestionSets();
             // 空列表也写入同一个 key，避免空题集反复打库（缓存穿透）。
             questionSetCache.put(loaded);
             return loaded;
         });
-        List<QuestionSetSummaryDto> items = rows.stream()
-                .map(PracticeService::toSummary)
+    }
+
+    private static Map<UUID, ProgressAggregate> aggregateProgress(List<QuestionSetProgressRow> rows) {
+        Map<UUID, ProgressAggregate> aggregates = new LinkedHashMap<>();
+        if (rows == null) {
+            return aggregates;
+        }
+        for (QuestionSetProgressRow row : rows) {
+            if (row.questionSetId() == null) {
+                continue;
+            }
+            ProgressAggregate current = aggregates.getOrDefault(row.questionSetId(), ProgressAggregate.EMPTY);
+            aggregates.put(row.questionSetId(), current.merge(row));
+        }
+        return aggregates;
+    }
+
+    private static boolean matchesStatus(PracticeDrillStatus status, ProgressAggregate progress) {
+        if (status == null || status == PracticeDrillStatus.ALL) {
+            return true;
+        }
+        ProgressAggregate aggregate = progress == null ? ProgressAggregate.EMPTY : progress;
+        boolean inProgress = aggregate.inProgressSessionId() != null;
+        boolean completed = aggregate.attempts() > 0;
+        return switch (status) {
+            case ALL -> true;
+            // Precedence: an active attempt makes the set IN_PROGRESS; otherwise a submitted
+            // attempt makes it COMPLETED; a set with neither is NOT_STARTED.
+            case IN_PROGRESS -> inProgress;
+            case COMPLETED -> !inProgress && completed;
+            case NOT_STARTED -> !inProgress && !completed;
+        };
+    }
+
+    private static QuestionSetSummaryDto toSummary(QuestionSetRow row, ProgressAggregate progress) {
+        return new QuestionSetSummaryDto(
+                row.id().toString(),
+                row.title(),
+                row.skill().name(),
+                row.level(),
+                row.audioUrl(),
+                row.scene(),
+                row.difficulty(),
+                row.questionCount(),
+                row.questionTypes().stream().map(Enum::name).toList(),
+                row.paperId() == null ? null : row.paperId().toString(),
+                row.paperTitle(),
+                row.sourceLabel(),
+                canonicalTestLabel(row.paperTestLabel(), row.paperTitle()),
+                row.partLabel(),
+                row.published(),
+                progress.attempts(),
+                progress.lastResult(),
+                progress.inProgressSessionId() == null ? null : progress.inProgressSessionId().toString(),
+                progress.bestPercent(),
+                row.instructions(),
+                row.passageText());
+    }
+
+    private static List<PracticeDrillFacet> toFacets(Map<String, Integer> counts) {
+        return counts.entrySet().stream()
+                .map(entry -> new PracticeDrillFacet(entry.getKey(), entry.getKey(), entry.getValue()))
+                .sorted(FACET_ORDER)
                 .toList();
-        return new QuestionSetListDataDto(items);
+    }
+
+    private static final Comparator<PracticeDrillFacet> FACET_ORDER =
+            Comparator.comparingInt(PracticeDrillFacet::count).reversed()
+                    .thenComparing(PracticeDrillFacet::value, Comparator.nullsLast(String::compareTo));
+
+    private static final Comparator<QuestionSetRow> DRILL_ORDER =
+            Comparator.comparingInt((QuestionSetRow row) ->
+                            testNumberOrMax(canonicalTestLabel(row.paperTestLabel(), row.paperTitle())))
+                    .thenComparing(
+                            (QuestionSetRow row) -> canonicalTestLabel(row.paperTestLabel(), row.paperTitle()),
+                            Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                    .thenComparingInt((QuestionSetRow row) -> row.skill().ordinal())
+                    .thenComparingInt(QuestionSetRow::sortOrder)
+                    .thenComparing(QuestionSetRow::title,
+                            Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                    .thenComparing((QuestionSetRow row) -> row.id().toString());
+
+    private static int testNumberOrMax(String testLabel) {
+        if (testLabel == null) {
+            return Integer.MAX_VALUE;
+        }
+        Matcher matcher = TEST_LABEL_PATTERN.matcher(testLabel);
+        if (matcher.find()) {
+            try {
+                return Integer.parseInt(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return Integer.MAX_VALUE;
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    private static String canonicalTestLabel(String rawLabel, String paperTitle) {
+        String candidate = trimToNull(rawLabel);
+        if (candidate == null) {
+            candidate = trimToNull(paperTitle);
+        }
+        if (candidate == null) {
+            return null;
+        }
+        Matcher matcher = TEST_LABEL_PATTERN.matcher(candidate);
+        if (!matcher.find()) {
+            return trimToNull(rawLabel);
+        }
+        return "Test " + matcher.group(1);
+    }
+
+    private PracticeSkill optionalSkill(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return PracticeSkill.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("skill", "Must be LISTENING, READING, WRITING or SPEAKING.");
+        }
+    }
+
+    private UUID optionalUuid(String raw, String field) {
+        String value = trimToNull(raw);
+        return value == null ? null : requireUuid(value, field);
+    }
+
+    private static String optionalText(String raw, String field, int maxLength) {
+        String value = trimToNull(raw);
+        if (value != null && value.length() > maxLength) {
+            throw AuthException.validation(field, "Must be at most " + maxLength + " characters.");
+        }
+        return value;
+    }
+
+    private static QuestionType optionalQuestionType(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return QuestionType.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("questionType", "Must be a valid question type.");
+        }
+    }
+
+    private static PracticeDrillStatus normalizeDrillStatus(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return PracticeDrillStatus.ALL;
+        }
+        try {
+            return PracticeDrillStatus.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("status", "Must be ALL, NOT_STARTED, IN_PROGRESS or COMPLETED.");
+        }
+    }
+
+    private static int normalizeDrillLimit(String rawLimit) {
+        if (rawLimit == null || rawLimit.isBlank()) {
+            return DEFAULT_DRILL_LIMIT;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(rawLimit.strip());
+        } catch (NumberFormatException ex) {
+            throw AuthException.validation("limit", "Must be an integer between 1 and 200.");
+        }
+        if (parsed < 1) {
+            throw AuthException.validation("limit", "Must be at least 1.");
+        }
+        return Math.min(parsed, MAX_DRILL_LIMIT);
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.strip();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** Aggregated per-set learner progress needed by the drill list. */
+    private record ProgressAggregate(
+            int attempts,
+            SubmittedSummary lastSubmitted,
+            UUID inProgressSessionId,
+            Instant inProgressStartedAt,
+            Integer bestPercent
+    ) {
+        static final ProgressAggregate EMPTY = new ProgressAggregate(0, null, null, null, null);
+
+        ProgressAggregate merge(QuestionSetProgressRow row) {
+            int nextAttempts = attempts;
+            SubmittedSummary nextLast = lastSubmitted;
+            UUID nextInProgress = inProgressSessionId;
+            Instant nextInProgressStartedAt = inProgressStartedAt;
+            Integer nextBest = bestPercent;
+            boolean submitted = row.status() == PracticeSessionStatus.SUBMITTED;
+            int correct = row.correctCount() == null ? 0 : row.correctCount();
+            Integer percent = row.gradableCount() <= 0
+                    ? null
+                    : Integer.valueOf((int) Math.round(correct * 100.0 / row.gradableCount()));
+            if (submitted) {
+                nextAttempts++;
+                if (percent != null && (nextBest == null || percent > nextBest)) {
+                    nextBest = percent;
+                }
+                SubmittedSummary candidate = new SubmittedSummary(
+                        correct, row.totalQuestions(), percent, row.submittedAt(), row.sessionId());
+                if (nextLast == null || isLaterSubmission(candidate, nextLast)) {
+                    nextLast = candidate;
+                }
+            } else if (row.status() == PracticeSessionStatus.IN_PROGRESS) {
+                if (isLaterInProgress(row, nextInProgress, nextInProgressStartedAt)) {
+                    nextInProgress = row.sessionId();
+                    nextInProgressStartedAt = row.startedAt();
+                }
+            }
+            return new ProgressAggregate(
+                    nextAttempts, nextLast, nextInProgress, nextInProgressStartedAt, nextBest);
+        }
+
+        private static boolean isLaterInProgress(
+                QuestionSetProgressRow candidate,
+                UUID currentSessionId,
+                Instant currentStartedAt
+        ) {
+            if (currentSessionId == null) {
+                return true;
+            }
+            Instant candidateAt = candidate.startedAt();
+            if (candidateAt != null && currentStartedAt != null && !candidateAt.equals(currentStartedAt)) {
+                return candidateAt.isAfter(currentStartedAt);
+            }
+            if (candidateAt != null && currentStartedAt == null) {
+                return true;
+            }
+            if (candidateAt == null && currentStartedAt != null) {
+                return false;
+            }
+            return candidate.sessionId().toString().compareTo(currentSessionId.toString()) > 0;
+        }
+
+        PracticeDrillLastResultDto lastResult() {
+            return lastSubmitted == null
+                    ? null
+                    : new PracticeDrillLastResultDto(
+                            lastSubmitted.correct(),
+                            lastSubmitted.total(),
+                            lastSubmitted.percent(),
+                            formatUtc(lastSubmitted.submittedAt()),
+                            lastSubmitted.sessionId().toString());
+        }
+
+        private static boolean isLaterSubmission(SubmittedSummary candidate, SubmittedSummary current) {
+            Instant candidateAt = candidate.submittedAt();
+            Instant currentAt = current.submittedAt();
+            if (candidateAt != null && currentAt != null && !candidateAt.equals(currentAt)) {
+                return candidateAt.isAfter(currentAt);
+            }
+            if (candidateAt != null && currentAt == null) {
+                return true;
+            }
+            if (candidateAt == null && currentAt != null) {
+                return false;
+            }
+            return candidate.sessionId().toString().compareTo(current.sessionId().toString()) > 0;
+        }
+    }
+
+    private record SubmittedSummary(
+            int correct,
+            int total,
+            Integer percent,
+            Instant submittedAt,
+            UUID sessionId
+    ) {
     }
 
     /**
@@ -504,16 +896,6 @@ public class PracticeService {
         } catch (IllegalArgumentException ex) {
             throw AuthException.validation(field, "Must be a valid UUID.");
         }
-    }
-
-    private static QuestionSetSummaryDto toSummary(QuestionSetRow row) {
-        return new QuestionSetSummaryDto(
-                row.id().toString(),
-                row.title(),
-                row.skill().name(),
-                row.level(),
-                row.audioUrl(),
-                row.questionCount());
     }
 
     private List<PracticeQuestionDto> toQuestionDtos(List<QuestionRow> questions) {

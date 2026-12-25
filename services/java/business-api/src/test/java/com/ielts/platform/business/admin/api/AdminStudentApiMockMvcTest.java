@@ -13,6 +13,7 @@ import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import com.ielts.platform.business.practice.repository.PracticeRepository;
 import com.jayway.jsonpath.DocumentContext;
@@ -127,6 +128,22 @@ class AdminStudentApiMockMvcTest {
     }
 
     // --- authorization ---
+
+    @Test
+    void studentRoleIsForbiddenOnAdminQuestionSetEndpoints() throws Exception {
+        String studentBearer = bearer(STUDENT_1, UserRole.STUDENT);
+
+        mockMvc.perform(get("/api/v1/admin/question-sets")
+                        .header(HttpHeaders.AUTHORIZATION, studentBearer)
+                        .header("X-Forwarded-For", CLIENT_IP))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/admin/question-sets/" + UUID.randomUUID())
+                        .header(HttpHeaders.AUTHORIZATION, studentBearer)
+                        .header("X-Forwarded-For", CLIENT_IP)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"x\"}"))
+                .andExpect(status().isForbidden());
+    }
 
     @Test
     void studentRoleIsForbiddenOnAllAdminEndpoints() throws Exception {
@@ -1066,6 +1083,11 @@ class AdminStudentApiMockMvcTest {
 
         void seedHistory(UUID userId, List<PracticeHistoryRow> rows) {
             historyByUser.put(userId, List.copyOf(rows));
+        }
+
+        @Override
+        public List<QuestionSetProgressRow> findQuestionSetProgress(UUID userId) {
+            return List.of();
         }
 
         @Override

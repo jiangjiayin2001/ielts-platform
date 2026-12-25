@@ -15,7 +15,9 @@ export function mockResponse({
   headers = {},
 }: MockResponseInit = {}): Response {
   const text = body === undefined ? '' : JSON.stringify(body)
-  return new Response(text, {
+  // Response 规范不允许 204/205/304 带 body（哪怕是空字符串），否则构造直接抛错。
+  const payload = status === 204 || status === 205 || status === 304 ? null : text
+  return new Response(payload, {
     status,
     headers: { 'Content-Type': 'application/json', ...headers },
   })

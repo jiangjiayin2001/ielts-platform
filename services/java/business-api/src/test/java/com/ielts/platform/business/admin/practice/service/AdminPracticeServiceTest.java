@@ -305,6 +305,95 @@ class AdminPracticeServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    @DisplayName("creating a question set with T45 library fields persists them and validates bounds")
+    void createQuestionSetPersistsLibraryFields() {
+        ArgumentCaptor<AdminQuestionSetRow> captor = ArgumentCaptor.forClass(AdminQuestionSetRow.class);
+        CreateQuestionSetRequest request = new CreateQuestionSetRequest(
+                "  Reading set 1  ", "READING", "B1", null, null,
+                "  Passage 1  ", "  说明  ", "  原文  ", " 人文社科 ",
+                "MEDIUM", 7, false, "  自编模拟卷 1  ");
+
+        service.createQuestionSet(request, CLIENT_IP);
+
+        verify(repository).createQuestionSet(captor.capture());
+        AdminQuestionSetRow row = captor.getValue();
+        assertThat(row.title()).isEqualTo("Reading set 1");
+        assertThat(row.partLabel()).isEqualTo("Passage 1");
+        assertThat(row.instructions()).isEqualTo("说明");
+        assertThat(row.passageText()).isEqualTo("原文");
+        assertThat(row.scene()).isEqualTo("人文社科");
+        assertThat(row.difficulty()).isEqualTo("MEDIUM");
+        assertThat(row.sortOrder()).isEqualTo(7);
+        assertThat(row.published()).isFalse();
+        assertThat(row.sourceLabel()).isEqualTo("自编模拟卷 1");
+        verify(questionSetCache).evict();
+    }
+
+    @Test
+    @DisplayName("creating a question set defaults sortOrder to 0 and published to true")
+    void createQuestionSetAppliesLibraryDefaults() {
+        ArgumentCaptor<AdminQuestionSetRow> captor = ArgumentCaptor.forClass(AdminQuestionSetRow.class);
+
+        service.createQuestionSet(
+                new CreateQuestionSetRequest("Reading set 1", "READING", "B1", null), CLIENT_IP);
+
+        verify(repository).createQuestionSet(captor.capture());
+        assertThat(captor.getValue().sortOrder()).isZero();
+        assertThat(captor.getValue().published()).isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidLibraryFields")
+    @DisplayName("illegal library field values fail with 400 VALIDATION_ERROR naming the field")
+    void rejectsInvalidLibraryFields(String caseName, CreateQuestionSetRequest request, String field) {
+        assertThatThrownBy(() -> service.createQuestionSet(request, CLIENT_IP))
+                .isInstanceOf(AuthException.class)
+                .satisfies(ex -> {
+                    AuthException authEx = (AuthException) ex;
+                    assertThat(authEx.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(authEx.code()).isEqualTo(AuthErrorCodes.VALIDATION_ERROR);
+                    assertThat(authEx.details()).extracting("field").contains(field);
+                });
+
+        verify(repository, never()).createQuestionSet(any());
+        verifyNoInteractions(auditLogRepository);
+    }
+
+    private static Stream<Arguments> invalidLibraryFields() {
+        return Stream.of(
+                Arguments.of("partLabel too long",
+                        libraryRequest("x".repeat(33), null, null, null, null, null), "partLabel"),
+                Arguments.of("instructions too long",
+                        libraryRequest(null, "x".repeat(1001), null, null, null, null), "instructions"),
+                Arguments.of("passageText too long",
+                        libraryRequest(null, null, "x".repeat(20001), null, null, null), "passageText"),
+                Arguments.of("scene too long",
+                        libraryRequest(null, null, null, "x".repeat(33), null, null), "scene"),
+                Arguments.of("illegal difficulty",
+                        libraryRequest(null, null, null, null, "SUPER_HARD", null), "difficulty"),
+                Arguments.of("sortOrder negative",
+                        libraryRequest(null, null, null, null, null, -1), "sortOrder"),
+                Arguments.of("sortOrder too large",
+                        libraryRequest(null, null, null, null, null, 10000), "sortOrder"),
+                Arguments.of("sourceLabel too long",
+                        new CreateQuestionSetRequest("Reading set 1", "READING", "B1", null, null,
+                                null, null, null, null, null, null, null, "x".repeat(65)),
+                        "sourceLabel"));
+    }
+
+    private static CreateQuestionSetRequest libraryRequest(
+            String partLabel,
+            String instructions,
+            String passageText,
+            String scene,
+            String difficulty,
+            Integer sortOrder
+    ) {
+        return new CreateQuestionSetRequest("Reading set 1", "READING", "B1", null, null,
+                partLabel, instructions, passageText, scene, difficulty, sortOrder, null, null);
+    }
+
     @ParameterizedTest(name = "level={0}")
     @MethodSource("invalidLevels")
     @DisplayName("missing or illegal level fails with 400 VALIDATION_ERROR pointing to level")

@@ -19,6 +19,7 @@ public record VocabularyTodayRow(
         String tags,
         String level,
         int stage,
-        Instant nextReviewAt
+        Instant nextReviewAt,
+        boolean favorited
 ) {
 }

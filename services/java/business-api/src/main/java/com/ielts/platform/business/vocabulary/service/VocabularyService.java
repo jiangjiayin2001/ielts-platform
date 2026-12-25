@@ -5,11 +5,20 @@ import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.vocabulary.domain.ReviewResult;
 import com.ielts.platform.business.vocabulary.domain.VocabularyException;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyScheduler;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteItemDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyItemDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
@@ -49,6 +58,11 @@ public class VocabularyService {
 
     private static final int DEFAULT_TODAY_LIMIT = 20;
     private static final int MAX_TODAY_LIMIT = 100;
+    private static final int DEFAULT_FAVORITE_LIMIT = 50;
+    private static final int MAX_FAVORITE_LIMIT = 100;
+    private static final int DEFAULT_NOTEBOOK_LIMIT = 100;
+    private static final int MAX_NOTEBOOK_LIMIT = 200;
+    private static final int MAX_FAVORITE_NOTE_LENGTH = 200;
     private static final int MAX_ID_LENGTH = 36;
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
@@ -155,6 +169,62 @@ public class VocabularyService {
                 repository.countTodayReviewed(userId, startOfDay, endOfDay));
     }
 
+    /**
+     * Adds a word to the learner's favorites. The operation is idempotent: an already favorited
+     * word returns the stored row unchanged (same id, note and createdAt).
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public VocabularyFavoriteDto addFavorite(VocabularyFavoriteRequest request) {
+        UUID userId = requireStudentId();
+        UUID wordId = requireUuid(request == null ? null : request.wordId(), "wordId");
+        String note = request == null ? null : request.note();
+        if (note != null && note.length() > MAX_FAVORITE_NOTE_LENGTH) {
+            throw AuthException.validation("note", "Must be at most 200 characters.");
+        }
+        repository.findWord(wordId).orElseThrow(VocabularyException::wordNotFound);
+        VocabularyFavoriteRow existing = repository.findFavorite(userId, wordId).orElse(null);
+        if (existing != null) {
+            return toFavoriteDto(existing);
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        VocabularyFavoriteRow row = new VocabularyFavoriteRow(UUID.randomUUID(), userId, wordId, note, now);
+        repository.insertFavoriteIfAbsent(row);
+        VocabularyFavoriteRow stored = repository.findFavorite(userId, wordId).orElse(row);
+        return toFavoriteDto(stored);
+    }
+
+    /** Removes one favorite; removing a word that is not favorited is a no-op (204). */
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public void removeFavorite(String rawWordId) {
+        UUID userId = requireStudentId();
+        UUID wordId = requireUuid(rawWordId, "wordId");
+        repository.deleteFavorite(userId, wordId);
+    }
+
+    /** Favorites of the authenticated learner, newest first. */
+    @PreAuthorize("hasRole('STUDENT')")
+    public VocabularyFavoriteListDataDto getFavorites(String rawLimit) {
+        UUID userId = requireStudentId();
+        int limit = normalizeLimit(rawLimit, DEFAULT_FAVORITE_LIMIT, MAX_FAVORITE_LIMIT);
+        List<VocabularyFavoriteItemDto> items = repository.findFavorites(userId, limit).stream()
+                .map(VocabularyService::toFavoriteItemDto)
+                .toList();
+        return new VocabularyFavoriteListDataDto(items, repository.countFavorites(userId));
+    }
+
+    /** Merged notebook (favorites + words last marked FORGOT), most recent contact first. */
+    @PreAuthorize("hasRole('STUDENT')")
+    public VocabularyNotebookDataDto getNotebook(String rawLimit) {
+        UUID userId = requireStudentId();
+        int limit = normalizeLimit(rawLimit, DEFAULT_NOTEBOOK_LIMIT, MAX_NOTEBOOK_LIMIT);
+        List<VocabularyNotebookItemDto> items = repository.findNotebook(userId, limit).stream()
+                .map(VocabularyService::toNotebookItemDto)
+                .toList();
+        return new VocabularyNotebookDataDto(items, repository.countNotebook(userId));
+    }
+
     private static VocabularyItemDto toItem(VocabularyTodayRow row, boolean dueNow) {
         return new VocabularyItemDto(
                 row.wordId().toString(),
@@ -168,7 +238,54 @@ public class VocabularyService {
                 row.tags(),
                 row.level(),
                 row.stage(),
-                dueNow);
+                dueNow,
+                row.favorited());
+    }
+
+    private static VocabularyFavoriteDto toFavoriteDto(VocabularyFavoriteRow row) {
+        return new VocabularyFavoriteDto(
+                row.id().toString(),
+                row.wordId().toString(),
+                row.note(),
+                formatUtc(row.createdAt()));
+    }
+
+    private static VocabularyFavoriteItemDto toFavoriteItemDto(VocabularyFavoriteItemRow row) {
+        return new VocabularyFavoriteItemDto(
+                row.wordId().toString(),
+                row.word(),
+                row.phonetic(),
+                row.meaningZh(),
+                row.meaningEn(),
+                row.note(),
+                formatUtc(row.createdAt()));
+    }
+
+    private static VocabularyNotebookItemDto toNotebookItemDto(VocabularyNotebookRow row) {
+        return new VocabularyNotebookItemDto(
+                row.wordId().toString(),
+                row.word(),
+                row.phonetic(),
+                row.meaningZh(),
+                row.source(),
+                row.stage(),
+                formatUtc(row.lastReviewedAt()));
+    }
+
+    private static int normalizeLimit(String rawLimit, int defaultLimit, int maxLimit) {
+        if (rawLimit == null || rawLimit.isBlank()) {
+            return defaultLimit;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(rawLimit.strip());
+        } catch (NumberFormatException ex) {
+            throw AuthException.validation("limit", "Must be an integer between 1 and " + maxLimit + ".");
+        }
+        if (parsed < 1) {
+            throw AuthException.validation("limit", "Must be at least 1.");
+        }
+        return Math.min(parsed, maxLimit);
     }
 
     private static int normalizeTodayLimit(String rawLimit) {

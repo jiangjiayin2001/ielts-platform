@@ -9,6 +9,7 @@ import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperLicenseStatus;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
+import com.ielts.platform.business.practice.domain.PaperSessionProgressRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeErrorCodes;
@@ -268,6 +269,11 @@ class PaperAuthorizationTest {
             return answers.values().stream()
                     .filter(answer -> answer.sessionId().equals(sessionId))
                     .toList();
+        }
+
+        @Override
+        public List<PaperSessionProgressRow> findPaperSessionProgress(UUID userId) {
+            return List.of();
         }
 
         @Override

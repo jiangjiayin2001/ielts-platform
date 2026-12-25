@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
-import type { PaperSessionQuestion } from '../../api/types'
+import { ApiClientError } from '../../api/http'
+import type { PaperSessionQuestion, WritingTaskType } from '../../api/types'
+import { submitReview } from '../../api/writing'
+import { ERROR_CODES, formatErrorMessage } from '../../constants/errorCodes'
 import {
   PAPER_EXAM_TEXT,
   PAPER_JUDGEMENT_LABELS,
@@ -10,6 +14,8 @@ import {
   paperQuestionTypeLabel,
 } from '../../constants/papers'
 import { countEnglishWords, PRACTICE_SPEAKING_PART_LABELS } from '../../constants/practice'
+import { writingReviewDetailPath } from '../../constants/routes'
+import { WRITING_REVIEW_TEXT } from '../../constants/writing'
 
 interface PromptToken {
   kind: 'text' | 'blank'
@@ -66,6 +72,43 @@ const minWords = computed<number | null>(() => {
 })
 
 const essayWordCount = computed(() => countEnglishWords(singleValue.value))
+
+const MIN_REVIEW_WORDS = WRITING_REVIEW_TEXT.minimumEssayWords
+const isSubmittingReview = ref(false)
+const submittedReviewId = ref('')
+const reviewError = ref('')
+
+const essayTaskType = computed<WritingTaskType>(() => {
+  const min = minWords.value
+  if (min === null) return 'TASK2'
+  return min >= 250 ? 'TASK2' : 'TASK1'
+})
+
+const canSubmitReview = computed(
+  () => !props.disabled && essayWordCount.value >= MIN_REVIEW_WORDS && !isSubmittingReview.value,
+)
+
+async function submitEssayReview(): Promise<void> {
+  if (!canSubmitReview.value) return
+  isSubmittingReview.value = true
+  reviewError.value = ''
+  submittedReviewId.value = ''
+  try {
+    const result = await submitReview({
+      taskType: essayTaskType.value,
+      promptText: content.value.prompt ?? '',
+      essayText: singleValue.value.trim(),
+    })
+    submittedReviewId.value = result.reviewId
+  } catch (error) {
+    reviewError.value =
+      error instanceof ApiClientError
+        ? error.message
+        : formatErrorMessage(ERROR_CODES.UNKNOWN_ERROR)
+  } finally {
+    isSubmittingReview.value = false
+  }
+}
 
 const blankCount = computed<number>(() => {
   const configured = content.value.blankCount
@@ -199,6 +242,12 @@ function onBlankInput(questionNumber: number, index: number, event: Event): void
   updateBlank(questionNumber, index, (event.target as HTMLInputElement).value)
 }
 
+/** 填空宽度按已写答案长度估算，限制在 8–18ch，避免空格子太窄或撑破整行。 */
+function blankInputWidth(value: string | undefined): number {
+  const length = (value ?? '').trim().length
+  return Math.min(18, Math.max(8, length + 2))
+}
+
 function onFreeTextInput(questionNumber: number, event: Event): void {
   const target = event.target as HTMLInputElement | HTMLTextAreaElement
   updateFreeText(questionNumber, target.value)
@@ -253,6 +302,7 @@ function speakingPartLabel(part: string | null | undefined): string {
               class="exam-blank-input"
               type="text"
               :value="blankValues[token.index ?? 0]"
+              :style="{ width: `${blankInputWidth(blankValues[token.index ?? 0])}ch` }"
               :disabled="disabled"
               :aria-label="`第 ${question.number} 题第 ${(token.index ?? 0) + 1} 空`"
               :data-testid="`exam-blank-${token.index ?? 0}`"
@@ -423,6 +473,47 @@ function speakingPartLabel(part: string | null | undefined): string {
           {{ PAPER_EXAM_TEXT.essayMinWords(minWords) }}
         </span>
       </div>
+      <div class="exam-essay__review">
+        <button
+          type="button"
+          class="exam-essay__review-button"
+          :disabled="!canSubmitReview"
+          data-testid="exam-essay-submit-review"
+          @click="submitEssayReview"
+        >
+          {{ isSubmittingReview ? '正在提交…' : '提交批改' }}
+        </button>
+        <span
+          v-if="essayWordCount < MIN_REVIEW_WORDS"
+          class="exam-essay__review-hint"
+          data-testid="exam-essay-review-hint"
+        >
+          写满 {{ MIN_REVIEW_WORDS }} 词后可提交批改
+        </span>
+        <div
+          v-if="submittedReviewId"
+          class="exam-essay__review-notice"
+          role="status"
+          data-testid="exam-essay-review-notice"
+        >
+          <span>已提交批改，可在写作批改里查看</span>
+          <RouterLink
+            class="exam-essay__review-link"
+            :to="writingReviewDetailPath(submittedReviewId)"
+            data-testid="exam-essay-review-link"
+          >
+            查看批改
+          </RouterLink>
+        </div>
+        <p
+          v-if="reviewError"
+          class="exam-essay__review-error"
+          role="alert"
+          data-testid="exam-essay-review-error"
+        >
+          {{ reviewError }}
+        </p>
+      </div>
     </div>
 
     <div
@@ -516,6 +607,7 @@ function speakingPartLabel(part: string | null | undefined): string {
   color: var(--color-text);
   font-size: 0.96rem;
   line-height: 1.75;
+  white-space: pre-line;
 }
 
 .exam-question__prompt--inline {
@@ -651,13 +743,15 @@ function speakingPartLabel(part: string | null | undefined): string {
 }
 
 .exam-blank-input {
-  min-width: 7rem;
-  padding: 0.35rem 0.55rem;
+  min-width: 0;
+  width: 8ch;
+  padding: 0.35rem 0.45rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   color: var(--color-text);
   font-size: 0.9rem;
+  text-align: center;
 }
 
 .exam-blank-input:focus {
@@ -669,6 +763,7 @@ function speakingPartLabel(part: string | null | undefined): string {
 .exam-blank-input--wide {
   width: 100%;
   padding: 0.6rem 0.75rem;
+  text-align: left;
 }
 
 .exam-blank-list {
@@ -680,6 +775,12 @@ function speakingPartLabel(part: string | null | undefined): string {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+}
+
+.exam-blank-row .exam-blank-input {
+  flex: 1 1 auto;
+  width: auto;
+  text-align: left;
 }
 
 .exam-blank-row__label {
@@ -730,6 +831,66 @@ function speakingPartLabel(part: string | null | undefined): string {
   justify-content: space-between;
   color: var(--color-text-subtle);
   font-size: 0.82rem;
+}
+
+.exam-essay__review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.85rem;
+  align-items: center;
+}
+
+.exam-essay__review-button {
+  padding: 0.45rem 0.95rem;
+  color: #ffffff;
+  background: var(--color-primary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exam-essay__review-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.exam-essay__review-button:not(:disabled):hover {
+  background: var(--color-primary-hover);
+}
+
+.exam-essay__review-hint {
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
+}
+
+.exam-essay__review-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+  color: var(--color-success);
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.exam-essay__review-link {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.exam-essay__review-error {
+  width: 100%;
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 0.84rem;
 }
 
 .exam-speaking {

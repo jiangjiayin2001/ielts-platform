@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -73,6 +74,70 @@ function makeSessionData(overrides: Partial<PaperSessionData> = {}): PaperSessio
   }
 }
 
+function makeWritingSession(): PaperSessionData {
+  return makeSessionData({
+    skill: 'WRITING',
+    parts: [
+      {
+        id: 'part-writing',
+        partLabel: 'Task 1',
+        partOrder: 1,
+        title: 'Writing Task 1',
+        instructions: '描述图表主要特征',
+        passageText: '',
+        questions: [
+          {
+            id: 'w1',
+            number: 1,
+            seq: 1,
+            type: 'ESSAY',
+            content: {
+              prompt: 'Task 1 prompt: describe the chart',
+              minWords: 150,
+              imageUrl: 'https://example.com/chart.png',
+            },
+          },
+          {
+            id: 'w2',
+            number: 2,
+            seq: 2,
+            type: 'ESSAY',
+            content: { prompt: 'Task 2 prompt: discuss both views', minWords: 250 },
+          },
+        ],
+      },
+    ],
+  })
+}
+
+function makeListeningSession(): PaperSessionData {
+  const questions = Array.from({ length: 40 }, (_, index) => {
+    const number = index + 1
+    return {
+      id: `l${number}`,
+      number,
+      seq: number,
+      type: 'COMPLETION' as const,
+      content: { prompt: `Question ${number} {{1}}`, blankCount: 1 },
+    }
+  })
+  return makeSessionData({
+    skill: 'LISTENING',
+    parts: [
+      {
+        id: 'part-listening',
+        partLabel: 'Part 1',
+        partOrder: 1,
+        title: 'Listening Part 1',
+        instructions: '听音频完成填空',
+        passageText: '',
+        audioUrl: '/audio/listening.mp3',
+        questions,
+      },
+    ],
+  })
+}
+
 function makeResultData(): PaperResultData {
   return {
     sessionId: SESSION_ID,
@@ -103,11 +168,17 @@ function setupFetch(session: PaperSessionData = makeSessionData()) {
     if (url.endsWith(`/api/v1/paper-sessions/${SESSION_ID}/submit`) && init?.method === 'POST') {
       return mockResponse({ body: successEnvelope(makeResultData()) })
     }
+    if (url.endsWith('/api/v1/writing/reviews') && init?.method === 'POST') {
+      return mockResponse({
+        status: 202,
+        body: successEnvelope({ reviewId: 'review-1', status: 'PENDING' }),
+      })
+    }
     return mockResponse({ status: 404, body: errorEnvelope('NOT_FOUND') })
   })
 }
 
-async function mountExam() {
+async function mountExam(path = `/app/papers/${PAPER_ID}/READING`) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -116,11 +187,37 @@ async function mountExam() {
       { path: '/app/practice', component: { template: '<div>center</div>' } },
     ],
   })
-  await router.push(`/app/papers/${PAPER_ID}/READING`)
+  await router.push(path)
   await router.isReady()
-  const wrapper = mount(PaperExamView, { global: { plugins: [router] } })
+  const wrapper = mount(PaperExamView, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return { wrapper, router }
+}
+
+function selectTextIn(element: Element, text: string): void {
+  const textNode = element.firstChild
+  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) throw new Error('找不到文本节点')
+  const content = textNode.textContent ?? ''
+  const start = content.indexOf(text)
+  if (start < 0) throw new Error(`找不到选中文本：${text}`)
+  const range = document.createRange()
+  range.setStart(textNode, start)
+  range.setEnd(textNode, start + text.length)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
+function readMarks(): {
+  highlights: { id: string; anchorText: string; occurrence: number; color: string }[]
+  notes: { id: string; anchorText: string; text: string; createdAt: string }[]
+} {
+  const raw = window.localStorage.getItem(`ashore:exam:${SESSION_ID}:marks`)
+  if (!raw) return { highlights: [], notes: [] }
+  return JSON.parse(raw) as {
+    highlights: { id: string; anchorText: string; occurrence: number; color: string }[]
+    notes: { id: string; anchorText: string; text: string; createdAt: string }[]
+  }
 }
 
 enableAutoUnmount(afterEach)
@@ -133,6 +230,7 @@ describe('机考答题页 PaperExamView', () => {
   afterEach(() => {
     window.localStorage.clear()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('加载会话后渲染顶栏、倒计时、材料与逐题控件', async () => {
@@ -146,6 +244,27 @@ describe('机考答题页 PaperExamView', () => {
     expect(wrapper.findAll('[data-testid="exam-question"]')).toHaveLength(5)
     expect(wrapper.get('[data-testid="exam-material"]').text()).toContain('第一段原文')
     expect(wrapper.findAll('[data-testid="answer-strip-item"]')).toHaveLength(5)
+  })
+
+  it('阅读页左右分栏是两个独立滚动容器，并显示题组范围与迷你导航', async () => {
+    const session = makeSessionData()
+    for (const question of session.parts[0].questions) question.content.groupKey = 'G1'
+    setupFetch(session)
+    const { wrapper } = await mountExam()
+
+    const materialPane = wrapper.get('[data-pane="material"]')
+    const questionsPane = wrapper.get('[data-pane="questions"]')
+    expect(materialPane.classes()).toContain('exam-shell__pane--material')
+    expect(questionsPane.classes()).toContain('exam-shell__pane--questions')
+    const materialEl = wrapper.get('[data-testid="exam-material"]')
+    const questionsEl = wrapper.get('[data-testid="exam-questions"]')
+    expect(materialPane.element.contains(materialEl.element)).toBe(true)
+    expect(questionsPane.element.contains(questionsEl.element)).toBe(true)
+    expect(wrapper.get('[data-testid="exam-tab-material"]').text()).toBe('材料')
+    expect(wrapper.get('[data-testid="exam-tab-questions"]').text()).toBe('题目')
+    expect(wrapper.get('[data-testid="question-range-label"]').text()).toBe('Questions 1–5')
+    expect(wrapper.find('[data-testid="mini-nav-1"]').exists()).toBe(true)
+    expect(wrapper.get('.exam-reading__passage').text()).toContain('第二段原文')
   })
 
   it('点击单选题选项后经 debounce 调用保存草稿接口并显示已自动保存', async () => {
@@ -266,5 +385,209 @@ describe('机考答题页 PaperExamView', () => {
       .filter((option) => option.classes().includes('exam-option--selected'))
     expect(selected).toHaveLength(1)
     expect(selected[0].text()).toContain('Beta')
+  })
+
+  it('写作页左右分栏展示题目与作答框，字数统计与 Task 切换不丢草稿', async () => {
+    setupFetch(makeWritingSession())
+    const { wrapper } = await mountExam(`/app/papers/${PAPER_ID}/WRITING`)
+
+    const writingMaterial = wrapper.get('[data-pane="material"]')
+    const writingQuestionsPane = wrapper.get('[data-pane="questions"]')
+    expect(writingMaterial.find('[data-testid="exam-writing-material"]').exists()).toBe(true)
+    expect(writingQuestionsPane.find('[data-testid="exam-writing"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="exam-writing-word-count"]').text()).toBe('Word count: 0')
+    expect(wrapper.get('[data-testid="exam-writing-words-to-go"]').text()).toContain('还差 150 词')
+
+    const writingField = wrapper.get('[data-testid="exam-writing-input"]')
+    await writingField.setValue('one two three')
+    expect(wrapper.get('[data-testid="exam-writing-word-count"]').text()).toBe('Word count: 3')
+    expect(wrapper.get('[data-testid="exam-writing-words-to-go"]').text()).toContain('还差 147 词')
+
+    await wrapper.get('[data-testid="writing-task-tab-1"]').trigger('click')
+    await nextTick()
+    expect((writingField.element as HTMLTextAreaElement).value).toBe('')
+    const materialText = wrapper.get('[data-testid="exam-writing-material"]').text()
+    expect(materialText).toContain('Task 2 prompt: discuss both views')
+
+    await wrapper.get('[data-testid="writing-task-tab-0"]').trigger('click')
+    await nextTick()
+    expect((writingField.element as HTMLTextAreaElement).value).toBe('one two three')
+
+    await wrapper.get('[data-testid="writing-image-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="writing-image-preview"]').exists()).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('[data-testid="writing-image-preview"]').exists()).toBe(false)
+  })
+
+  it('写作页点「提交本题」只提交这一篇作文进批改队列，不弹交卷确认', async () => {
+    const fetchMock = setupFetch(makeWritingSession())
+    const { wrapper } = await mountExam(`/app/papers/${PAPER_ID}/WRITING`)
+
+    await wrapper
+      .get('[data-testid="exam-writing-input"]')
+      .setValue('Global warming is a real problem.')
+    await wrapper.get('[data-testid="exam-writing-submit-task"]').trigger('click')
+    await flushPromises()
+
+    const reviewCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/writing/reviews') && init?.method === 'POST',
+    )
+    expect(reviewCall).toBeTruthy()
+    const body = JSON.parse(String(reviewCall?.[1]?.body ?? '{}'))
+    expect(body.taskType).toBe('TASK1')
+    expect(body.essayText).toContain('Global warming')
+    expect(body.sessionId).toBe(SESSION_ID)
+
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(false)
+    const hint = wrapper.get('[data-testid="exam-writing-review-submitted"]')
+    expect(hint.text()).toContain('已提交批改')
+  })
+
+  it('听力页显示音频条与 1–40 答题条，可跳题、切上一题并标记 Review', async () => {
+    setupFetch(makeListeningSession())
+    const { wrapper } = await mountExam(`/app/papers/${PAPER_ID}/LISTENING`)
+
+    expect(wrapper.get('[data-testid="exam-shell"]').text()).toContain('听力')
+    expect(wrapper.get('[data-testid="exam-audio-bar"]').text()).toContain('播放')
+    const audioEl = wrapper.get('[data-testid="exam-audio"]')
+    expect(audioEl.attributes('src')).toBe('/audio/listening.mp3')
+    expect(wrapper.find('[data-testid="audio-rate-0.75"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="audio-rate-1.5"]').exists()).toBe(true)
+    expect(wrapper.get('.exam-shell__body').classes()).toContain('exam-shell__body--single')
+    expect(wrapper.findAll('[data-testid="answer-strip-item"]')).toHaveLength(40)
+
+    const lastItem = wrapper.get('[data-testid="answer-strip-item"][data-number="40"]')
+    await lastItem.trigger('click')
+    await nextTick()
+    const activeQuestion = wrapper.get('.exam-question--current')
+    expect(activeQuestion.attributes('data-question-number')).toBe('40')
+
+    await wrapper.get('[data-testid="review-toggle"]').trigger('change')
+    await nextTick()
+    const currentItem = wrapper.get('[data-testid="answer-strip-item"][data-number="40"]')
+    expect(currentItem.classes()).toContain('answer-strip__item--marked')
+    expect(currentItem.find('.answer-strip__mark').exists()).toBe(true)
+    const reviewToggle = wrapper.get('[data-testid="review-toggle"]')
+    expect((reviewToggle.element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.get('[data-testid="answer-strip-prev"]').trigger('click')
+    await nextTick()
+    const prevActive = wrapper.get('.exam-question--current')
+    expect(prevActive.attributes('data-question-number')).toBe('39')
+    expect(wrapper.find('[data-testid="mini-nav-1"]').exists()).toBe(false)
+  })
+
+  it('暂停后出现遮罩与文案，主体标记 inert 阻止输入，点击遮罩恢复', async () => {
+    setupFetch()
+    const { wrapper } = await mountExam()
+
+    await wrapper.get('[data-testid="pause-toggle"]').trigger('click')
+    await nextTick()
+
+    const overlay = wrapper.get('[data-testid="exam-pause-overlay"]')
+    expect(overlay.text()).toContain('已暂停，点击继续作答')
+    expect(wrapper.get('.exam-shell__body').attributes('inert')).toBeDefined()
+    expect(wrapper.get('.exam-shell__footer').attributes('inert')).toBeDefined()
+    expect(wrapper.get('[data-testid="pause-toggle"]').text()).toBe('继续作答')
+
+    await overlay.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="exam-pause-overlay"]').exists()).toBe(false)
+    expect(wrapper.get('.exam-shell__body').attributes('inert')).toBeUndefined()
+  })
+
+  it('选中文章文字可高亮为 mark，刷新重新挂载后从 localStorage 还原', async () => {
+    setupFetch()
+    const { wrapper } = await mountExam()
+
+    selectTextIn(wrapper.get('.exam-reading__passage').element, '第一段原文')
+    await wrapper.trigger('mouseup')
+    await nextTick()
+    expect(wrapper.find('[data-testid="highlight-toolbar"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="highlight-button"]').trigger('click')
+    await nextTick()
+    const marks = wrapper.findAll('mark.exam-highlight')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].text()).toBe('第一段原文')
+    expect(readMarks().highlights).toEqual([
+      expect.objectContaining({ anchorText: '第一段原文', occurrence: 0 }),
+    ])
+
+    wrapper.unmount()
+    setupFetch()
+    const second = await mountExam()
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+    const restored = second.wrapper.findAll('mark.exam-highlight')
+    expect(restored).toHaveLength(1)
+    expect(restored[0].text()).toBe('第一段原文')
+
+    await restored[0].trigger('click')
+    await nextTick()
+    expect(second.wrapper.findAll('mark.exam-highlight')).toHaveLength(0)
+    expect(readMarks().highlights).toEqual([])
+  })
+
+  it('笔记保存后抽屉出现条目，可单条删除并同步更新 localStorage', async () => {
+    setupFetch()
+    const { wrapper } = await mountExam()
+
+    selectTextIn(wrapper.get('.exam-reading__passage').element, '第二段原文')
+    await wrapper.trigger('mouseup')
+    await nextTick()
+    await wrapper.get('[data-testid="note-button"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="note-editor"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="note-input"]').setValue('重点句')
+    await wrapper.get('[data-testid="note-save"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="notes-button"]').text()).toBe('笔记 (1)')
+    expect(wrapper.findAll('[data-testid="note-item"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="note-item"]').text()).toContain('重点句')
+    expect(readMarks().notes).toEqual([
+      expect.objectContaining({ anchorText: '第二段原文', text: '重点句' }),
+    ])
+
+    await wrapper.get('[data-testid="note-delete"]').trigger('click')
+    await nextTick()
+    expect(wrapper.findAll('[data-testid="note-item"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="notes-empty"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="notes-button"]').text()).toBe('笔记 (0)')
+    expect(readMarks().notes).toEqual([])
+  })
+
+  it('高亮与笔记不进入交卷答案数据', async () => {
+    const fetchMock = setupFetch()
+    const { wrapper } = await mountExam()
+
+    await wrapper
+      .get('[data-question-number="1"]')
+      .findAll('[data-testid="exam-option"]')[0]
+      .trigger('click')
+    selectTextIn(wrapper.get('.exam-reading__passage').element, '第一段原文')
+    await wrapper.trigger('mouseup')
+    await nextTick()
+    await wrapper.get('[data-testid="highlight-button"]').trigger('click')
+    await nextTick()
+
+    await wrapper.get('[data-testid="submit-paper-button"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="confirm-dialog-confirm"]').trigger('click')
+    await flushPromises()
+
+    const submitCall = fetchMock.mock.calls.find(
+      ([input, init]) => init?.method === 'POST' && String(input).endsWith('/submit'),
+    )
+    expect(submitCall).toBeTruthy()
+    const body = String(submitCall?.[1]?.body ?? '')
+    expect(JSON.parse(body)).toEqual({ answers: [{ questionNumber: 1, value: 'A' }] })
+    expect(body).not.toContain('第一段原文')
+    expect(body).not.toContain('highlight')
   })
 })

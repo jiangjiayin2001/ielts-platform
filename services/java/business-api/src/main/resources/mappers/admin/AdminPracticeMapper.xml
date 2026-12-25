@@ -7,9 +7,13 @@
       Administrator question-bank management: columns are always enumerated (no wildcard
       projection), every value is bound as a parameter (no dollar-brace substitution), the list
       query is bounded by LIMIT, and questions are always ordered by seq ASC.
+      T45: insert/select carry the question-set library metadata columns (part_label, instructions,
+      passage_text, scene, difficulty, sort_order, published, source_label).
     -->
     <sql id="QuestionSet_Columns">
-        qs.id, qs.title, qs.skill, qs.level, qs.audio_url, qs.license_status, qs.created_at
+        qs.id, qs.title, qs.skill, qs.level, qs.audio_url, qs.license_status, qs.created_at,
+        qs.part_label, qs.instructions, qs.passage_text, qs.scene, qs.difficulty,
+        qs.sort_order, qs.published, qs.source_label
     </sql>
 
     <sql id="QuestionSet_Count">
@@ -32,6 +36,14 @@
                  jdbcType="VARCHAR" name="licenseStatus"/>
             <arg column="question_count" javaType="_int" jdbcType="INTEGER" name="questionCount"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="part_label" javaType="java.lang.String" jdbcType="VARCHAR" name="partLabel"/>
+            <arg column="instructions" javaType="java.lang.String" jdbcType="VARCHAR" name="instructions"/>
+            <arg column="passage_text" javaType="java.lang.String" jdbcType="VARCHAR" name="passageText"/>
+            <arg column="scene" javaType="java.lang.String" jdbcType="VARCHAR" name="scene"/>
+            <arg column="difficulty" javaType="java.lang.String" jdbcType="VARCHAR" name="difficulty"/>
+            <arg column="sort_order" javaType="_int" jdbcType="INTEGER" name="sortOrder"/>
+            <arg column="published" javaType="_boolean" jdbcType="BOOLEAN" name="published"/>
+            <arg column="source_label" javaType="java.lang.String" jdbcType="VARCHAR" name="sourceLabel"/>
         </constructor>
     </resultMap>
 
@@ -92,21 +104,52 @@
         ORDER BY q.seq ASC
     </select>
 
+    <select id="selectQuestion" resultMap="AdminQuestionResultMap">
+        SELECT q.id,
+               q.seq,
+               q.type,
+               CAST(q.content_json AS CHAR) AS content_json,
+               CAST(q.answer_json AS CHAR) AS answer_json,
+               CAST(q.explanation_json AS CHAR) AS explanation_json
+        FROM questions q
+        WHERE q.question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND q.id = #{questionId, jdbcType=CHAR}
+    </select>
+
     <select id="selectMaxSeq" resultType="int">
         SELECT COALESCE(MAX(q.seq), 0)
         FROM questions q
         WHERE q.question_set_id = #{questionSetId, jdbcType=CHAR}
     </select>
 
+    <!-- Whether any learner answer still references the question; fk_practice_answers_question has no cascade. -->
+    <select id="selectQuestionAnswerExists" resultType="int">
+        SELECT EXISTS(
+            SELECT 1
+            FROM practice_answers pa
+            WHERE pa.question_id = #{questionId, jdbcType=CHAR}
+        )
+    </select>
+
     <insert id="insertQuestionSet">
         INSERT INTO question_sets
-            (id, title, skill, level, audio_url, content_version, license_status, created_at)
+            (id, title, skill, level, audio_url, part_label, instructions, passage_text,
+             scene, difficulty, sort_order, published, source_label,
+             content_version, license_status, created_at)
         VALUES
             (#{id, jdbcType=CHAR},
              #{title, jdbcType=VARCHAR},
              #{skill, jdbcType=VARCHAR},
              #{level, jdbcType=VARCHAR},
              #{audioUrl, jdbcType=VARCHAR},
+             #{partLabel, jdbcType=VARCHAR},
+             #{instructions, jdbcType=VARCHAR},
+             #{passageText, jdbcType=VARCHAR},
+             #{scene, jdbcType=VARCHAR},
+             #{difficulty, jdbcType=VARCHAR},
+             #{sortOrder, jdbcType=INTEGER},
+             #{published, jdbcType=BOOLEAN},
+             #{sourceLabel, jdbcType=VARCHAR},
              #{contentVersion, jdbcType=INTEGER},
              #{licenseStatus, jdbcType=VARCHAR},
              #{createdAt, jdbcType=TIMESTAMP})
@@ -125,5 +168,41 @@
              #{explanationJson, jdbcType=VARCHAR},
              #{createdAt, jdbcType=TIMESTAMP})
     </insert>
+
+    <update id="updateQuestion">
+        UPDATE questions
+        SET type = #{type, jdbcType=VARCHAR},
+            content_json = #{contentJson, jdbcType=VARCHAR},
+            answer_json = #{answerJson, jdbcType=VARCHAR},
+            explanation_json = #{explanationJson, jdbcType=VARCHAR}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{id, jdbcType=CHAR}
+    </update>
+
+    <delete id="deleteQuestion">
+        DELETE FROM questions
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{id, jdbcType=CHAR}
+    </delete>
+
+    <!--
+      Two-phase seq compaction: uk_questions_set_seq (question_set_id, seq) forbids shifting rows
+      one by one into occupied values, and ck_questions_seq (seq >= 1) forbids negative temporary
+      values, so phase one parks the affected rows above the current maximum and phase two moves
+      them down to seq - 1.
+    -->
+    <update id="shiftSeqsUp">
+        UPDATE questions
+        SET seq = seq + #{offset, jdbcType=INTEGER}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND seq &gt; #{deletedSeq, jdbcType=INTEGER}
+    </update>
+
+    <update id="shiftSeqsDown">
+        UPDATE questions
+        SET seq = seq - (#{offset, jdbcType=INTEGER} + 1)
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND seq &gt; (#{deletedSeq, jdbcType=INTEGER} + #{offset, jdbcType=INTEGER})
+    </update>
 
 </mapper>

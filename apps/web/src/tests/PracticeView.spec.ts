@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -104,14 +105,40 @@ async function mountPractice() {
     history: createMemoryHistory(),
     routes: [
       { path: ROUTES.STUDENT_HOME, component: { template: '<div>home</div>' } },
+      { path: ROUTES.STUDENT_DRILLS, component: { template: '<div>drills</div>' } },
       { path: ROUTES.STUDENT_PRACTICE, component: PracticeView },
     ],
   })
   await router.push(ROUTES.STUDENT_PRACTICE)
   await router.isReady()
-  const wrapper = mount(PracticeView, { global: { plugins: [pinia, router] } })
+  const confirmMock = vi.fn(() => true)
+  vi.stubGlobal('confirm', confirmMock)
+  const wrapper = mount(PracticeView, {
+    global: { plugins: [pinia, router] },
+    attachTo: document.body,
+  })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, confirmMock }
+}
+
+function selectTextIn(element: Element, text: string): void {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node) {
+    const content = node.textContent ?? ''
+    const start = content.indexOf(text)
+    if (start >= 0) {
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + text.length)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      return
+    }
+    node = walker.nextNode()
+  }
+  throw new Error(`找不到选中文本：${text}`)
 }
 
 type PracticeWrapper = Awaited<ReturnType<typeof mountPractice>>['wrapper']
@@ -132,6 +159,7 @@ describe('学员练习页', () => {
   enableAutoUnmount(afterEach)
 
   afterEach(() => {
+    window.localStorage.clear()
     vi.unstubAllGlobals()
   })
 
@@ -196,7 +224,7 @@ describe('学员练习页', () => {
     expect(wrapper.get('[data-testid="exam-timer"]').text()).toContain('已用')
     expect(wrapper.get('[data-testid="exam-timer"]').text()).not.toContain('剩余')
     expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 0 / 2')
-    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-testid="exam-unanswered"]').text()).toBe('还有 2 题未作答')
     expect(wrapper.text()).toContain('单选题')
     expect(wrapper.text()).toContain('简答题')
@@ -210,12 +238,12 @@ describe('学员练习页', () => {
     expect(beta.attributes('aria-pressed')).toBe('true')
     expect(beta.text()).toContain('✓ 已选')
     expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 1 / 2')
-    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
 
     await questions[1].get('input').setValue('   ')
     expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 1 / 2')
     expect(wrapper.get('[data-testid="exam-unanswered"]').text()).toBe('还有 1 题未作答')
-    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="practice-submit"]').attributes('disabled')).toBeUndefined()
 
     await questions[1].get('input').setValue('  anxiety  ')
     expect(wrapper.get('[data-testid="exam-progress"]').text()).toBe('已答 2 / 2')
@@ -236,7 +264,7 @@ describe('学员练习页', () => {
     expect(wrapper.find('[data-testid="practice-result"]').exists()).toBe(true)
   })
 
-  it('结果页展示得分、逐题判定与错题解析，再练一组会清空状态并重新加载题库', async () => {
+  it('结果页展示得分、逐题判定与错题解析，再练一次会重新开练', async () => {
     const fetchMock = stubFetch(async (input, init) => {
       const url = String(input)
       if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
@@ -253,9 +281,9 @@ describe('学员练习页', () => {
     await wrapper.get('[data-testid="practice-submit"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="practice-score"]').text()).toBe('1 / 2')
-    expect(wrapper.text()).toContain('正确率 50%')
-    const items = wrapper.findAll('[data-testid="practice-result-item"]')
+    expect(wrapper.get('[data-testid="drill-result-score"]').text()).toBe('得分 1/2 · 正确率 50%')
+    expect(wrapper.get('[data-testid="drill-result-back"]').text()).toBe('返回精练列表')
+    const items = wrapper.findAll('[data-testid="drill-result-item"]')
     expect(items).toHaveLength(2)
     expect(items[0].text()).toContain('正确')
     expect(items[0].text()).toContain('你的答案：Beta')
@@ -265,15 +293,17 @@ describe('学员练习页', () => {
     expect(items[1].text()).toContain('正确答案：stress')
     expect(items[1].text()).toContain('原文使用 stress 而非 anxiety')
 
-    const beforeReload = fetchMock.mock.calls.length
-    await wrapper.get('[data-testid="practice-again"]').trigger('click')
+    const startCallsBeforeRetry = fetchMock.mock.calls.filter(
+      ([input, init]) => init?.method === 'POST' && String(input).endsWith('/v1/practice/sessions'),
+    ).length
+    await wrapper.get('[data-testid="drill-result-retry"]').trigger('click')
     await flushPromises()
 
-    expect(fetchMock.mock.calls.length).toBe(beforeReload + 1)
-    expect(String(fetchMock.mock.calls[beforeReload][0])).toContain(
-      '/api/v1/practice/question-sets',
-    )
-    expect(wrapper.find('[data-testid="practice-set-list"]').exists()).toBe(true)
+    const startCallsAfterRetry = fetchMock.mock.calls.filter(
+      ([input, init]) => init?.method === 'POST' && String(input).endsWith('/v1/practice/sessions'),
+    ).length
+    expect(startCallsAfterRetry).toBe(startCallsBeforeRetry + 1)
+    expect(wrapper.find('[data-testid="practice-answering"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="practice-result"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="practice-error"]').exists()).toBe(false)
   })
@@ -376,11 +406,99 @@ describe('学员练习页', () => {
     await wrapper.get('[data-testid="practice-submit"]').trigger('click')
     await flushPromises()
 
-    const item = wrapper.get('[data-testid="practice-result-item"]')
+    const item = wrapper.get('[data-testid="drill-result-item"]')
     expect(item.text()).toContain('你的答案：正确（TRUE）')
     expect(item.text()).toContain('正确答案：未提及（NOT GIVEN）')
     expect(item.text()).not.toContain('你的答案：A')
     expect(item.text()).not.toContain('正确答案：C')
+  })
+
+  it('判断题没有 options 时也渲染三个判断键，并回传 TRUE/FALSE/NOT GIVEN 原值', async () => {
+    const judgementSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-j2',
+          seq: 1,
+          type: 'TRUE_FALSE_NOT_GIVEN',
+          prompt: '文中提到该城市位于海边',
+          options: [],
+        },
+      ],
+    })
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(judgementSession) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(makeResultData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const options = wrapper.get('[data-testid="practice-question"]').findAll('.practice__option')
+    expect(options).toHaveLength(3)
+    expect(options[0].text()).toContain('TRUE')
+    expect(options[2].text()).toContain('NOT GIVEN')
+    expect(options[0].find('.practice__option-badge').exists()).toBe(false)
+
+    await options[2].trigger('click')
+    expect(options[2].attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    const submitCall = fetchMock.mock.calls.find(([input, init]) => {
+      const url = String(input)
+      return init?.method === 'POST' && url.endsWith(`/sessions/${SESSION_ID}/submit`)
+    })
+    const body = JSON.parse(String(submitCall?.[1]?.body ?? '{}'))
+    expect(body.answers[0].answer).toBe('NOT GIVEN')
+  })
+
+  it('多选题可多选，回传逗号拼接的选项标签', async () => {
+    const multiSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-multi',
+          seq: 1,
+          type: 'MULTIPLE_ANSWER',
+          prompt: 'Which TWO of the following are mentioned?',
+          options: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+        },
+      ],
+    })
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(multiSession) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(makeResultData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const options = wrapper.get('[data-testid="practice-question"]').findAll('.practice__option')
+    expect(wrapper.get('[data-testid="practice-multi-hint"]').text()).toContain('已选 0 项')
+    await options[2].trigger('click')
+    await options[0].trigger('click')
+    expect(options[0].attributes('aria-pressed')).toBe('true')
+    expect(options[2].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="practice-multi-hint"]').text()).toContain('已选 2 项')
+
+    await wrapper.get('[data-testid="practice-submit"]').trigger('click')
+    await flushPromises()
+
+    const submitCall = fetchMock.mock.calls.find(([input, init]) => {
+      const url = String(input)
+      return init?.method === 'POST' && url.endsWith(`/sessions/${SESSION_ID}/submit`)
+    })
+    const body = JSON.parse(String(submitCall?.[1]?.body ?? '{}'))
+    expect(body.answers[0].answer).toBe('A,C')
   })
 
   it('答题卡展示已答状态并支持跳题，上一题与下一题可用', async () => {
@@ -585,12 +703,157 @@ describe('学员练习页', () => {
     await wrapper.get('[data-testid="practice-submit"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="result-gradable"]').text()).toBe('可判分 2 / 3 题')
-    expect(wrapper.get('[data-testid="practice-score"]').text()).toBe('1 / 2')
-    const items = wrapper.findAll('[data-testid="practice-result-item"]')
+    expect(wrapper.get('[data-testid="result-gradable"]').text()).toBe('可判分 2 / 共 3 题')
+    expect(wrapper.get('[data-testid="drill-result-score"]').text()).toBe('得分 1/2 · 正确率 50%')
+    const items = wrapper.findAll('[data-testid="drill-result-item"]')
     expect(items).toHaveLength(3)
     expect(items[2].classes()).toContain('exam-result__item--pending')
     expect(items[2].get('[data-testid="pending-badge"]').text()).toBe('待评分')
     expect(items[2].text()).toContain('你的答案：My essay about libraries')
+  })
+
+  it('未答完也能点交卷，弹出确认，确认后调用提交接口', async () => {
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      if (init?.method === 'POST' && url.endsWith(`/v1/practice/sessions/${SESSION_ID}/submit`)) {
+        return mockResponse({ body: successEnvelope(makeResultData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper, confirmMock } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const submitButton = wrapper.get('[data-testid="practice-submit"]')
+    expect(submitButton.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="exam-unanswered"]').text()).toBe('还有 2 题未作答')
+
+    await submitButton.trigger('click')
+    expect(confirmMock).toHaveBeenCalledWith('还有 2 题未作答，确定交卷？')
+    await flushPromises()
+
+    const submitCall = fetchMock.mock.calls.find(([, init]) =>
+      String(init?.body ?? '').includes('elapsedSeconds'),
+    )
+    expect(submitCall).toBeDefined()
+    expect(wrapper.find('[data-testid="practice-result"]').exists()).toBe(true)
+  })
+
+  it('题干与选项里的 {{1}} 会渲染成 ______（1）', async () => {
+    const completionSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-blank',
+          seq: 1,
+          type: 'COMPLETION',
+          prompt: 'The capital of France is {{1}}.',
+          options: [],
+        },
+        {
+          id: 'q-blank-option',
+          seq: 2,
+          type: 'SINGLE_CHOICE',
+          prompt: '请选择正确的一项',
+          options: ['A {{2}}', 'B {{1}}'],
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(completionSession) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.get('[data-testid="practice-prompt"]').text()).toBe(
+      'The capital of France is ______（1）.',
+    )
+    await wrapper.get('[data-testid="exam-next"]').trigger('click')
+    const secondQuestion = wrapper.findAll('[data-testid="practice-question"]')[1]
+    const options = secondQuestion.findAll('.practice__option')
+    expect(options[0].text()).toContain('A ______（2）')
+    expect(options[1].text()).toContain('B ______（1）')
+  })
+
+  it('答题区题型显示中文标签，不出现 COMPLETION 大写原串', async () => {
+    const completionSession = makeSessionData({
+      questions: [
+        {
+          id: 'q-completion',
+          seq: 1,
+          type: 'COMPLETION',
+          prompt: 'Complete the sentence with {{1}}.',
+          options: [],
+        },
+      ],
+    })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(completionSession) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    expect(wrapper.get('[data-testid="practice-question-type"]').text()).toBe('填空题')
+    expect(wrapper.get('[data-testid="practice-answering"]').text()).not.toContain('COMPLETION')
+  })
+
+  it('阅读题组选中材料文字出现划词工具条，高亮后写入精练会话存储', async () => {
+    const readingSet = makeQuestionSet({ passageText: '第一段原文\n第二段原文' })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      return listResponse([readingSet])
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const material = wrapper.get('[data-testid="drill-material-text"]')
+    selectTextIn(material.element, '第一段原文')
+    await wrapper.get('[data-testid="practice-answering"]').trigger('mouseup')
+    await nextTick()
+    expect(wrapper.find('[data-testid="drill-mark-toolbar"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="highlight-button"]').trigger('click')
+    await nextTick()
+    const marks = wrapper.findAll('mark.exam-highlight')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].text()).toBe('第一段原文')
+
+    const raw = window.localStorage.getItem(`ashore:drill:${SESSION_ID}:marks`)
+    expect(raw).not.toBeNull()
+    const stored = JSON.parse(raw ?? '{}') as {
+      highlights?: { anchorText?: string; occurrence?: number }[]
+    }
+    expect(stored.highlights?.[0]).toMatchObject({ anchorText: '第一段原文', occurrence: 0 })
+  })
+
+  it('阅读题组 header 的笔记按钮打开笔记面板，无笔记时显示空状态文案', async () => {
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/v1/practice/sessions')) {
+        return mockResponse({ status: 201, body: successEnvelope(makeSessionData()) })
+      }
+      return listResponse()
+    })
+    const { wrapper } = await mountPractice()
+    await enterAnswering(wrapper)
+
+    const toggle = wrapper.get('[data-testid="drill-notes-toggle"]')
+    expect(toggle.text()).toBe('笔记 (0)')
+    await toggle.trigger('click')
+    const panel = wrapper.get('[data-testid="drill-notes-panel"]')
+    expect(panel.text()).toContain('还没有笔记')
+    expect(panel.get('[data-testid="notes-empty"]').text()).toContain('还没有笔记')
   })
 })

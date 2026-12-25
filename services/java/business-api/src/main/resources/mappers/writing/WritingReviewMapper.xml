@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.writing.mapper.WritingReviewMapper">
+
+    <!--
+      Writing reviews (T39 / V21). Columns are always enumerated (never a wildcard), every value
+      is bound as a parameter (no dollar-brace substitution), learner reads are scoped by user_id,
+      and the worker claim is a single conditional UPDATE so concurrent workers cannot process
+      the same task twice.
+    -->
+
+    <resultMap id="WritingReviewResultMap"
+               type="com.ielts.platform.business.writing.domain.WritingReviewRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="session_id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="question_id" javaType="java.util.UUID" jdbcType="CHAR" name="questionId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="task_type"
+                 javaType="com.ielts.platform.business.writing.domain.WritingTaskType"
+                 jdbcType="VARCHAR" name="taskType"/>
+            <arg column="prompt_text" javaType="java.lang.String" jdbcType="VARCHAR" name="promptText"/>
+            <arg column="essay_text" javaType="java.lang.String" jdbcType="VARCHAR" name="essayText"/>
+            <arg column="essay_hash" javaType="java.lang.String" jdbcType="CHAR" name="essayHash"/>
+            <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
+            <arg column="status"
+                 javaType="com.ielts.platform.business.writing.domain.WritingReviewStatus"
+                 jdbcType="VARCHAR" name="status"/>
+            <arg column="attempt_count" javaType="_int" jdbcType="INTEGER" name="attemptCount"/>
+            <arg column="next_attempt_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="nextAttemptAt"/>
+            <arg column="root_id" javaType="java.util.UUID" jdbcType="CHAR" name="rootId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="version" javaType="_int" jdbcType="INTEGER" name="version"/>
+            <arg column="report_json" javaType="java.lang.String" jdbcType="VARCHAR" name="reportJson"/>
+            <arg column="error_message" javaType="java.lang.String" jdbcType="VARCHAR"
+                 name="errorMessage"/>
+            <arg column="model_id" javaType="java.lang.String" jdbcType="VARCHAR" name="modelId"/>
+            <arg column="rubric_version" javaType="java.lang.String" jdbcType="VARCHAR"
+                 name="rubricVersion"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="updatedAt"/>
+            <arg column="completed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="completedAt"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="Review_Columns">
+        r.id, r.user_id, r.session_id, r.question_id, r.task_type, r.prompt_text,
+        r.essay_text, r.essay_hash, r.word_count, r.status, r.attempt_count,
+        r.next_attempt_at, r.root_id, r.version, r.report_json, r.error_message,
+        r.model_id, r.rubric_version, r.created_at, r.updated_at, r.completed_at
+    </sql>
+
+    <select id="selectByIdAndUserId" resultMap="WritingReviewResultMap">
+        SELECT
+            <include refid="Review_Columns"/>
+        FROM writing_reviews r
+        WHERE r.id = #{id, jdbcType=CHAR}
+          AND r.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectByUserHashAndVersion" resultMap="WritingReviewResultMap">
+        SELECT
+            <include refid="Review_Columns"/>
+        FROM writing_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.essay_hash = #{essayHash, jdbcType=CHAR}
+          AND r.version = #{version, jdbcType=INTEGER}
+        LIMIT 1
+    </select>
+
+    <select id="selectByUserId" resultMap="WritingReviewResultMap">
+        SELECT
+            <include refid="Review_Columns"/>
+        FROM writing_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectCompletedByRootAndVersion" resultMap="WritingReviewResultMap">
+        SELECT
+            <include refid="Review_Columns"/>
+        FROM writing_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.status = 'COMPLETED'
+          AND r.version = #{version, jdbcType=INTEGER}
+          AND (r.root_id = #{rootId, jdbcType=CHAR} OR r.id = #{rootId, jdbcType=CHAR})
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectPending" resultMap="WritingReviewResultMap">
+        SELECT
+            <include refid="Review_Columns"/>
+        FROM writing_reviews r
+        WHERE r.status = 'PENDING'
+          AND (r.next_attempt_at IS NULL
+               OR r.next_attempt_at &lt;= #{now, jdbcType=TIMESTAMP})
+        ORDER BY r.created_at ASC, r.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO writing_reviews
+            (id, user_id, session_id, question_id, task_type, prompt_text, essay_text,
+             essay_hash, word_count, status, attempt_count, next_attempt_at, root_id,
+             version, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{userId, jdbcType=CHAR},
+             #{sessionId, jdbcType=CHAR},
+             #{questionId, jdbcType=CHAR},
+             #{taskType, jdbcType=VARCHAR},
+             #{promptText, jdbcType=VARCHAR},
+             #{essayText, jdbcType=VARCHAR},
+             #{essayHash, jdbcType=CHAR},
+             #{wordCount, jdbcType=INTEGER},
+             #{status, jdbcType=VARCHAR},
+             #{attemptCount, jdbcType=INTEGER},
+             #{nextAttemptAt, jdbcType=TIMESTAMP},
+             #{rootId, jdbcType=CHAR},
+             #{version, jdbcType=INTEGER},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="claimPending">
+        UPDATE writing_reviews
+        SET status = 'PROCESSING',
+            attempt_count = attempt_count + 1,
+            updated_at = #{now, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND status = 'PENDING'
+    </update>
+
+    <update id="markCompleted">
+        UPDATE writing_reviews
+        SET status = 'COMPLETED',
+            report_json = #{reportJson, jdbcType=VARCHAR},
+            model_id = #{modelId, jdbcType=VARCHAR},
+            rubric_version = #{rubricVersion, jdbcType=VARCHAR},
+            error_message = NULL,
+            completed_at = #{completedAt, jdbcType=TIMESTAMP},
+            updated_at = #{completedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND status = 'PROCESSING'
+    </update>
+
+    <update id="markRetry">
+        UPDATE writing_reviews
+        SET status = 'PENDING',
+            next_attempt_at = #{nextAttemptAt, jdbcType=TIMESTAMP},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND status = 'PROCESSING'
+    </update>
+
+    <update id="markFailed">
+        UPDATE writing_reviews
+        SET status = 'FAILED',
+            error_message = #{errorMessage, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND status = 'PROCESSING'
+    </update>
+
+</mapper>

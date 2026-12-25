@@ -1,10 +1,12 @@
 package com.ielts.platform.business.admin.practice.api;
 
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetListDataDto;
 import com.ielts.platform.business.admin.practice.dto.CreateQuestionRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateQuestionSetRequest;
+import com.ielts.platform.business.admin.practice.dto.PatchQuestionRequest;
 import com.ielts.platform.business.admin.practice.service.AdminPracticeService;
 import com.ielts.platform.business.identity.api.ClientAddress;
 import com.ielts.platform.business.web.ApiResponse;
@@ -14,7 +16,9 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,10 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 
 /**
- * Administrator question-bank management endpoints (read + create batch). Access is restricted to
- * ROLE_ADMIN by {@code SecurityPaths.ADMIN_PRACTICE} and again in {@link AdminPracticeService}.
- *
- * <p>Deliberately no edit, publish or delete endpoint in this batch.
+ * Administrator question-bank management endpoints (question-set read/create, question
+ * append/edit/delete). Access is restricted to ROLE_ADMIN by
+ * {@code SecurityPaths.ADMIN_PRACTICE} and again in {@link AdminPracticeService}.
  */
 @RestController
 @RequestMapping("/api/v1/admin/practice")
@@ -90,6 +93,33 @@ public class AdminPracticeController {
                 questionSetId, request, ClientAddress.resolve(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .location(URI.create(QUESTION_SET_PATH + questionSetId))
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PatchMapping("/question-sets/{questionSetId}/questions/{questionId}")
+    public ResponseEntity<ApiResponse<AdminQuestionDto>> updateQuestion(
+            @PathVariable("questionSetId") String questionSetId,
+            @PathVariable("questionId") String questionId,
+            @Valid @RequestBody PatchQuestionRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminQuestionDto data = adminPracticeService.updateQuestion(
+                questionSetId, questionId, request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @DeleteMapping("/question-sets/{questionSetId}/questions/{questionId}")
+    public ResponseEntity<ApiResponse<AdminQuestionDeletedDto>> deleteQuestion(
+            @PathVariable("questionSetId") String questionSetId,
+            @PathVariable("questionId") String questionId,
+            HttpServletRequest httpRequest
+    ) {
+        AdminQuestionDeletedDto data = adminPracticeService.deleteQuestion(
+                questionSetId, questionId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));
     }

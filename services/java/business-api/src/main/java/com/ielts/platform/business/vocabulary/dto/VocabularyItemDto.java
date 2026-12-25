@@ -13,6 +13,7 @@ public record VocabularyItemDto(
         String tags,
         String level,
         int stage,
-        boolean dueNow
+        boolean dueNow,
+        boolean favorited
 ) {
 }

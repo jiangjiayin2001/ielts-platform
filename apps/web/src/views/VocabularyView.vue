@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
 import type { ReviewResult, VocabularyItem, VocabularyProgressData } from '../api/types'
-import { getTodayVocabulary, getVocabularyProgress, reviewVocabularyWord } from '../api/vocabulary'
+import {
+  addVocabularyFavorite,
+  getTodayVocabulary,
+  getVocabularyNotebook,
+  getVocabularyProgress,
+  listVocabularyFavorites,
+  removeVocabularyFavorite,
+  reviewVocabularyWord,
+} from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
+import { ROUTES } from '../constants/routes'
+import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
 
 const BATCH_LIMIT = 20
 
@@ -24,12 +35,16 @@ const loadError = ref('')
 const isSubmitting = ref(false)
 const pendingResult = ref<ReviewResult | null>(null)
 const actionError = ref('')
+const favoritePending = ref(false)
+const favoriteCount = ref(0)
+const notebookCount = ref(0)
 
 const currentWord = computed<VocabularyItem | null>(() => items.value[currentIndex.value] ?? null)
 const totalCount = computed(() => items.value.length)
 const isFinished = computed(
   () => !isLoading.value && !loadError.value && currentIndex.value >= items.value.length,
 )
+const canSpeak = computed(() => isSpeechSupported())
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
@@ -44,6 +59,19 @@ async function refreshProgress(): Promise<void> {
   }
 }
 
+async function refreshCounts(): Promise<void> {
+  try {
+    const [favorites, notebook] = await Promise.all([
+      listVocabularyFavorites(1),
+      getVocabularyNotebook(1),
+    ])
+    favoriteCount.value = favorites.total
+    notebookCount.value = notebook.total
+  } catch {
+    // 计数只是辅助信息，失败时保留上一次的数字。
+  }
+}
+
 async function loadBatch(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
@@ -53,7 +81,7 @@ async function loadBatch(): Promise<void> {
     items.value = data.items ?? []
     currentIndex.value = 0
     revealed.value = false
-    await refreshProgress()
+    await Promise.all([refreshProgress(), refreshCounts()])
   } catch (error) {
     loadError.value = toErrorMessage(error)
   } finally {
@@ -76,13 +104,41 @@ async function submitReview(result: ReviewResult): Promise<void> {
     await reviewVocabularyWord(word.wordId, result)
     currentIndex.value += 1
     revealed.value = false
-    await refreshProgress()
+    await Promise.all([refreshProgress(), refreshCounts()])
   } catch (error) {
     actionError.value = toErrorMessage(error)
   } finally {
     isSubmitting.value = false
     pendingResult.value = null
   }
+}
+
+async function toggleFavorite(): Promise<void> {
+  const word = currentWord.value
+  if (!word || favoritePending.value) return
+  const previous = word.favorited
+  word.favorited = !previous
+  favoritePending.value = true
+  actionError.value = ''
+  try {
+    if (word.favorited) {
+      await addVocabularyFavorite(word.wordId)
+    } else {
+      await removeVocabularyFavorite(word.wordId)
+    }
+    await refreshCounts()
+  } catch (error) {
+    word.favorited = previous
+    actionError.value = toErrorMessage(error)
+  } finally {
+    favoritePending.value = false
+  }
+}
+
+function speakCurrentWord(): void {
+  const word = currentWord.value
+  if (!word) return
+  speakEnglishWord(word.word)
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -141,6 +197,13 @@ onBeforeUnmount(() => {
         <p class="vocab-stat__label">已掌握</p>
         <p class="vocab-stat__value" data-testid="stat-mastered">{{ progress.masteredCount }}</p>
       </article>
+      <RouterLink
+        class="vocab-stats__link"
+        :to="ROUTES.STUDENT_VOCABULARY_NOTEBOOK"
+        data-testid="vocab-notebook-link"
+      >
+        已收藏 {{ favoriteCount }} 个 · 生词本 {{ notebookCount }} 个
+      </RouterLink>
     </section>
 
     <section class="vocab-stage" aria-label="单词卡">
@@ -181,6 +244,32 @@ onBeforeUnmount(() => {
 
       <template v-else-if="currentWord">
         <article class="word-card" data-testid="word-card">
+          <div class="word-card__tools">
+            <button
+              type="button"
+              class="word-card__tool"
+              :class="{ 'word-card__tool--active': currentWord.favorited }"
+              :aria-pressed="currentWord.favorited ? 'true' : 'false'"
+              :aria-label="currentWord.favorited ? '取消收藏这个单词' : '收藏这个单词'"
+              :disabled="favoritePending"
+              data-testid="favorite-toggle"
+              @click="toggleFavorite"
+            >
+              <span aria-hidden="true">{{ currentWord.favorited ? '★' : '☆' }}</span>
+              {{ currentWord.favorited ? '已收藏' : '收藏' }}
+            </button>
+            <button
+              v-if="canSpeak"
+              type="button"
+              class="word-card__tool"
+              :aria-label="`朗读单词 ${currentWord.word}`"
+              data-testid="speak-button"
+              @click="speakCurrentWord"
+            >
+              <span aria-hidden="true">🔊</span>
+              朗读
+            </button>
+          </div>
           <p class="word-card__word" data-testid="word-text">{{ currentWord.word }}</p>
           <p v-if="currentWord.phonetic" class="word-card__phonetic" data-testid="word-phonetic">
             {{ currentWord.phonetic }}
@@ -256,11 +345,16 @@ onBeforeUnmount(() => {
                 忘了<span class="word-card__key" aria-hidden="true">3</span>
               </AppButton>
             </div>
-            <p v-if="actionError" class="form-alert" role="alert" data-testid="vocab-action-error">
-              {{ actionError }}
-            </p>
           </div>
         </article>
+        <p
+          v-if="actionError"
+          class="form-alert vocab-action-error"
+          role="alert"
+          data-testid="vocab-action-error"
+        >
+          {{ actionError }}
+        </p>
       </template>
     </section>
 
@@ -297,6 +391,19 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem;
+}
+
+.vocab-stats__link {
+  grid-column: 1 / -1;
+  justify-self: center;
+  color: var(--color-primary);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.vocab-stats__link:hover {
+  text-decoration: underline;
 }
 
 .vocab-stat {
@@ -364,6 +471,7 @@ onBeforeUnmount(() => {
 }
 
 .word-card {
+  position: relative;
   display: grid;
   gap: 0.65rem;
   justify-items: center;
@@ -374,6 +482,49 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   text-align: center;
+}
+
+.word-card__tools {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.9rem;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.word-card__tool {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.35rem 0.7rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.word-card__tool:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.word-card__tool:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.word-card__tool--active {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.vocab-action-error {
+  width: min(100%, 36rem);
 }
 
 .word-card__word {

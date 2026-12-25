@@ -37,7 +37,7 @@ tags:
     description: >-
       Question-bank management for administrators. ADMIN role only, enforced by the
       security chain and again in the service layer; every write is audited. This batch
-      covers read and create only: there is no edit, publish or delete endpoint yet.
+      covers question-set read/create plus per-question append, edit and delete.
   - name: Papers
     description: >-
       Whole-paper mock exams for students. STUDENT role only: the learner id always comes
@@ -60,6 +60,25 @@ tags:
       Vocabulary word-bank management for administrators. ADMIN role only, enforced by the
       security chain and again in the service layer; every write is audited with an
       ADMIN_VOCAB_* audit action.
+  - name: Goals
+    description: >-
+      Student learning goals (target scores, exam date, daily study minutes). STUDENT role only:
+      the learner id always comes from the access token, an ADMIN token is rejected with 403, and
+      every save replaces the whole goal and is audited with the GOAL_UPDATE action. Every
+      response is Cache-Control no-store.
+  - name: Dashboard
+    description: >-
+      Student learning dashboard aggregating goals, today's tasks, overall totals, four-skill
+      statistics and the latest five submitted sessions. STUDENT role only: the learner id always
+      comes from the access token and an ADMIN token is rejected with 403. Every response is
+      Cache-Control no-store.
+  - name: Writing
+    description: >-
+      Student writing reviews: asynchronous essay review, status polling, own review list, revision
+      versions and version comparison. STUDENT role only: the learner id always comes from the
+      access token, an ADMIN token is rejected with 403, and a review owned by another learner is
+      reported as 404 NOT_FOUND without leaking its existence. The report is a deterministic
+      rule-engine estimate, never an official IELTS score. Every response is Cache-Control no-store.
 
 paths:
   /api/v1/health:
@@ -831,12 +850,61 @@ paths:
       operationId: listPracticeQuestionSets
       summary: List practice sets available to the current learner
       description: >-
-        Returns every published set with its question count. Ordering is fixed by the
-        server (newest first); there is no sorting or filtering parameter.
+        Returns published question sets (published = TRUE only) with drill metadata,
+        question types and this learner's progress fields. All query filters are optional;
+        when absent no filtering applies. Ordering is paperTestLabel (Test number inside a
+        paper) then skill then sortOrder then title. attempts counts SUBMITTED sessions;
+        lastResult is the most recent SUBMITTED session; inProgressSessionId is the newest
+        IN_PROGRESS session; bestPercent is the highest historical graded percentage.
+        status: ALL (default), NOT_STARTED, IN_PROGRESS or COMPLETED; limit defaults to 50.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: skill
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LISTENING, READING, WRITING, SPEAKING]
+        - name: paperId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: sourceLabel
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+        - name: questionType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        - name: scene
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 32
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ALL, NOT_STARTED, IN_PROGRESS, COMPLETED]
+            default: ALL
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Practice sets.
@@ -851,6 +919,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PracticeQuestionSetListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/practice/question-sets/facets:
+    get:
+      tags:
+        - Practice
+      operationId: getPracticeQuestionSetFacets
+      summary: Filter facet values for the learner drill list
+      description: >-
+        Returns the distinct sourceLabel, scene and questionType values (with counts) of
+        published question sets, optionally restricted to one skill. types labels are the
+        Chinese question-type names. With no data three empty arrays and total = 0 are
+        returned.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: skill
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LISTENING, READING, WRITING, SPEAKING]
+      responses:
+        '200':
+          description: Facet values and counts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PracticeQuestionSetFacetsEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1156,11 +1270,15 @@ paths:
       operationId: listPapers
       summary: List whole-paper mock exams
       description: >-
-        Returns every exam paper that has at least one part, newest first. Each paper lists
-        only the skills (LISTENING, READING, WRITING, SPEAKING) that actually have parts,
-        with questionCount, partCount and the effective durationSeconds (largest part
-        duration, otherwise the skill default: 2400 for Listening, 3600 for Reading and
-        Writing, 900 for Speaking).
+        Returns every exam paper that has at least one part, newest first. Each paper's
+        skills array always contains the fixed four entries in order LISTENING, READING,
+        WRITING, SPEAKING (skills the paper has no parts for carry partCount = 0 and
+        questionCount = 0). Each entry also carries the learner's per-skill progress:
+        attempts (SUBMITTED paper sessions), lastResult (most recent SUBMITTED session with
+        percent, band from EstimatedBandTable and submittedAt; null when never submitted)
+        and inProgressSessionId (newest IN_PROGRESS session or null). durationSeconds is
+        the effective limit: largest part duration, otherwise the skill default (2400
+        Listening, 3600 Reading, 3600 Writing, 900 Speaking).
       security:
         - bearerAuth: []
       parameters:
@@ -1756,6 +1874,400 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/practice/question-sets/{questionSetId}/questions/{questionId}:
+    patch:
+      tags:
+        - AdminPractice
+      operationId: updateAdminQuestion
+      summary: Update one question of a question set
+      description: >-
+        修改题目集里的一道题（管理员专用）。请求体与新增题目一致，但 `type` 可以省略：
+        省略时沿用该题当前题型，并按「合并后的题型」执行与新增题目完全相同的结构校验。
+        不允许把题目挪到别的题组：题目必须属于路径中的 `questionSetId`，否则返回 404
+        ADMIN_PRACTICE_QUESTION_NOT_FOUND。`seq` 保持不变；成功后清理学员端题组缓存并
+        返回更新后的题目明细。权限要求 ROLE_ADMIN，与其他管理端写接口一致。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: questionSetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchAdminQuestionRequest'
+      responses:
+        '200':
+          description: Question updated.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPracticeQuestionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The question does not exist in this question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_NOT_FOUND
+                  message: The question does not exist in this question set.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminPractice
+      operationId: deleteAdminQuestion
+      summary: Delete one question from a question set
+      description: >-
+        删除题目集里的一道题（管理员专用）。删除后同题组剩余题目的 `seq` 会重排为连续的
+        1..N，保证整卷题号不断档；题组只剩一题时拒绝删除并返回 409
+        ADMIN_PRACTICE_QUESTION_LAST_ONE（题组至少要保留一道题，如需清空请直接删除题组）。
+        该题已有学员作答记录时同样拒绝删除并返回 409 ADMIN_PRACTICE_QUESTION_IN_USE
+        （这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。）
+        成功后清理学员端题组缓存并返回 deleted=true。权限要求 ROLE_ADMIN，
+        与其他管理端写接口一致。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: questionSetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Question deleted; remaining seq values are compacted to 1..N.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The question does not exist in this question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_NOT_FOUND
+                  message: The question does not exist in this question set.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: >-
+            有两种拒绝删除的情况：题组只剩一道题，返回 ADMIN_PRACTICE_QUESTION_LAST_ONE；
+            该题已有学员作答记录，返回 ADMIN_PRACTICE_QUESTION_IN_USE（这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                QUESTION_LAST_ONE:
+                  summary: 题组至少要保留一道题
+                  value:
+                    error:
+                      code: ADMIN_PRACTICE_QUESTION_LAST_ONE
+                      message: 题组至少要保留一道题，如需清空请直接删除题组
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+                QUESTION_IN_USE:
+                  summary: 该题已有学员作答记录
+                  value:
+                    error:
+                      code: ADMIN_PRACTICE_QUESTION_IN_USE
+                      message: 这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/question-sets:
+    get:
+      tags:
+        - AdminQuestionSets
+      operationId: listAdminQuestionSetMetadata
+      summary: List question sets with drill metadata (administrator view)
+      description: >-
+        Offset-paginated list of every question set (standalone or paper-attached).
+        page starts at 1 (page=0 is rejected with 400 VALIDATION_ERROR); limit defaults
+        to 20 and values above 100 are clamped to 100. Optional filters: skill, paperId,
+        keyword (case-insensitive title substring, LIKE wildcards escaped server side)
+        and published. Items include paperTitle, sourceLabel, partLabel, scene,
+        difficulty, published, sortOrder, questionCount and updatedAt.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: skill
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LISTENING, READING, WRITING, SPEAKING]
+        - name: paperId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: published
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: One page of question sets.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionSetPageEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/question-sets/{id}:
+    get:
+      tags:
+        - AdminQuestionSets
+      operationId: getAdminQuestionSetDetail
+      summary: Read question-set metadata and question briefs (administrator edit dialog)
+      description: >-
+        Returns the full editable metadata of one question set plus a read-only brief list of
+        its questions (number, type, Chinese type label and the first 60 characters of the
+        prompt). sourceLabel is the raw per-set label (null means follow the parent exam paper).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Question set metadata with question briefs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionSetLibraryDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminQuestionSets
+      operationId: deleteAdminQuestionSet
+      summary: Delete a standalone question set and its questions
+      description: >-
+        Physically deletes the question set and its questions (questions first, then the set).
+        Question sets attached to an exam paper are refused with 409
+        ADMIN_PRACTICE_QUESTION_SET_IN_PAPER; delete them from the exam paper instead. Writes one
+        audit row with action ADMIN_QUESTION_SET_DELETE and evicts the learner cache.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Question set deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionSetDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The question set is a part of an exam paper and must be deleted from the paper.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_IN_PAPER
+                  message: 这是试卷里的一个部分，请到试卷里删除
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+        - AdminQuestionSets
+      operationId: patchAdminQuestionSetMetadata
+      summary: Edit question-set metadata (title, content, source, level and publishing)
+      description: >-
+        Updates only the provided fields. Original fields: title 1-100 characters, scene at most
+        32 characters, difficulty EASY / MEDIUM / HARD or null, published and sortOrder 0-9999;
+        absent or null keeps the stored value and a blank string clears scene / difficulty.
+        T45 fields: partLabel (at most 32 characters; null keeps the stored value, blank clears),
+        instructions (at most 1000), passageText (at most 20000), sourceLabel (at most 64),
+        audioUrl (at most 512) and level (A1-C2, never null or blank); when present, null or a
+        blank string clears instructions / passageText / sourceLabel / audioUrl, while unknown
+        properties are rejected with 400 VALIDATION_ERROR. Writes one audit row with action
+        ADMIN_QUESTION_SET_UPDATE whose note records the question set id and only the changed
+        field names. Returns the updated item in the same shape as the list endpoint. ADMIN only;
+        students get 403.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchAdminQuestionSetRequest'
+      responses:
+        '200':
+          description: Question set updated.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionSetItemEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown question set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/papers:
     get:
       tags:
@@ -2290,6 +2802,199 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/vocabulary/favorites:
+    post:
+      tags:
+        - Vocabulary
+      operationId: addVocabularyFavorite
+      summary: Add one vocabulary word to the learner's favorites
+      description: >-
+        Adds a word to the authenticated learner's favorites. The operation is idempotent:
+        favoriting an already favorited word returns 200 with the existing row unchanged
+        (same id, note and createdAt). note is optional and may contain at most 200
+        characters. Unknown properties or a malformed wordId return 400 VALIDATION_ERROR;
+        an unknown word returns 404 VOCAB_WORD_NOT_FOUND. Every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyFavoriteRequest'
+      responses:
+        '200':
+          description: The learner's favorite row for the word.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFavoriteEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown vocabulary word.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCAB_WORD_NOT_FOUND
+                  message: The word does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyFavorites
+      summary: List the learner's favorite words
+      description: >-
+        Returns the authenticated learner's favorites ordered by createdAt descending (newest
+        first). limit defaults to 50 and must be between 1 and 100; values above 100 are
+        clamped to 100, non-numeric or lower-than-1 values return 400 VALIDATION_ERROR.
+        total is the number of favorites the learner has. Every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of favorites to return; values above 100 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: The learner's favorite words.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFavoriteListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/favorites/{wordId}:
+    delete:
+      tags:
+        - Vocabulary
+      operationId: removeVocabularyFavorite
+      summary: Remove one vocabulary word from the learner's favorites
+      description: >-
+        Removes the authenticated learner's favorite row for the word. Removing a word that
+        is not favorited also succeeds with 204 (idempotent). The wordId must be a valid
+        UUID, otherwise 400 VALIDATION_ERROR. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: The word is not in the learner's favorites.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/notebook:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyNotebook
+      summary: Read the learner's vocabulary notebook
+      description: >-
+        Combines words the learner favorited with words whose latest review result is FORGOT,
+        de-duplicated by word and ordered by most recent contact time (favorite creation time
+        or progress update time) descending. A word that is both favorited and forgotten is
+        returned once with source FAVORITE. limit defaults to 100 and must be between 1 and
+        200; values above 200 are clamped to 200, non-numeric or lower-than-1 values return
+        400 VALIDATION_ERROR. total is the number of merged entries before the limit is
+        applied. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of notebook entries to return; values above 200 are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        '200':
+          description: The learner's merged vocabulary notebook.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyNotebookEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/vocabulary:
     get:
       tags:
@@ -2592,6 +3297,430 @@ paths:
                 error:
                   code: ADMIN_VOCAB_WORD_NOT_FOUND
                   message: The word does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/goals:
+    get:
+      tags:
+        - Goals
+      operationId: getLearningGoals
+      summary: Read the learner's learning goals
+      description: >-
+        Returns the authenticated student's learning goals. An unset goal is never a 404: every
+        goal field, examDate, daysUntilExam and updatedAt are null. daysUntilExam is the number of
+        days from today (in the learner's timezone, Asia/Shanghai fallback) to examDate: 0 on exam
+        day and negative when the date is in the past. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: The learner's learning goals, or an all-null payload when never set.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningGoalsEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+        - Goals
+      operationId: replaceLearningGoals
+      summary: Replace the learner's learning goals
+      description: >-
+        Replaces the whole goal: omitted or null fields are cleared. Scores must be between 0 and
+        9 in 0.5 steps; dailyMinutes must be between 15 and 720; examDate must be an ISO date
+        (YYYY-MM-DD) and may be in the past (daysUntilExam is then negative). Invalid values
+        return 400 VALIDATION_ERROR with a field detail. A successful save is audited as
+        GOAL_UPDATE. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGoalsRequest'
+      responses:
+        '200':
+          description: The saved learning goals with recomputed daysUntilExam.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningGoalsEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/dashboard:
+    get:
+      tags:
+        - Dashboard
+      operationId: getStudentDashboard
+      summary: Read the learner's dashboard
+      description: >-
+        Returns goals (same shape as GET /api/v1/goals), today's tasks (vocabReviewed,
+        vocabTarget 20, questionsAnswered, papersStarted), overall totals (papersCompleted
+        deduplicated by paper_id + skill, questionsAnswered, correctRate 0-1 with two decimals or
+        null), bySkill (fixed four rows LISTENING, READING, WRITING, SPEAKING; writing/speaking
+        accuracy always null) and recentSessions (latest five submitted attempts). Cumulative
+        statistics only count SUBMITTED sessions and non-gradable answers are excluded from the
+        accuracy denominator; today is the learner's local calendar day converted to UTC.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Dashboard snapshot.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardDataEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/writing/reviews:
+    post:
+      tags:
+        - Writing
+      operationId: submitWritingReview
+      summary: Submit an essay for asynchronous review
+      description: >-
+        Validates that taskType is TASK1 or TASK2, promptText is present and essayText contains at
+        least 30 words after trimming (otherwise 400 VALIDATION_ERROR with a field detail).
+        essayHash is the SHA-256 hex of the trimmed essay; the same learner, hash and version
+        returns the existing review with 200 (idempotent). A new task is created as PENDING with
+        next_attempt_at now and answers 202. When rootId is supplied the submission becomes the
+        next version of that review's chain; an unknown or foreign rootId answers 404 NOT_FOUND.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitWritingReviewRequest'
+      responses:
+        '202':
+          description: Review accepted for asynchronous processing.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitWritingReviewEnvelope'
+        '200':
+          description: Idempotent repeat; the existing review of the same essay version is returned.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitWritingReviewEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown review id or a review owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: The writing review does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+        - Writing
+      operationId: listWritingReviews
+      summary: List the learner's writing reviews
+      description: >-
+        Returns the authenticated student's reviews, newest first, with lightweight fields only:
+        id, status, taskType, wordCount, version, createdAt and overallEstimate once the review is
+        COMPLETED. There is no offset paging. limit defaults to 20, values above 50 are clamped to
+        50 and values below 1 fail with 400 VALIDATION_ERROR. Every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1-50; defaults to 20. Values above 50 are clamped to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: The learner's reviews, newest first.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingReviewListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/writing/reviews/{id}:
+    get:
+      tags:
+        - Writing
+      operationId: getWritingReview
+      summary: Read one writing review and its report
+      description: >-
+        Returns the caller's review. report is present only when status is COMPLETED and is null
+        otherwise. An unknown id or a review owned by another learner answers 404 NOT_FOUND
+        without revealing whether the id exists. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The review status and, when completed, its structured report.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingReviewStatusEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown review id or a review owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: The writing review does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/writing/reviews/{id}/revise:
+    post:
+      tags:
+        - Writing
+      operationId: reviseWritingReview
+      summary: Submit a revised essay as the next version
+      description: >-
+        Creates the next version of the review chain: the new review keeps the prompt, task type
+        and optional session/question of the source, points rootId at the chain root and uses
+        version + 1. The revised essay must contain at least 30 words (400 VALIDATION_ERROR
+        otherwise). An unknown or foreign source id answers 404 NOT_FOUND. A new task answers
+        202; an idempotent repeat of the same essay and version answers 200. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviseWritingReviewRequest'
+      responses:
+        '202':
+          description: Revision accepted for asynchronous processing.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitWritingReviewEnvelope'
+        '200':
+          description: Idempotent repeat; the existing review of the same essay version is returned.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitWritingReviewEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown review id or a review owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: The writing review does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/writing/reviews/{id}/comparison:
+    get:
+      tags:
+        - Writing
+      operationId: getWritingReviewComparison
+      summary: Compare a review with its previous version
+      description: >-
+        Returns the current completed review, the previous version of the same chain when it
+        exists and is COMPLETED, and the deltas (overall score, word count, per-criterion from/to).
+        When the previous version is missing or not completed yet, previous and deltas are null.
+        The current review is described by current even when it is not completed yet (current,
+        previous and deltas are then all null). An unknown or foreign id answers 404 NOT_FOUND.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Current and previous version snapshot with their deltas.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingComparisonEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown review id or a review owned by another learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: The writing review does not exist.
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
         '500':
@@ -2937,13 +4066,19 @@ components:
         are not used for business branching. FORBIDDEN is a framework-level code
         introduced by T04 for authenticated-but-unauthorized requests.
         ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND (404),
-        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT (409), ADMIN_PRACTICE_PAPER_NOT_FOUND (404),
-        ADMIN_PRACTICE_PAPER_PART_CONFLICT (409) and ADMIN_PRACTICE_PAPER_HAS_SESSIONS (409)
+        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT (409),
+        ADMIN_PRACTICE_QUESTION_NOT_FOUND (404), ADMIN_PRACTICE_QUESTION_LAST_ONE (409)
+        and ADMIN_PRACTICE_QUESTION_IN_USE (409, 该题已有学员作答记录时拒绝删除),
+        ADMIN_PRACTICE_PAPER_NOT_FOUND (404),
+        ADMIN_PRACTICE_PAPER_PART_CONFLICT (409), ADMIN_PRACTICE_PAPER_HAS_SESSIONS (409)
+        and ADMIN_PRACTICE_QUESTION_SET_IN_PAPER (409)
         belong to administrator question-bank / exam-paper management;
         PRACTICE_PAPER_NOT_FOUND (404) belongs to student whole-paper mock exams; field
         validation on both reuses VALIDATION_ERROR. VOCAB_WORD_NOT_FOUND (404) belongs to
         student vocabulary review, while ADMIN_VOCAB_WORD_NOT_FOUND (404) and
-        ADMIN_VOCAB_WORD_EXISTS (409) belong to administrator vocabulary management.
+        ADMIN_VOCAB_WORD_EXISTS (409) belong to administrator vocabulary management. Learning-goal
+        field validation (score range 0-9 in 0.5 steps, examDate format, dailyMinutes range
+        15-720) also reuses VALIDATION_ERROR, and goal updates are audited as GOAL_UPDATE.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -2968,9 +4103,13 @@ components:
         - PRACTICE_PAPER_NOT_FOUND
         - ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
         - ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
+        - ADMIN_PRACTICE_QUESTION_NOT_FOUND
+        - ADMIN_PRACTICE_QUESTION_LAST_ONE
+        - ADMIN_PRACTICE_QUESTION_IN_USE
         - ADMIN_PRACTICE_PAPER_NOT_FOUND
         - ADMIN_PRACTICE_PAPER_PART_CONFLICT
         - ADMIN_PRACTICE_PAPER_HAS_SESSIONS
+        - ADMIN_PRACTICE_QUESTION_SET_IN_PAPER
         - VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_EXISTS
@@ -3445,9 +4584,155 @@ components:
               maxLength: 512
             - type: 'null'
           description: Optional relative address of a self-made listening audio file.
+        scene:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: Optional scene tag (V20).
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+          description: Optional difficulty label (V20).
         questionCount:
           type: integer
           minimum: 0
+        questionTypes:
+          type: array
+          description: Distinct question types present in the set.
+          items:
+            type: string
+            enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+          description: Optional set instructions shown when the set has no passage text.
+        passageText:
+          oneOf:
+            - type: string
+              maxLength: 20000
+            - type: 'null'
+          description: Optional reading passage text shown beside the questions.
+        paperId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        paperTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        paperTestLabel:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Canonical test label derived from the paper title (for example Test 1).
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        published:
+          type: boolean
+          description: Whether the set is visible to learners (always true in this response).
+        attempts:
+          type: integer
+          minimum: 0
+          description: SUBMITTED sessions of this learner on this set.
+        lastResult:
+          oneOf:
+            - $ref: '#/components/schemas/PracticeDrillLastResult'
+            - type: 'null'
+        inProgressSessionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        bestPercent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+          description: Highest historical graded percentage; null when no graded attempt exists.
+
+    PracticeDrillLastResult:
+      type: object
+      additionalProperties: false
+      required: [correct, total, percent, submittedAt]
+      properties:
+        correct:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+        percent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+        submittedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+        sessionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Session id of the most recent submitted attempt, used to open its detail view.
+
+    PracticeDrillFacet:
+      type: object
+      additionalProperties: false
+      required: [value, label, count]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+
+    PracticeQuestionSetFacetsData:
+      type: object
+      additionalProperties: false
+      required: [sources, scenes, types, total]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeDrillFacet'
+        scenes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeDrillFacet'
+        types:
+          type: array
+          items:
+            $ref: '#/components/schemas/PracticeDrillFacet'
+        total:
+          type: integer
+          minimum: 0
+
+    PracticeQuestionSetFacetsEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PracticeQuestionSetFacetsData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
 
     PracticeQuestionSetListData:
       type: object
@@ -3938,6 +5223,282 @@ components:
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
+    AdminQuestionSetItem:
+      type: object
+      additionalProperties: false
+      required: [id, title, skill, published, sortOrder, questionCount, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+          maxLength: 100
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        paperTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        scene:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+        published:
+          type: boolean
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+        questionCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 80
+            - type: 'null'
+          description: First 80 characters of the set instructions, used as a table tooltip.
+        hasAudio:
+          type: boolean
+          description: True when an audio URL is stored on the set.
+
+    AdminQuestionSetItemEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionSetItem'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminQuestionSetPageData:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminQuestionSetItem'
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+
+    AdminQuestionSetPageEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionSetPageData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    PatchAdminQuestionSetRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        scene:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: Blank string clears the scene to null.
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+          description: Blank string clears the difficulty to null.
+        published:
+          type: boolean
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: Blank string clears the part label to null; absent/null keeps it.
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+          description: Blank string or null clears it to null.
+        passageText:
+          oneOf:
+            - type: string
+              maxLength: 20000
+            - type: 'null'
+          description: Blank string or null clears it to null.
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          description: Per-set provenance; blank string or null clears it (falls back to the paper label).
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+          description: Listening audio relative address; blank string or null clears it.
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+          description: Mandatory non-blank CEFR level; never nullable.
+
+    AdminQuestionSetQuestionBrief:
+      type: object
+      additionalProperties: false
+      required: [number, type, typeLabel, promptExcerpt]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, TRUE_FALSE_NOT_GIVEN, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        typeLabel:
+          type: string
+        promptExcerpt:
+          type: string
+          maxLength: 60
+
+    AdminQuestionSetLibraryDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, skill, level, published, sortOrder, questionCount, updatedAt, questions]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+          maxLength: 100
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+              maxLength: 20000
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        scene:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+        published:
+          type: boolean
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          description: Raw per-set provenance label; null means follow the parent exam paper.
+        paperTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+        questionCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminQuestionSetQuestionBrief'
+
+    AdminQuestionSetLibraryDetailEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionSetLibraryDetail'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminQuestionSetDeleted:
+      type: object
+      additionalProperties: false
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+
+    AdminQuestionSetDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionSetDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
     AdminPracticeQuestionEnvelope:
       type: object
       additionalProperties: false
@@ -3945,6 +5506,24 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AdminPracticeQuestion'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminQuestionDeleted:
+      type: object
+      additionalProperties: false
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+
+    AdminQuestionDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionDeleted'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
@@ -3976,8 +5555,48 @@ components:
           description: >-
             Optional relative address of a self-made listening audio file (for example
             /audio/sample.wav). No binary upload: only the address is stored.
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+              maxLength: 20000
+            - type: 'null'
+        scene:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+          default: 0
+        published:
+          type: boolean
+          default: true
+        sourceLabel:
+          oneOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
 
     CreateAdminQuestionRequest:
+
+
       type: object
       additionalProperties: false
       required: [type, content, answer]
@@ -4019,6 +5638,38 @@ components:
             - type: 'null'
           description: Optional JSON document such as {"text":"..."}.
 
+    PatchAdminQuestionRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        Request body of PATCH /api/v1/admin/practice/question-sets/{questionSetId}/questions/{questionId}.
+        Same payload as CreateAdminQuestionRequest, except `type` may be omitted (or null) to keep
+        the stored question type; when present it must be a valid question type and all payload
+        validation runs against the merged type.
+      required: [content, answer]
+      properties:
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+          description: Optional; omitted or null keeps the stored question type.
+        content:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document such as {"prompt":"...","options":["A","B"]}. Validated structurally
+            against the merged question type using the same rules as CreateAdminQuestionRequest.
+        answer:
+          type: string
+          minLength: 2
+          description: >-
+            JSON document such as {"value":"TRUE"} or {"values":["A","C"]}. Validated structurally
+            against the merged question type using the same rules as CreateAdminQuestionRequest.
+        explanation:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Optional JSON document such as {"text":"..."}; omitted or null clears it.
+
     ExamModule:
       type: string
       enum: [ACADEMIC, GENERAL_TRAINING]
@@ -4044,6 +5695,47 @@ components:
           description: >-
             Effective time limit for the skill: largest part duration_seconds, or the
             default (2400 Listening, 3600 Reading, 3600 Writing, 900 Speaking).
+        attempts:
+          type: integer
+          minimum: 0
+          description: SUBMITTED whole-paper sessions of this learner for this paper + skill.
+        lastResult:
+          oneOf:
+            - $ref: '#/components/schemas/PaperSkillLastResult'
+            - type: 'null'
+        inProgressSessionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+
+    PaperSkillLastResult:
+      type: object
+      additionalProperties: false
+      required: [correct, total, percent, band, submittedAt]
+      properties:
+        correct:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+        percent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+        band:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+            - type: 'null'
+          description: Practice band from EstimatedBandTable; null for Writing/Speaking or no gradable answers.
+        submittedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
 
     PaperSummary:
       type: object
@@ -4886,6 +6578,7 @@ components:
         - level
         - stage
         - dueNow
+        - favorited
       properties:
         wordId:
           $ref: '#/components/schemas/Uuid'
@@ -4939,6 +6632,9 @@ components:
         dueNow:
           type: boolean
           description: True for due review cards, false for new words without progress.
+        favorited:
+          type: boolean
+          description: True when the learner has favorited this word.
 
     VocabularyTodayData:
       type: object
@@ -5041,6 +6737,160 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/VocabularyProgressData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyFavoriteRequest:
+      type: object
+      additionalProperties: false
+      required: [wordId]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        note:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+          description: Optional learner note of at most 200 characters.
+
+    VocabularyFavorite:
+      type: object
+      additionalProperties: false
+      required: [id, wordId, note, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        note:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    VocabularyFavoriteEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyFavorite'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyFavoriteItem:
+      type: object
+      additionalProperties: false
+      required: [wordId, word, phonetic, meaningZh, meaningEn, note, createdAt]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        meaningZh:
+          type: string
+          maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        note:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    VocabularyFavoriteListData:
+      type: object
+      additionalProperties: false
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyFavoriteItem'
+        total:
+          type: integer
+          minimum: 0
+          description: Number of favorites the learner has.
+
+    VocabularyFavoriteListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyFavoriteListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyNotebookSource:
+      type: string
+      enum: [FAVORITE, FORGOT]
+      description: >-
+        Source marker of a notebook entry: FAVORITE for a favorited word, FORGOT for a word
+        whose latest review result is FORGOT.
+
+    VocabularyNotebookItem:
+      type: object
+      additionalProperties: false
+      required: [wordId, word, phonetic, meaningZh, source, stage, lastReviewedAt]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+          maxLength: 80
+        phonetic:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        meaningZh:
+          type: string
+          maxLength: 255
+        source:
+          $ref: '#/components/schemas/VocabularyNotebookSource'
+        stage:
+          type: integer
+          minimum: 0
+          maximum: 5
+        lastReviewedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    VocabularyNotebookData:
+      type: object
+      additionalProperties: false
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyNotebookItem'
+        total:
+          type: integer
+          minimum: 0
+          description: Number of merged notebook entries before applying limit.
+
+    VocabularyNotebookEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyNotebookData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
@@ -5294,5 +7144,639 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ImportVocabularyResult'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    LearningGoals:
+      type: object
+      additionalProperties: false
+      description: >-
+        The learner's learning goals. Every goal field is null when never set or cleared;
+        updatedAt is null until the first save and daysUntilExam is null without an examDate.
+        daysUntilExam is computed in the learner's timezone (Asia/Shanghai fallback): 0 on exam
+        day and negative when the date is in the past.
+      required:
+        - targetOverall
+        - targetListening
+        - targetReading
+        - targetWriting
+        - targetSpeaking
+        - examDate
+        - dailyMinutes
+        - daysUntilExam
+        - updatedAt
+      properties:
+        targetOverall:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+              multipleOf: 0.5
+            - type: 'null'
+        targetListening:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+              multipleOf: 0.5
+            - type: 'null'
+        targetReading:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+              multipleOf: 0.5
+            - type: 'null'
+        targetWriting:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+              multipleOf: 0.5
+            - type: 'null'
+        targetSpeaking:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 9
+              multipleOf: 0.5
+            - type: 'null'
+        examDate:
+          oneOf:
+            - type: string
+              format: date
+              pattern: '^\d{4}-\d{2}-\d{2}$'
+            - type: 'null'
+        dailyMinutes:
+          oneOf:
+            - type: integer
+              minimum: 15
+              maximum: 720
+            - type: 'null'
+        daysUntilExam:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        updatedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+
+    GoalScore:
+      description: Optional IELTS band target; null clears the value.
+      oneOf:
+        - type: number
+          minimum: 0
+          maximum: 9
+          multipleOf: 0.5
+        - type: 'null'
+
+    UpdateGoalsRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        Full replacement of the learner's goals: omitted or null fields clear the stored value.
+        Scores must be 0-9 in 0.5 steps; dailyMinutes 15-720; examDate ISO date (past allowed).
+      properties:
+        targetOverall:
+          $ref: '#/components/schemas/GoalScore'
+        targetListening:
+          $ref: '#/components/schemas/GoalScore'
+        targetReading:
+          $ref: '#/components/schemas/GoalScore'
+        targetWriting:
+          $ref: '#/components/schemas/GoalScore'
+        targetSpeaking:
+          $ref: '#/components/schemas/GoalScore'
+        examDate:
+          oneOf:
+            - type: string
+              format: date
+              pattern: '^\d{4}-\d{2}-\d{2}$'
+            - type: 'null'
+        dailyMinutes:
+          oneOf:
+            - type: integer
+              minimum: 15
+              maximum: 720
+            - type: 'null'
+
+    LearningGoalsEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/LearningGoals'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    DashboardToday:
+      type: object
+      additionalProperties: false
+      required: [vocabReviewed, vocabTarget, questionsAnswered, papersStarted]
+      properties:
+        vocabReviewed:
+          type: integer
+          minimum: 0
+        vocabTarget:
+          type: integer
+          const: 20
+        questionsAnswered:
+          type: integer
+          minimum: 0
+        papersStarted:
+          type: integer
+          minimum: 0
+
+    DashboardOverall:
+      type: object
+      additionalProperties: false
+      required: [papersCompleted, questionsAnswered, correctRate]
+      properties:
+        papersCompleted:
+          type: integer
+          minimum: 0
+        questionsAnswered:
+          type: integer
+          minimum: 0
+        correctRate:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: 'null'
+
+    DashboardSkillStat:
+      type: object
+      additionalProperties: false
+      required: [skill, answered, submittedSessions, correct, accuracy]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        answered:
+          type: integer
+          minimum: 0
+        submittedSessions:
+          type: integer
+          minimum: 0
+          description: 该技能已提交（status = SUBMITTED）的练习或整卷会话数，按 COALESCE(question_sets.skill, practice_sessions.skill) 分组统计。
+        correct:
+          type: integer
+          minimum: 0
+        accuracy:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: 'null'
+
+    DashboardRecentSession:
+      type: object
+      additionalProperties: false
+      required:
+        [sessionId, title, skill, submittedAt, scorePercent, correctCount, totalCount, gradable,
+         paperId, questionSetId]
+      properties:
+        sessionId:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        skill:
+          oneOf:
+            - type: string
+              enum: [LISTENING, READING, WRITING, SPEAKING]
+            - type: 'null'
+        submittedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        scorePercent:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: 'null'
+        correctCount:
+          type: integer
+          minimum: 0
+        totalCount:
+          type: integer
+          minimum: 0
+        gradable:
+          type: boolean
+        paperId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            Whole-paper session (真题模拟) paper id; null for 题型精练 sessions. Clients use it to
+            open the paper result page instead of the drill result page.
+        questionSetId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            Drill session (题型精练) question set id; null for whole-paper sessions.
+
+    DashboardData:
+      type: object
+      additionalProperties: false
+      required: [goals, today, overall, bySkill, recentSessions]
+      properties:
+        goals:
+          $ref: '#/components/schemas/LearningGoals'
+        today:
+          $ref: '#/components/schemas/DashboardToday'
+        overall:
+          $ref: '#/components/schemas/DashboardOverall'
+        bySkill:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/DashboardSkillStat'
+        recentSessions:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/DashboardRecentSession'
+
+    DashboardDataEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/DashboardData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    WritingTaskType:
+      type: string
+      enum: [TASK1, TASK2]
+
+    WritingReviewStatus:
+      type: string
+      enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+
+    SubmitWritingReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [taskType, promptText, essayText]
+      properties:
+        taskType:
+          $ref: '#/components/schemas/WritingTaskType'
+        promptText:
+          type: string
+          minLength: 1
+        essayText:
+          type: string
+          description: Essay text; must contain at least 30 words after trimming.
+        sessionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        questionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        rootId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+
+    ReviseWritingReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [essayText]
+      properties:
+        essayText:
+          type: string
+          minLength: 1
+          description: Revised essay text; must contain at least 30 words after trimming.
+
+    SubmitWritingReviewResponse:
+      type: object
+      additionalProperties: false
+      required: [reviewId, status]
+      properties:
+        reviewId:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          $ref: '#/components/schemas/WritingReviewStatus'
+
+    SubmitWritingReviewEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SubmitWritingReviewResponse'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    WritingCriterion:
+      type: object
+      additionalProperties: false
+      required: [criterion, label, estimate, comment]
+      properties:
+        criterion:
+          type: string
+          enum:
+            - TASK_ACHIEVEMENT
+            - COHERENCE_COHESION
+            - LEXICAL_RESOURCE
+            - GRAMMATICAL_RANGE_ACCURACY
+        label:
+          type: string
+        estimate:
+          type: number
+          minimum: 3
+          maximum: 8
+          multipleOf: 0.5
+        comment:
+          type: string
+
+    WritingIssue:
+      type: object
+      additionalProperties: false
+      required: [criterion, message, evidence]
+      properties:
+        criterion:
+          type: string
+          enum:
+            - TASK_ACHIEVEMENT
+            - COHERENCE_COHESION
+            - LEXICAL_RESOURCE
+            - GRAMMATICAL_RANGE_ACCURACY
+        message:
+          type: string
+        evidence:
+          type: string
+
+    WritingLanguageExample:
+      type: object
+      additionalProperties: false
+      required: [original, suggestion, reason]
+      properties:
+        original:
+          type: string
+        suggestion:
+          type: string
+        reason:
+          type: string
+
+    WritingReport:
+      type: object
+      additionalProperties: false
+      description: >-
+        Deterministic rule-engine estimate; never an official IELTS score.
+        confidenceOrLimitations is always present.
+      required:
+        - overallEstimate
+        - confidenceOrLimitations
+        - wordCount
+        - paragraphCount
+        - criteria
+        - strengths
+        - issues
+        - actionableSuggestions
+        - languageExamples
+      properties:
+        overallEstimate:
+          type: number
+          minimum: 3
+          maximum: 8
+          multipleOf: 0.5
+        confidenceOrLimitations:
+          type: string
+        wordCount:
+          type: integer
+          minimum: 0
+        paragraphCount:
+          type: integer
+          minimum: 0
+        criteria:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/WritingCriterion'
+        strengths:
+          type: array
+          items:
+            type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/WritingIssue'
+        actionableSuggestions:
+          type: array
+          items:
+            type: string
+        languageExamples:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/WritingLanguageExample'
+
+    WritingReviewStatusData:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - status
+        - taskType
+        - wordCount
+        - version
+        - rootId
+        - createdAt
+        - completedAt
+        - report
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          $ref: '#/components/schemas/WritingReviewStatus'
+        taskType:
+          $ref: '#/components/schemas/WritingTaskType'
+        wordCount:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        rootId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        completedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+        report:
+          oneOf:
+            - $ref: '#/components/schemas/WritingReport'
+            - type: 'null'
+
+    WritingReviewStatusEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WritingReviewStatusData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    WritingReviewListItem:
+      type: object
+      additionalProperties: false
+      required: [id, status, taskType, wordCount, version, createdAt, overallEstimate]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          $ref: '#/components/schemas/WritingReviewStatus'
+        taskType:
+          $ref: '#/components/schemas/WritingTaskType'
+        wordCount:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        overallEstimate:
+          oneOf:
+            - type: number
+              minimum: 3
+              maximum: 8
+              multipleOf: 0.5
+            - type: 'null'
+
+    WritingReviewListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WritingReviewListItem'
+
+    WritingReviewListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WritingReviewListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    WritingComparisonCriterion:
+      type: object
+      additionalProperties: false
+      required: [criterion, label, estimate]
+      properties:
+        criterion:
+          type: string
+        label:
+          type: string
+        estimate:
+          type: number
+          minimum: 3
+          maximum: 8
+          multipleOf: 0.5
+
+    WritingComparisonSide:
+      type: object
+      additionalProperties: false
+      required: [version, overallEstimate, wordCount, criteria]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        overallEstimate:
+          type: number
+          minimum: 3
+          maximum: 8
+          multipleOf: 0.5
+        wordCount:
+          type: integer
+          minimum: 0
+        criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/WritingComparisonCriterion'
+
+    WritingComparisonCriterionDelta:
+      type: object
+      additionalProperties: false
+      required: [criterion, from, to]
+      properties:
+        criterion:
+          type: string
+        from:
+          oneOf:
+            - type: number
+              minimum: 3
+              maximum: 8
+              multipleOf: 0.5
+            - type: 'null'
+        to:
+          type: number
+          minimum: 3
+          maximum: 8
+          multipleOf: 0.5
+
+    WritingComparisonDelta:
+      type: object
+      additionalProperties: false
+      required: [overall, wordCount, criteria]
+      properties:
+        overall:
+          type: number
+          minimum: -5
+          maximum: 5
+          multipleOf: 0.5
+          description: current overallEstimate minus previous overallEstimate.
+        wordCount:
+          type: integer
+          description: current wordCount minus previous wordCount.
+        criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/WritingComparisonCriterionDelta'
+
+    WritingComparison:
+      type: object
+      additionalProperties: false
+      required: [current, previous, deltas]
+      properties:
+        current:
+          oneOf:
+            - $ref: '#/components/schemas/WritingComparisonSide'
+            - type: 'null'
+        previous:
+          oneOf:
+            - $ref: '#/components/schemas/WritingComparisonSide'
+            - type: 'null'
+        deltas:
+          oneOf:
+            - $ref: '#/components/schemas/WritingComparisonDelta'
+            - type: 'null'
+
+    WritingComparisonEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WritingComparison'
         meta:
           $ref: '#/components/schemas/ApiMeta'

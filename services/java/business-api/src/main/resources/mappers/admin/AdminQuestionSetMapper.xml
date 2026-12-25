@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.admin.practice.mapper.AdminQuestionSetMapper">
+
+    <!--
+      Administrator question-set library (T42 / T45): columns are enumerated, every input is bound
+      as a parameter (no ${}), the list is bounded by LIMIT and offset, and the page count uses the
+      same WHERE predicates as the page query. source_label resolves the set's own label first and
+      falls back to the parent exam paper label; self_source_label keeps the raw per-set value for
+      form prefilling.
+    -->
+    <sql id="QuestionSetList_Columns">
+        qs.id, qs.title, qs.skill, qs.part_label, ep.title AS paper_title,
+        COALESCE(NULLIF(qs.source_label, ''), ep.source_label) AS source_label,
+        qs.scene, qs.difficulty, qs.published, qs.sort_order,
+        (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count,
+        qs.updated_at,
+        qs.level, qs.audio_url, qs.instructions, qs.passage_text,
+        qs.source_label AS self_source_label, qs.paper_id
+    </sql>
+
+    <sql id="QuestionSetList_Filters">
+        <where>
+            <if test="skill != null">
+                AND qs.skill = #{skill, jdbcType=VARCHAR}
+            </if>
+            <if test="paperId != null">
+                AND qs.paper_id = #{paperId, jdbcType=CHAR}
+            </if>
+            <if test="published != null">
+                AND qs.published = #{published, jdbcType=BOOLEAN}
+            </if>
+            <if test="pattern != null">
+                AND LOWER(qs.title) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            </if>
+        </where>
+    </sql>
+
+    <resultMap id="AdminQuestionSetListResultMap"
+               type="com.ielts.platform.business.admin.practice.domain.AdminQuestionSetListRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="title" javaType="java.lang.String" jdbcType="VARCHAR" name="title"/>
+            <arg column="skill" javaType="com.ielts.platform.business.practice.domain.PracticeSkill"
+                 jdbcType="VARCHAR" name="skill"/>
+            <arg column="part_label" javaType="java.lang.String" jdbcType="VARCHAR" name="partLabel"/>
+            <arg column="paper_title" javaType="java.lang.String" jdbcType="VARCHAR" name="paperTitle"/>
+            <arg column="source_label" javaType="java.lang.String" jdbcType="VARCHAR" name="sourceLabel"/>
+            <arg column="scene" javaType="java.lang.String" jdbcType="VARCHAR" name="scene"/>
+            <arg column="difficulty" javaType="java.lang.String" jdbcType="VARCHAR" name="difficulty"/>
+            <arg column="published" javaType="_boolean" jdbcType="BOOLEAN" name="published"/>
+            <arg column="sort_order" javaType="_int" jdbcType="INTEGER" name="sortOrder"/>
+            <arg column="question_count" javaType="_int" jdbcType="INTEGER" name="questionCount"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="audio_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUrl"/>
+            <arg column="instructions" javaType="java.lang.String" jdbcType="VARCHAR" name="instructions"/>
+            <arg column="passage_text" javaType="java.lang.String" jdbcType="VARCHAR" name="passageText"/>
+            <arg column="self_source_label" javaType="java.lang.String" jdbcType="VARCHAR"
+                 name="selfSourceLabel"/>
+            <arg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AdminQuestionBriefResultMap"
+               type="com.ielts.platform.business.admin.practice.domain.AdminQuestionSetQuestionBriefRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="number" javaType="_int" jdbcType="INTEGER" name="number"/>
+            <arg column="type" javaType="com.ielts.platform.business.practice.domain.QuestionType"
+                 jdbcType="VARCHAR" name="type"/>
+            <arg column="prompt_excerpt" javaType="java.lang.String" jdbcType="VARCHAR"
+                 name="promptExcerpt"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectQuestionSets" resultMap="AdminQuestionSetListResultMap">
+        SELECT
+        <include refid="QuestionSetList_Columns"/>
+        FROM question_sets qs
+        LEFT JOIN exam_papers ep ON ep.id = qs.paper_id
+        <include refid="QuestionSetList_Filters"/>
+        ORDER BY qs.updated_at DESC, qs.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=INTEGER}
+    </select>
+
+    <select id="countQuestionSets" resultType="long">
+        SELECT COUNT(*)
+        FROM question_sets qs
+        <include refid="QuestionSetList_Filters"/>
+    </select>
+
+    <select id="selectQuestionSet" resultMap="AdminQuestionSetListResultMap">
+        SELECT
+        <include refid="QuestionSetList_Columns"/>
+        FROM question_sets qs
+        LEFT JOIN exam_papers ep ON ep.id = qs.paper_id
+        WHERE qs.id = #{id, jdbcType=CHAR}
+    </select>
+
+    <update id="updateQuestionSet">
+        UPDATE question_sets
+        SET title = #{title, jdbcType=VARCHAR},
+            scene = #{scene, jdbcType=VARCHAR},
+            difficulty = #{difficulty, jdbcType=VARCHAR},
+            published = #{published, jdbcType=BOOLEAN},
+            sort_order = #{sortOrder, jdbcType=INTEGER},
+            part_label = #{partLabel, jdbcType=VARCHAR},
+            instructions = #{instructions, jdbcType=VARCHAR},
+            passage_text = #{passageText, jdbcType=VARCHAR},
+            source_label = #{sourceLabel, jdbcType=VARCHAR},
+            audio_url = #{audioUrl, jdbcType=VARCHAR},
+            level = #{level, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <select id="selectQuestionBriefs" resultMap="AdminQuestionBriefResultMap">
+        SELECT q.seq AS number,
+               q.type AS type,
+               CASE
+                   WHEN JSON_VALID(q.content_json)
+                       THEN LEFT(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(q.content_json, '$.prompt')), ''), 60)
+                   ELSE ''
+               END AS prompt_excerpt
+        FROM questions q
+        WHERE q.question_set_id = #{questionSetId, jdbcType=CHAR}
+        ORDER BY q.seq ASC
+    </select>
+
+    <delete id="deleteQuestions">
+        DELETE FROM questions
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+    </delete>
+
+    <delete id="deleteQuestionSet">
+        DELETE FROM question_sets
+        WHERE id = #{id, jdbcType=CHAR}
+    </delete>
+
+</mapper>

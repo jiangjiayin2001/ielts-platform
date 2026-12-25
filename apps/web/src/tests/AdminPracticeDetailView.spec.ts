@@ -47,6 +47,7 @@ async function mountDetail() {
     history: createMemoryHistory(),
     routes: [
       { path: ROUTES.ADMIN_PRACTICE, component: { template: '<div />' } },
+      { path: ROUTES.ADMIN_QUESTION_SETS, component: { template: '<div />' } },
       { path: `${ROUTES.ADMIN_PRACTICE}/:id`, component: AdminPracticeDetailView },
     ],
   })
@@ -90,6 +91,9 @@ describe('管理员题库详情页', () => {
     expect(wrapper.get('[data-testid="detail-skill"]').text()).toBe('阅读')
     expect(wrapper.get('[data-testid="detail-questionCount"]').text()).toBe('3 题')
     expect(wrapper.find('[data-testid="back-to-list"]').exists()).toBe(false)
+    const backLink = wrapper.get('[data-testid="back-to-question-sets"]')
+    expect(backLink.text()).toBe('返回题库管理')
+    expect(backLink.attributes('href')).toBe(ROUTES.ADMIN_QUESTION_SETS)
 
     const rows = wrapper.findAll('[data-testid="question-row"]')
     expect(rows).toHaveLength(3)
@@ -284,7 +288,7 @@ describe('管理员题库详情页', () => {
       '这套题目集不存在，可能已被删除',
     )
     expect(wrapper.get('[data-testid="detail-not-found"] a').attributes('href')).toBe(
-      ROUTES.ADMIN_PRACTICE,
+      ROUTES.ADMIN_QUESTION_SETS,
     )
     expect(wrapper.text()).not.toContain('提交的信息有误，请检查后重试')
   })
@@ -299,5 +303,192 @@ describe('管理员题库详情页', () => {
       '链接不完整，请从题库列表重新进入',
     )
     expect(wrapper.text()).not.toContain('提交的信息有误，请检查后重试')
+  })
+
+  it('题型下拉包含填空题与匹配题', async () => {
+    stubFetch(async () => detailResponse())
+    const { wrapper } = await mountDetail()
+
+    const options = wrapper
+      .get('[data-testid="question-type"]')
+      .findAll('option')
+      .map((option) => option.text().trim())
+    expect(options).toHaveLength(9)
+    expect(options).toContain('填空题')
+    expect(options).toContain('匹配题')
+  })
+
+  it('选择填空题后按题干占位符出现多空答案输入并能提交', async () => {
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'POST') {
+        return mockResponse({
+          status: 201,
+          body: successEnvelope(makeQuestion({ id: 'q-2', seq: 2, type: 'COMPLETION' })),
+        })
+      }
+      return detailResponse()
+    })
+    const { wrapper } = await mountDetail()
+
+    await wrapper.get('[data-testid="question-type"]').setValue('COMPLETION')
+    const prompt = 'The capital of France is {{1}} and its river is {{2}}.'
+    await wrapper.get('[data-testid="question-prompt-input"]').setValue(prompt)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="completion-fields"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="completion-answer-0"]').setValue('Paris')
+    await wrapper.get('[data-testid="completion-answer-1"]').setValue('Seine')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const sent = findAppendCall(fetchMock)
+    expect(sent?.body.type).toBe('COMPLETION')
+    expect(JSON.parse(String(sent?.body.content))).toEqual({ prompt, blankCount: 2 })
+    expect(JSON.parse(String(sent?.body.answer))).toEqual({ values: ['Paris', 'Seine'] })
+  })
+
+  it('点编辑把题目回填到表单，提交 PATCH 成功后刷新列表并清空表单', async () => {
+    const original = makeQuestion({
+      id: 'q-1',
+      seq: 2,
+      content: JSON.stringify({ prompt: '旧题干', options: ['旧选项一', '旧选项二'] }),
+      answer: JSON.stringify({ value: 'A' }),
+      explanation: JSON.stringify({ text: '旧解析' }),
+    })
+    const updated = makeQuestion({
+      id: 'q-1',
+      seq: 2,
+      content: JSON.stringify({ prompt: '新题干', options: ['旧选项一', '旧选项二'] }),
+      answer: JSON.stringify({ value: 'B' }),
+      explanation: JSON.stringify({ text: '旧解析' }),
+    })
+    let current = [original]
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'PATCH') {
+        current = [updated]
+        return mockResponse({ body: successEnvelope(updated) })
+      }
+      return detailResponse(makeDetail(current))
+    })
+    const { wrapper } = await mountDetail()
+
+    await wrapper.get('[data-testid="admin-question-edit"]').trigger('click')
+    expect(wrapper.get('[data-testid="question-form-title"]').text()).toBe('编辑第 2 题')
+    expect(wrapper.get('[data-testid="question-prompt-input"]').element).toHaveProperty(
+      'value',
+      '旧题干',
+    )
+    expect(wrapper.get('[data-testid="option-input-0"]').element).toHaveProperty(
+      'value',
+      '旧选项一',
+    )
+    expect(wrapper.get('[data-testid="option-input-1"]').element).toHaveProperty(
+      'value',
+      '旧选项二',
+    )
+    expect(
+      (wrapper.get('[data-testid="correct-option-A"]').element as HTMLInputElement).checked,
+    ).toBe(true)
+    expect(wrapper.get('[data-testid="question-explanation"]').element).toHaveProperty(
+      'value',
+      '旧解析',
+    )
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('保存修改')
+    expect(wrapper.get('[data-testid="question-edit-cancel"]').text()).toBe('取消编辑')
+
+    await wrapper.get('[data-testid="question-prompt-input"]').setValue('新题干')
+    await wrapper.get('[data-testid="correct-option-B"]').setValue()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(patchCall).toBeDefined()
+    expect(String(patchCall?.[0])).toContain(
+      `/v1/admin/practice/question-sets/${SET_ID}/questions/q-1`,
+    )
+    const body = JSON.parse(String(patchCall?.[1]?.body))
+    expect(body.type).toBe('SINGLE_CHOICE')
+    expect(JSON.parse(body.content)).toEqual({
+      prompt: '新题干',
+      options: ['旧选项一', '旧选项二'],
+    })
+    expect(JSON.parse(body.answer)).toEqual({ value: 'B' })
+    expect(JSON.parse(body.explanation)).toEqual({ text: '旧解析' })
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PATCH', 'GET'])
+    expect(wrapper.get('[data-testid="detail-notice"]').text()).toBe('已保存第 2 题')
+    expect(wrapper.get('[data-testid="question-form-title"]').text()).toBe('添加题目')
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('添加题目')
+    expect(wrapper.find('[data-testid="question-edit-cancel"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="question-prompt-input"]').element).toHaveProperty('value', '')
+  })
+
+  it('删除题目先弹二次确认，确认后调用 DELETE 并刷新列表', async () => {
+    const first = makeQuestion({
+      id: 'q-1',
+      seq: 1,
+      content: JSON.stringify({ prompt: '第一题', options: ['甲', '乙'] }),
+    })
+    const second = makeQuestion({
+      id: 'q-2',
+      seq: 2,
+      content: JSON.stringify({ prompt: '第二题', options: ['甲', '乙'] }),
+    })
+    let current = [first, second]
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'DELETE') {
+        current = [second]
+        return mockResponse({ body: successEnvelope({ deleted: true }) })
+      }
+      return detailResponse(makeDetail(current))
+    })
+    const { wrapper } = await mountDetail()
+
+    const rows = wrapper.findAll('[data-testid="question-row"]')
+    await rows[0].get('[data-testid="admin-question-delete"]').trigger('click')
+    const dialog = wrapper.get('[data-testid="admin-question-delete-dialog"]')
+    expect(dialog.get('[data-testid="admin-question-delete-message"]').text()).toBe(
+      '删除第 1 题后，后面的题号会自动前移，确定删除？',
+    )
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+
+    await dialog.get('[data-testid="admin-question-delete-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="admin-question-delete-dialog"]').exists()).toBe(false)
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+
+    await wrapper.get('[data-testid="admin-question-delete"]').trigger('click')
+    await wrapper.get('[data-testid="admin-question-delete-confirm"]').trigger('click')
+    await flushPromises()
+
+    const deleteCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')
+    expect(deleteCall).toBeDefined()
+    expect(String(deleteCall?.[0])).toContain(
+      `/v1/admin/practice/question-sets/${SET_ID}/questions/q-1`,
+    )
+    expect(wrapper.find('[data-testid="admin-question-delete-dialog"]').exists()).toBe(false)
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE', 'GET'])
+    expect(wrapper.get('[data-testid="detail-notice"]').text()).toBe('题目已删除')
+  })
+
+  it('删除最后一题遇到 409 时把「题组至少要保留一道题」原样展示给管理员', async () => {
+    const fetchMock = stubFetch(async (_input, init) => {
+      if (init?.method === 'DELETE') {
+        return mockResponse({
+          status: 409,
+          body: errorEnvelope(ERROR_CODES.ADMIN_PRACTICE_QUESTION_LAST_ONE),
+        })
+      }
+      return detailResponse(makeDetail([makeQuestion()]))
+    })
+    const { wrapper } = await mountDetail()
+
+    await wrapper.get('[data-testid="admin-question-delete"]').trigger('click')
+    await wrapper.get('[data-testid="admin-question-delete-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="admin-question-delete-error"]').text()).toContain(
+      '题组至少要保留一道题',
+    )
+    expect(wrapper.get('[data-testid="admin-question-delete-dialog"]').text()).toContain('删除')
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE'])
   })
 })

@@ -3,6 +3,7 @@ import type {
   AdminPracticeLicenseStatus,
   AdminPracticeQuestionType,
   AdminPracticeSkill,
+  AdminYesNoValue,
   AdminTrueFalseValue,
 } from '../api/types'
 import { PAGE_SIZE_OPTIONS } from './admin'
@@ -26,7 +27,11 @@ export const ADMIN_LICENSE_STATUSES: readonly AdminPracticeLicenseStatus[] = [
 
 export const ADMIN_QUESTION_TYPES: readonly AdminPracticeQuestionType[] = [
   'SINGLE_CHOICE',
+  'MULTIPLE_ANSWER',
   'TRUE_FALSE_NOT_GIVEN',
+  'YES_NO_NOT_GIVEN',
+  'MATCHING',
+  'COMPLETION',
   'SHORT_ANSWER',
   'ESSAY',
   'SPEAKING_PROMPT',
@@ -64,7 +69,11 @@ export const ADMIN_LICENSE_STATUS_LABELS: Record<AdminPracticeLicenseStatus, str
 
 export const ADMIN_QUESTION_TYPE_LABELS: Record<AdminPracticeQuestionType, string> = {
   SINGLE_CHOICE: '单选题',
+  MULTIPLE_ANSWER: '多选题',
   TRUE_FALSE_NOT_GIVEN: '判断题',
+  YES_NO_NOT_GIVEN: '是/否/未给出',
+  MATCHING: '匹配题',
+  COMPLETION: '填空题',
   SHORT_ANSWER: '简答题',
   ESSAY: '写作题',
   SPEAKING_PROMPT: '口语题',
@@ -81,6 +90,21 @@ export const ADMIN_TRUE_FALSE_LABELS: Record<AdminTrueFalseValue, string> = {
   FALSE: '错误',
   'NOT GIVEN': '未提及',
 }
+
+export const ADMIN_YES_NO_OPTIONS: readonly AdminYesNoValue[] = ['YES', 'NO', 'NOT GIVEN']
+
+export const ADMIN_YES_NO_LABELS: Record<AdminYesNoValue, string> = {
+  YES: '是',
+  NO: '否',
+  'NOT GIVEN': '未给出',
+}
+
+export const ADMIN_MULTIPLE_MIN_OPTIONS = 3
+export const ADMIN_MULTIPLE_MIN_ANSWERS = 2
+export const ADMIN_MULTIPLE_MAX_ANSWERS = 4
+export const ADMIN_COMPLETION_MAX_BLANKS = 20
+export const ADMIN_MATCHING_POOL_MIN_COUNT = 2
+export const ADMIN_MATCHING_POOL_MAX_COUNT = 40
 
 export const ADMIN_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const
 export const ADMIN_OPTION_MIN_COUNT = 2
@@ -121,14 +145,36 @@ export const ADMIN_PRACTICE_TEXT = {
   questionListTitle: '题目列表',
   questionEmpty: '这套题还没有题目，请在下方添加第一题。',
   addQuestionTitle: '添加题目',
+  editQuestionTitle: (seq: number) => `编辑第 ${seq} 题`,
+  editButton: '编辑',
+  deleteButton: '删除',
+  saveEdit: '保存修改',
+  cancelEdit: '取消编辑',
+  updatedNotice: (seq: number) => `已保存第 ${seq} 题`,
+  deletedNotice: '题目已删除',
+  deleteDialogTitle: '删除题目',
+  deleteConfirmMessage: (seq: number) => `删除第 ${seq} 题后，后面的题号会自动前移，确定删除？`,
+  deleteCancel: '取消',
+  deleteConfirmButton: '确认删除',
   corruptPrompt: '题目内容异常',
   corruptEditDisabled: '暂不可编辑',
   formPromptLabel: '题干',
   formOptionsLabel: '选项内容',
   formCorrectOptionHint: '点左侧圆点，选出这题的正确答案',
+  formCorrectOptionsHint: '勾选所有正确答案（至少 2 个，最多 4 个）',
   formAddOption: '添加选项',
   formRemoveOption: '删除',
   formCorrectLabel: '正确答案',
+  formMatchingPoolLabel: '匹配选项列表',
+  formMatchingPoolHint: '每行一个选项，格式如 A. 内容；答案请选择对应的编号',
+  formMatchingPoolPlaceholder: '例如 A. feature one',
+  formMatchingPoolAdd: '添加匹配选项',
+  formMatchingPoolRemove: '删除',
+  formMatchingAnswerPlaceholder: '请选择正确匹配项',
+  formMatchingAnswerLabel: '正确匹配项',
+  formCompletionHint: '在题干中用 {{1}}、{{2}} 等连续占位符表示空格，下方按空填写答案',
+  formCompletionAnswerLabel: '各空的正确答案',
+  completionBlankTooMany: '填空题最多支持 20 个空',
   formExplanationLabel: '解析（可选）',
   formSubmit: '添加题目',
   titleRequired: '请填写题目集标题',
@@ -138,9 +184,18 @@ export const ADMIN_PRACTICE_TEXT = {
   promptRequired: '请填写题干',
   promptTooLong: '题干不能超过 2000 个字',
   optionsRequired: '请至少填写两个不为空的选项内容',
+  multiOptionsRequired: '多选题请至少填写三个不为空的选项内容',
+  matchingPoolRequired: '请至少填写两个不为空的匹配选项',
+  matchingPoolTooMany: '匹配选项最多 40 个',
+  matchingPoolDuplicate: '匹配选项的编号（如 A.、B.）不能重复',
   optionTooLong: '选项内容不能超过 200 个字',
   correctOptionRequired: '请选择正确答案',
+  multiAnswersRequired: '请选择至少两个正确答案（最多四个）',
   trueFalseRequired: '请选择正确答案',
+  yesNoRequired: '请选择正确答案',
+  matchingAnswerRequired: '请选择正确答案',
+  completionPlaceholderRequired: '题干中请使用 {{1}}、{{2}} 等连续占位符表示空格',
+  completionAnswerRequired: '请填写每个空的正确答案',
   shortAnswerRequired: '请填写正确答案',
   shortAnswerTooLong: '正确答案不能超过 500 字',
   explanationTooLong: '解析不能超过 2000 个字',

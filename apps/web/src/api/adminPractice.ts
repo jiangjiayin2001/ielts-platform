@@ -3,8 +3,10 @@ import type {
   AdminPracticeQuestionSetDetail,
   AdminPracticeQuestionSetListData,
   AdminPracticeQuestionSetSummary,
+  AdminQuestionDeleted,
   CreateAdminQuestionRequest,
   CreateAdminQuestionSetRequest,
+  PatchAdminQuestionRequest,
 } from './types'
 import { request } from './http'
 
@@ -66,9 +68,34 @@ export async function appendQuestion(
   return envelope.data
 }
 
+export async function patchQuestion(
+  questionSetId: string,
+  questionId: string,
+  body: PatchAdminQuestionRequest,
+): Promise<AdminPracticeQuestion> {
+  const envelope = await request<AdminPracticeQuestion>(
+    `${questionSetPath(questionSetId)}/questions/${encodeURIComponent(questionId)}`,
+    { method: 'PATCH', body },
+  )
+  return envelope.data
+}
+
+export async function deleteQuestion(
+  questionSetId: string,
+  questionId: string,
+): Promise<AdminQuestionDeleted> {
+  const envelope = await request<AdminQuestionDeleted>(
+    `${questionSetPath(questionSetId)}/questions/${encodeURIComponent(questionId)}`,
+    { method: 'DELETE' },
+  )
+  return envelope.data
+}
+
 export const adminPracticeApi = {
   listQuestionSets,
   createQuestionSet,
   getQuestionSet,
   appendQuestion,
+  patchQuestion,
+  deleteQuestion,
 }

@@ -41,6 +41,26 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="PaperSessionProgressResultMap"
+               type="com.ielts.platform.business.practice.domain.PaperSessionProgressRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="session_id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="skill" javaType="java.lang.String" jdbcType="VARCHAR" name="skill"/>
+            <arg column="status"
+                 javaType="com.ielts.platform.business.practice.domain.PracticeSessionStatus"
+                 jdbcType="VARCHAR" name="status"/>
+            <arg column="total_questions" javaType="_int" jdbcType="INTEGER" name="totalQuestions"/>
+            <arg column="correct_count" javaType="java.lang.Integer" jdbcType="INTEGER" name="correctCount"/>
+            <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
+            <arg column="started_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="startedAt"/>
+            <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="PaperSessionResultMap"
                type="com.ielts.platform.business.practice.domain.PracticeSessionRow"
                autoMapping="false">
@@ -164,6 +184,32 @@
         </foreach>
         GROUP BY qs.paper_id, qs.skill
         ORDER BY qs.paper_id ASC, qs.skill ASC
+    </select>
+
+    <!-- Per-skill progress rows for GET /api/v1/papers. Semantics:
+         - attempts (aggregated in Java) = SUBMITTED sessions per paper + skill;
+         - lastResult = the most recent SUBMITTED session (submitted_at DESC, id DESC);
+         - inProgressSessionId = the newest IN_PROGRESS session (started_at DESC, id DESC);
+         - gradable_count counts answer rows with is_correct IS NOT NULL (essay/speaking rows never
+           count as wrong); percent and band use it as denominator and EstimatedBandTable mapping.
+         Only whole-paper sessions (paper_id IS NOT NULL) belong here; standalone drills do not. -->
+    <select id="selectPaperSessionProgress" resultMap="PaperSessionProgressResultMap">
+        SELECT s.id AS session_id,
+               s.paper_id,
+               s.skill,
+               s.status,
+               s.total_questions,
+               s.correct_count,
+               s.started_at,
+               s.submitted_at,
+               (SELECT COUNT(*)
+                FROM practice_answers a
+                WHERE a.session_id = s.id
+                  AND a.is_correct IS NOT NULL) AS gradable_count
+        FROM practice_sessions s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.paper_id IS NOT NULL
+        ORDER BY s.started_at DESC, s.id DESC
     </select>
 
     <select id="selectPaper" resultMap="PaperResultMap">

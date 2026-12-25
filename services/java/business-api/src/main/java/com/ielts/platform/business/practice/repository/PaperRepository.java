@@ -3,6 +3,7 @@ package com.ielts.platform.business.practice.repository;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
+import com.ielts.platform.business.practice.domain.PaperSessionProgressRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
@@ -21,6 +22,9 @@ public interface PaperRepository {
     List<ExamPaperRow> findPapersWithParts();
 
     List<PaperSkillSummaryRow> findSkillSummaries(List<UUID> paperIds);
+
+    /** Whole-paper sessions of one learner (submitted and in-progress) for per-skill progress. */
+    List<PaperSessionProgressRow> findPaperSessionProgress(UUID userId);
 
     Optional<ExamPaperRow> findPaper(UUID paperId);
 

@@ -665,6 +665,8 @@ void loadWords()
 }
 
 .admin-card {
+  min-width: 0;
+  max-width: 100%;
   padding: clamp(1rem, 2.5vw, 1.5rem);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -747,6 +749,7 @@ void loadWords()
 .table-wrapper {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 

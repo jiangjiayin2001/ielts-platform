@@ -5,10 +5,17 @@ import com.ielts.platform.business.identity.security.RoleAuthority;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyException;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyItemDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
@@ -38,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,6 +61,7 @@ class VocabularyServiceTest {
     private static final UUID NEW_WORD_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID SECOND_NEW_WORD_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final UUID EXISTING_PROGRESS_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    private static final UUID FAVORITE_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
 
     private VocabularyRepository repository;
     private VocabularyService service;
@@ -220,6 +229,25 @@ class VocabularyServiceTest {
     }
 
     @Test
+    @DisplayName("today marks favorited words and leaves other flags unchanged")
+    void todayMarksFavoritedWords() {
+        when(repository.findDueWords(eq(STUDENT_ID), any(Instant.class), eq(3)))
+                .thenReturn(List.of(dueRow(true)));
+        when(repository.findNewWords(STUDENT_ID, 2)).thenReturn(List.of(
+                newRow(NEW_WORD_ID, "benefit", "B2", false)));
+        when(repository.countDue(eq(STUDENT_ID), any(Instant.class))).thenReturn(1);
+        when(repository.countNew(STUDENT_ID)).thenReturn(1);
+        when(repository.countStarted(STUDENT_ID)).thenReturn(1);
+
+        VocabularyTodayDataDto data = service.getToday("3");
+
+        assertThat(data.items()).extracting(VocabularyItemDto::favorited)
+                .containsExactly(true, false);
+        assertThat(data.items().get(0).stage()).isEqualTo(2);
+        assertThat(data.items().get(0).dueNow()).isTrue();
+    }
+
+    @Test
     @DisplayName("review rejects an unknown result and an unknown word")
     void reviewValidatesResultAndWord() {
         assertThatThrownBy(() -> service.reviewWord(
@@ -263,12 +291,145 @@ class VocabularyServiceTest {
 
         assertThatThrownBy(() -> service.getToday(null)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(service::getProgress).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.addFavorite(
+                new VocabularyFavoriteRequest(NEW_WORD_ID.toString(), null)))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.removeFavorite(NEW_WORD_ID.toString()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getFavorites(null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getNotebook(null)).isInstanceOf(AccessDeniedException.class);
         verify(repository, never()).findDueWords(any(), any(), anyInt());
+        verify(repository, never()).insertFavoriteIfAbsent(any());
+        verify(repository, never()).findNotebook(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("favorite is idempotent: an existing row is returned unchanged with same id")
+    void favoriteIsIdempotent() {
+        when(repository.findWord(NEW_WORD_ID)).thenReturn(Optional.of(wordRow(NEW_WORD_ID, "benefit", "B2")));
+        when(repository.findFavorite(STUDENT_ID, NEW_WORD_ID)).thenReturn(Optional.empty());
+
+        VocabularyFavoriteDto first = service.addFavorite(
+                new VocabularyFavoriteRequest(NEW_WORD_ID.toString(), "重点复习"));
+
+        ArgumentCaptor<VocabularyFavoriteRow> captor = ArgumentCaptor.forClass(VocabularyFavoriteRow.class);
+        verify(repository).insertFavoriteIfAbsent(captor.capture());
+        VocabularyFavoriteRow inserted = captor.getValue();
+        assertThat(inserted.userId()).isEqualTo(STUDENT_ID);
+        assertThat(inserted.wordId()).isEqualTo(NEW_WORD_ID);
+        assertThat(inserted.note()).isEqualTo("重点复习");
+        assertThat(first.id()).isEqualTo(inserted.id().toString());
+        assertThat(first.wordId()).isEqualTo(NEW_WORD_ID.toString());
+        assertThat(first.note()).isEqualTo("重点复习");
+        assertThat(first.createdAt()).endsWith("Z");
+
+        VocabularyFavoriteRow existing = new VocabularyFavoriteRow(
+                FAVORITE_ID, STUDENT_ID, NEW_WORD_ID, "重点复习",
+                Instant.parse("2026-12-24T08:00:00Z"));
+        when(repository.findFavorite(STUDENT_ID, NEW_WORD_ID)).thenReturn(Optional.of(existing));
+
+        VocabularyFavoriteDto second = service.addFavorite(
+                new VocabularyFavoriteRequest(NEW_WORD_ID.toString(), "改过的备注"));
+
+        assertThat(second.id()).isEqualTo(FAVORITE_ID.toString());
+        assertThat(second.note()).isEqualTo("重点复习");
+        assertThat(second.createdAt()).isEqualTo("2026-12-24T08:00:00Z");
+        verify(repository, times(1)).insertFavoriteIfAbsent(any());
+    }
+
+    @Test
+    @DisplayName("favorite validates the word, the id and the note length")
+    void favoriteValidatesInput() {
+        assertThatThrownBy(() -> service.addFavorite(
+                new VocabularyFavoriteRequest("not-a-uuid", null)))
+                .isInstanceOf(AuthException.class)
+                .satisfies(ex -> assertThat(((AuthException) ex).details())
+                        .extracting("field").contains("wordId"));
+
+        assertThatThrownBy(() -> service.addFavorite(
+                new VocabularyFavoriteRequest(NEW_WORD_ID.toString(), "x".repeat(201))))
+                .isInstanceOf(AuthException.class)
+                .satisfies(ex -> assertThat(((AuthException) ex).details())
+                        .extracting("field").contains("note"));
+
+        when(repository.findWord(NEW_WORD_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.addFavorite(
+                new VocabularyFavoriteRequest(NEW_WORD_ID.toString(), null)))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> assertThat(((VocabularyException) ex).code())
+                        .isEqualTo(VocabularyErrorCodes.WORD_NOT_FOUND));
+        verify(repository, never()).insertFavoriteIfAbsent(any());
+    }
+
+    @Test
+    @DisplayName("removing a favorite is idempotent and always scoped to the caller")
+    void removeFavoriteIsIdempotent() {
+        service.removeFavorite(NEW_WORD_ID.toString());
+        service.removeFavorite(NEW_WORD_ID.toString());
+
+        verify(repository, times(2)).deleteFavorite(STUDENT_ID, NEW_WORD_ID);
+        assertThatThrownBy(() -> service.removeFavorite("bad-id"))
+                .isInstanceOf(AuthException.class)
+                .satisfies(ex -> assertThat(((AuthException) ex).details())
+                        .extracting("field").contains("wordId"));
+    }
+
+    @Test
+    @DisplayName("favorites list defaults to 50, clamps to 100 and maps fields")
+    void favoritesListLimitsAndMaps() {
+        when(repository.findFavorites(STUDENT_ID, 50)).thenReturn(List.of(favoriteItemRow()));
+        when(repository.countFavorites(STUDENT_ID)).thenReturn(3);
+
+        VocabularyFavoriteListDataDto data = service.getFavorites(null);
+
+        assertThat(data.total()).isEqualTo(3);
+        assertThat(data.items()).hasSize(1);
+        assertThat(data.items().get(0).wordId()).isEqualTo(DUE_WORD_ID.toString());
+        assertThat(data.items().get(0).meaningZh()).isEqualTo("可持续的");
+        assertThat(data.items().get(0).note()).isEqualTo("写作常用");
+        assertThat(data.items().get(0).createdAt()).isEqualTo("2026-12-24T08:00:00Z");
+
+        when(repository.findFavorites(STUDENT_ID, 100)).thenReturn(List.of());
+        service.getFavorites("500");
+        verify(repository).findFavorites(STUDENT_ID, 100);
+
+        assertThatThrownBy(() -> service.getFavorites("0")).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.getFavorites("abc")).isInstanceOf(AuthException.class);
+    }
+
+    @Test
+    @DisplayName("notebook defaults to 100, clamps to 200 and maps source, stage and time")
+    void notebookLimitsAndMaps() {
+        when(repository.findNotebook(STUDENT_ID, 100)).thenReturn(List.of(
+                notebookRow(DUE_WORD_ID, "sustainable", "FAVORITE", 2, "2026-12-24T09:00:00Z"),
+                notebookRow(NEW_WORD_ID, "benefit", "FORGOT", 0, "2026-12-24T08:30:00Z")));
+        when(repository.countNotebook(STUDENT_ID)).thenReturn(2);
+
+        VocabularyNotebookDataDto data = service.getNotebook(null);
+
+        assertThat(data.total()).isEqualTo(2);
+        assertThat(data.items()).extracting(item -> item.source())
+                .containsExactly("FAVORITE", "FORGOT");
+        assertThat(data.items()).extracting(item -> item.stage())
+                .containsExactly(2, 0);
+        assertThat(data.items().get(0).lastReviewedAt()).isEqualTo("2026-12-24T09:00:00Z");
+        assertThat(data.items().get(1).lastReviewedAt()).isEqualTo("2026-12-24T08:30:00Z");
+
+        when(repository.findNotebook(STUDENT_ID, 200)).thenReturn(List.of());
+        service.getNotebook("500");
+        verify(repository).findNotebook(STUDENT_ID, 200);
+
+        assertThatThrownBy(() -> service.getNotebook("0")).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.getNotebook("abc")).isInstanceOf(AuthException.class);
     }
 
     // --- fixtures ---
 
     private static VocabularyTodayRow dueRow() {
+        return dueRow(false);
+    }
+
+    private static VocabularyTodayRow dueRow(boolean favorited) {
         return new VocabularyTodayRow(
                 DUE_WORD_ID,
                 "sustainable",
@@ -281,10 +442,15 @@ class VocabularyServiceTest {
                 "environment,writing",
                 "B2",
                 2,
-                Instant.parse("2026-12-23T08:00:00Z"));
+                Instant.parse("2026-12-23T08:00:00Z"),
+                favorited);
     }
 
     private static VocabularyTodayRow newRow(UUID id, String word, String level) {
+        return newRow(id, word, level, false);
+    }
+
+    private static VocabularyTodayRow newRow(UUID id, String word, String level, boolean favorited) {
         return new VocabularyTodayRow(
                 id,
                 word,
@@ -297,7 +463,36 @@ class VocabularyServiceTest {
                 "health",
                 level,
                 0,
-                null);
+                null,
+                favorited);
+    }
+
+    private static VocabularyFavoriteItemRow favoriteItemRow() {
+        return new VocabularyFavoriteItemRow(
+                DUE_WORD_ID,
+                "sustainable",
+                "/səˈsteɪnəbl/",
+                "可持续的",
+                "able to continue without exhausting resources",
+                "写作常用",
+                Instant.parse("2026-12-24T08:00:00Z"));
+    }
+
+    private static VocabularyNotebookRow notebookRow(
+            UUID wordId,
+            String word,
+            String source,
+            int stage,
+            String lastReviewedAt
+    ) {
+        return new VocabularyNotebookRow(
+                wordId,
+                word,
+                "/ˈbenɪfɪt/",
+                "益处",
+                source,
+                stage,
+                Instant.parse(lastReviewedAt));
     }
 
     private static VocabularyWordRow wordRow(UUID id, String word, String level) {

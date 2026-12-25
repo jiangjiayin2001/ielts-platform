@@ -21,6 +21,7 @@ const menuOpen = ref(false)
 
 // 对外首页、登录注册与错误页保持纯净，不套站内菜单栏。
 const showShell = computed(() => {
+  if (route.meta.immersive === true) return false
   const path = route.path
   if (path === ROUTES.ROOT || isAuthRoute(path)) return false
   if (path === ROUTES.FORBIDDEN || path === ROUTES.NOT_FOUND || route.name === 'catch-all') {
@@ -36,18 +37,22 @@ const menuItems = computed<MenuItem[]>(() => {
   if (auth.isAdmin) {
     return [
       { label: '学员管理', path: ROUTES.ADMIN_STUDENTS, matchSubpath: true },
-      { label: '单组练习', path: ROUTES.ADMIN_PRACTICE, matchSubpath: true },
       { label: '试卷管理', path: ROUTES.ADMIN_PAPERS, matchSubpath: true },
+      { label: '题库管理', path: ROUTES.ADMIN_QUESTION_SETS, matchSubpath: true },
       { label: '词库管理', path: ROUTES.ADMIN_VOCABULARY, matchSubpath: true },
       { label: '接口文档', path: ROUTES.API_DOCS },
     ]
   }
   if (auth.role === ROLE_STUDENT) {
     return [
+      { label: '仪表盘', path: ROUTES.STUDENT_HOME },
       { label: '真题模拟', path: ROUTES.STUDENT_PRACTICE },
+      { label: '题型精练', path: ROUTES.STUDENT_DRILLS },
       { label: '背单词', path: ROUTES.STUDENT_VOCABULARY },
-      { label: '历史成绩', path: ROUTES.STUDENT_PRACTICE_HISTORY },
-      { label: '我的账号', path: ROUTES.STUDENT_HOME },
+      { label: '生词本', path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK },
+      { label: '写作批改', path: ROUTES.STUDENT_WRITING_REVIEWS, matchSubpath: true },
+      { label: '学习目标', path: ROUTES.STUDENT_GOALS },
+      { label: '我的账号', path: `${ROUTES.STUDENT_HOME}#account` },
     ]
   }
   return []
@@ -320,7 +325,7 @@ async function onLogout(): Promise<void> {
   min-height: calc(100vh - var(--app-shell-height));
 }
 
-@media (max-width: 719px) {
+@media (max-width: 1023px) {
   .app-shell__nav,
   .app-shell__logout {
     display: none;

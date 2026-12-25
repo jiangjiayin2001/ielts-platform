@@ -37,7 +37,11 @@
   /* 统一菜单栏高度与雅思机考风格状态栏配色。 */
   --app-shell-height: 4rem;
   --color-exam-bar: #1f2937;
+  --color-exam-header: #2b3648;
+  --color-exam-divider: #46536b;
   --color-exam-bar-text: #f8fafc;
   --color-exam-bar-muted: #cbd5e1;
   --color-exam-hover: #f1f5f9;
+  --color-highlight: #ffe58a;
+  --color-pause-overlay: rgba(15, 23, 42, 0.56);
 }

@@ -5,6 +5,7 @@ import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import com.ielts.platform.business.practice.mapper.PracticeMapper;
 import org.springframework.stereotype.Repository;
@@ -57,6 +58,11 @@ public class MyBatisPracticeRepository implements PracticeRepository {
     @Override
     public List<PracticeAnswerRow> findAnswers(UUID sessionId) {
         return mapper.selectAnswers(sessionId.toString());
+    }
+
+    @Override
+    public List<QuestionSetProgressRow> findQuestionSetProgress(UUID userId) {
+        return mapper.selectQuestionSetProgress(userId.toString());
     }
 
     @Override

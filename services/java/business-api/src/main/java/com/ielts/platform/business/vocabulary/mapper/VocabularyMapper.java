@@ -1,5 +1,8 @@
 package com.ielts.platform.business.vocabulary.mapper;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
@@ -68,4 +71,36 @@ public interface VocabularyMapper {
             @Param("startOfDay") Instant startOfDay,
             @Param("endOfDay") Instant endOfDay
     );
+
+    VocabularyFavoriteRow selectFavorite(
+            @Param("userId") String userId,
+            @Param("wordId") String wordId
+    );
+
+    int insertFavorite(
+            @Param("id") String id,
+            @Param("userId") String userId,
+            @Param("wordId") String wordId,
+            @Param("note") String note,
+            @Param("createdAt") Instant createdAt
+    );
+
+    int deleteFavorite(
+            @Param("userId") String userId,
+            @Param("wordId") String wordId
+    );
+
+    List<VocabularyFavoriteItemRow> selectFavorites(
+            @Param("userId") String userId,
+            @Param("limit") int limit
+    );
+
+    int countFavorites(@Param("userId") String userId);
+
+    List<VocabularyNotebookRow> selectNotebook(
+            @Param("userId") String userId,
+            @Param("limit") int limit
+    );
+
+    int countNotebook(@Param("userId") String userId);
 }

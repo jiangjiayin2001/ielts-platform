@@ -9,6 +9,7 @@ declare module 'vue-router' {
     requiresAuth?: boolean
     requiresRole?: UserRole
     guestOnly?: boolean
+    immersive?: boolean
   }
 }
 
@@ -37,6 +38,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
+    path: ROUTES.STUDENT_GOALS,
+    name: 'student-goals',
+    component: () => import('../views/GoalsView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
     // 真题模拟中心：按整套卷进入机考答题页，旧的单组练习折叠在底部。
     path: ROUTES.STUDENT_PRACTICE,
     name: 'student-practice',
@@ -44,10 +51,17 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
+    path: ROUTES.STUDENT_DRILLS,
+    name: 'student-drills',
+    component: () => import('../views/DrillCenterView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
     path: ROUTES.STUDENT_PRACTICE_SETS,
     name: 'student-practice-sets',
     component: () => import('../views/PracticeView.vue'),
-    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+    // 精练答题页与真题机考共用沉浸式外观，不套站内菜单栏。
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT, immersive: true },
   },
   {
     path: ROUTES.STUDENT_PRACTICE_HISTORY,
@@ -59,7 +73,8 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.STUDENT_PAPER_EXAM,
     name: 'student-paper-exam',
     component: () => import('../views/PaperExamView.vue'),
-    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+    // 机考页占满整屏，不套站内菜单栏，和真实雅思机考界面一致。
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT, immersive: true },
   },
   {
     path: ROUTES.STUDENT_PAPER_RESULT,
@@ -71,6 +86,24 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.STUDENT_VOCABULARY,
     name: 'student-vocabulary',
     component: () => import('../views/VocabularyView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK,
+    name: 'student-vocabulary-notebook',
+    component: () => import('../views/VocabularyNotebookView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_WRITING_REVIEWS,
+    name: 'student-writing-reviews',
+    component: () => import('../views/WritingReviewsView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: `${ROUTES.STUDENT_WRITING_REVIEWS}/:id`,
+    name: 'student-writing-review-detail',
+    component: () => import('../views/WritingReviewDetailView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
@@ -93,9 +126,7 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: ROUTES.ADMIN_PRACTICE,
-    name: 'admin-practice',
-    component: () => import('../views/admin/AdminPracticeListView.vue'),
-    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+    redirect: ROUTES.ADMIN_QUESTION_SETS,
   },
   {
     path: ROUTES.ADMIN_PRACTICE_DETAIL,
@@ -113,6 +144,12 @@ export const routes: RouteRecordRaw[] = [
     path: ROUTES.ADMIN_PAPER_DETAIL,
     name: 'admin-paper-detail',
     component: () => import('../views/admin/AdminPaperDetailView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_QUESTION_SETS,
+    name: 'admin-question-sets',
+    component: () => import('../views/admin/AdminQuestionSetListView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {

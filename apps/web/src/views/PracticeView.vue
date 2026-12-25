@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import AppButton from '../components/AppButton.vue'
+import ExamNoteEditor from '../components/exam/ExamNoteEditor.vue'
+import ExamNotesPanel from '../components/exam/ExamNotesPanel.vue'
+import HighlightToolbar from '../components/exam/HighlightToolbar.vue'
+import { useTextHighlights, type TextNote } from '../composables/useTextHighlights'
 import { ApiClientError } from '../api/http'
 import {
+  fetchPracticeHistory,
   practiceApi,
   type PracticeQuestion,
   type PracticeResultData,
@@ -27,9 +32,21 @@ import {
   skillLabel,
   type PracticeViewState,
 } from '../constants/practice'
-import { EMPTY_PLACEHOLDER, formatElapsedSeconds } from '../utils/format'
+import { PAPER_EXAM_TEXT } from '../constants/papers'
+import { ROUTES } from '../constants/routes'
+import {
+  DRILL_MARKS_PREFIX,
+  clampNoteText,
+  rangeInHighlightScope,
+  rangeToolbarPosition,
+  scrollRangeIntoView,
+  sortNotesByAnchor,
+} from '../utils/examMarks'
+import { formatElapsedSeconds } from '../utils/format'
+import { formatPromptBlanks } from '../utils/promptBlanks'
 
 const route = useRoute()
+const router = useRouter()
 const viewState = ref<PracticeViewState>(PRACTICE_VIEW_STATE.LIST)
 const questionSets = ref<QuestionSetSummary[]>([])
 const session = ref<PracticeSessionData | null>(null)
@@ -42,6 +59,15 @@ const currentIndex = ref(0)
 // 正向计时只在前端展示，交卷时冻结；后端不限时，也不影响交卷校验。
 const elapsedSeconds = ref(0)
 const answerSheetOpen = ref(false)
+
+// 划词高亮与笔记（仅阅读题），存储键与整卷模拟隔离，按练习会话还原。
+const highlightRootRef = ref<HTMLElement | null>(null)
+const highlightVisible = ref(false)
+const highlightX = ref(0)
+const highlightY = ref(0)
+const noteEditor = ref<{ top: number; left: number; text: string } | null>(null)
+const notesOpen = ref(false)
+let pendingRange: Range | null = null
 
 // 口语 Part 2 的纯前端计时（不录音、不影响交卷）。
 const speakTimerQuestionId = ref('')
@@ -58,12 +84,39 @@ const answeredCount = computed(() =>
 )
 const totalQuestions = computed(() => session.value?.questions.length ?? 0)
 const unansweredCount = computed(() => Math.max(0, totalQuestions.value - answeredCount.value))
-const canSubmit = computed(() => totalQuestions.value > 0 && unansweredCount.value === 0)
 const activeSet = computed(
   () => questionSets.value.find((set) => set.id === session.value?.session.questionSetId) ?? null,
 )
 const activeSetTitle = computed(() => activeSet.value?.title ?? '正在练习')
 const activeSetAudioUrl = computed(() => activeSet.value?.audioUrl ?? '')
+const isReading = computed(() => activeSet.value?.skill === 'READING')
+const readingMaterial = computed(() => {
+  const set = activeSet.value
+  if (!set) return ''
+  const passage = set.passageText?.trim() ?? ''
+  if (passage) return passage
+  return set.instructions?.trim() ?? ''
+})
+const currentQuestion = computed<PracticeQuestion | null>(
+  () => session.value?.questions[currentIndex.value] ?? null,
+)
+const drillSessionIdRef = computed(() => session.value?.session.id ?? '')
+const marksEnabled = computed(
+  () =>
+    isReading.value && viewState.value === PRACTICE_VIEW_STATE.ANSWERING && Boolean(session.value),
+)
+const {
+  notes,
+  restoreMarks,
+  addHighlightFromRange,
+  addNoteFromRange,
+  removeHighlightAtTarget,
+  removeNote,
+  clearNotes,
+  findAnchorRange,
+} = useTextHighlights(drillSessionIdRef, highlightRootRef, {
+  storagePrefix: DRILL_MARKS_PREFIX,
+})
 const questionsById = computed(() => {
   const map = new Map<string, PracticeQuestion>()
   for (const question of session.value?.questions ?? []) map.set(question.id, question)
@@ -72,6 +125,19 @@ const questionsById = computed(() => {
 const gradableCount = computed(
   () => result.value?.items.filter((item) => item.gradable).length ?? 0,
 )
+const pendingCount = computed(
+  () => result.value?.items.filter((item) => !item.gradable).length ?? 0,
+)
+const resultScoreText = computed(() => {
+  if (!result.value || gradableCount.value <= 0) return ''
+  const percent = result.value.result.scorePercent
+  const percentText = percent === null ? PRACTICE_TEXT.noAutoScore : `${percent}%`
+  return PRACTICE_TEXT.resultScore(
+    result.value.result.correctCount,
+    gradableCount.value,
+    percentText,
+  )
+})
 
 function displayAnswer(answer: string | null, questionId: string): string {
   return formatPracticeAnswer(answer, questionsById.value.get(questionId))
@@ -83,6 +149,28 @@ function optionBadge(index: number): string {
 
 function judgementLabel(option: string): string {
   return PRACTICE_JUDGEMENT_LABELS[option] ?? option
+}
+
+/** 判断题 / 是非题的答案在库里存 TRUE/FALSE/NOT GIVEN 这类原值，没有 options，前端补齐三键。 */
+const JUDGEMENT_CHOICES = ['TRUE', 'FALSE', 'NOT GIVEN'] as const
+const YES_NO_CHOICES = ['YES', 'NO', 'NOT GIVEN'] as const
+
+function optionChoices(question: PracticeQuestion): readonly string[] {
+  if (question.options.length > 0) return question.options
+  if (question.type === 'TRUE_FALSE_NOT_GIVEN') return JUDGEMENT_CHOICES
+  if (question.type === 'YES_NO_NOT_GIVEN') return YES_NO_CHOICES
+  return []
+}
+
+function isJudgementType(question: PracticeQuestion): boolean {
+  return question.type === 'TRUE_FALSE_NOT_GIVEN' || question.type === 'YES_NO_NOT_GIVEN'
+}
+
+/** 选择题回传 A/B/C，判断题回传原值（与 answer_json 的规范答案一致）。 */
+function choiceValue(question: PracticeQuestion, option: string): string {
+  if (isJudgementType(question)) return option
+  const index = question.options.indexOf(option)
+  return index >= 0 ? optionBadge(index) : option
 }
 
 function speakingPartLabel(part: string): string {
@@ -102,8 +190,9 @@ function resultItemClass(item: PracticeResultItem): string {
   return item.correct ? 'exam-result__item--correct' : 'exam-result__item--wrong'
 }
 
-function scorePercentText(value: number | null): string {
-  return value === null ? PRACTICE_TEXT.noAutoScore : `正确率 ${value}%`
+function resultTypeLabel(item: PracticeResultItem): string {
+  const question = questionsById.value.get(item.questionId)
+  return question ? questionTypeLabel(question.type) : ''
 }
 
 function stopTimer(): void {
@@ -142,11 +231,125 @@ function startSpeakingTimer(questionId: string, label: string, seconds: number):
   }, 1000)
 }
 
+function clearSelection(): void {
+  window.getSelection()?.removeAllRanges()
+}
+
+function hideMarkTools(): void {
+  highlightVisible.value = false
+  noteEditor.value = null
+  pendingRange = null
+}
+
+function onSelectionEnd(): void {
+  if (!marksEnabled.value || !highlightRootRef.value) {
+    hideMarkTools()
+    return
+  }
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    hideMarkTools()
+    return
+  }
+  const range = selection.getRangeAt(0)
+  const text = range.toString().trim()
+  if (text.length < 2 || !rangeInHighlightScope(range, highlightRootRef.value)) {
+    hideMarkTools()
+    return
+  }
+  pendingRange = range.cloneRange()
+  const position = rangeToolbarPosition(range, window.innerWidth || 1024)
+  highlightX.value = position.x
+  highlightY.value = position.y
+  highlightVisible.value = true
+}
+
+function onRootClick(event: MouseEvent): void {
+  removeHighlightAtTarget(event.target)
+}
+
+function applyHighlight(): void {
+  if (!pendingRange) return
+  addHighlightFromRange(pendingRange)
+  clearSelection()
+  hideMarkTools()
+}
+
+function openNoteEditor(): void {
+  if (!pendingRange) return
+  noteEditor.value = { top: highlightY.value, left: highlightX.value, text: '' }
+  highlightVisible.value = false
+  clearSelection()
+}
+
+function saveNote(): void {
+  if (!pendingRange || !noteEditor.value) return
+  const text = clampNoteText(noteEditor.value.text)
+  if (!text) return
+  const questionNumber = currentQuestion.value?.seq
+  addNoteFromRange(pendingRange, text, questionNumber ? { questionNumber } : undefined)
+  notesOpen.value = true
+  clearSelection()
+  hideMarkTools()
+}
+
+function cancelNoteEditor(): void {
+  noteEditor.value = null
+  clearSelection()
+  pendingRange = null
+}
+
+function openNotes(): void {
+  notesOpen.value = true
+}
+
+function closeNotes(): void {
+  notesOpen.value = false
+}
+
+const sortedNotes = computed(() => sortNotesByAnchor(notes.value, highlightRootRef.value))
+
+function jumpToNote(note: TextNote): void {
+  if (note.questionNumber !== undefined) {
+    const index =
+      session.value?.questions.findIndex((question) => question.seq === note.questionNumber) ?? -1
+    if (index >= 0) goToQuestion(index)
+  }
+  scrollRangeIntoView(findAnchorRange(note.anchorText))
+  closeNotes()
+}
+
+function deleteNote(noteId: string): void {
+  removeNote(noteId)
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  if (noteEditor.value) {
+    cancelNoteEditor()
+    return
+  }
+  if (highlightVisible.value) {
+    hideMarkTools()
+    return
+  }
+  if (notesOpen.value) closeNotes()
+}
+
 watch(viewState, (state) => {
   if (state !== PRACTICE_VIEW_STATE.ANSWERING) {
     stopTimer()
     stopSpeakingTimer()
+    closeNotes()
+    hideMarkTools()
+    clearSelection()
   }
+})
+
+watch([viewState, drillSessionIdRef], async ([state, id]) => {
+  if (state !== PRACTICE_VIEW_STATE.ANSWERING || !id || !isReading.value) return
+  await nextTick()
+  restoreMarks(true)
 })
 
 watch(currentIndex, () => {
@@ -155,6 +358,7 @@ watch(currentIndex, () => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
   stopTimer()
   stopSpeakingTimer()
 })
@@ -204,16 +408,40 @@ function goToQuestion(index: number) {
 }
 
 function selectOption(question: PracticeQuestion, option: string) {
-  // 选项以 A/B/C 形式回传，与 answer_json 的规范答案保持一致。
-  const index = question.options.indexOf(option)
-  const key = index >= 0 ? optionBadge(index) : option
-  answers.value = { ...answers.value, [question.id]: key }
+  if (question.type === 'MULTIPLE_ANSWER') {
+    toggleMulti(question, option)
+    return
+  }
+  answers.value = { ...answers.value, [question.id]: choiceValue(question, option) }
+}
+
+/** 多选题在精练里用「逗号拼接的选项标签」回传，后端 PracticeGrader 支持这种单串写法。 */
+function multiSelection(question: PracticeQuestion): string[] {
+  return (answers.value[question.id] ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
+}
+
+function toggleMulti(question: PracticeQuestion, option: string) {
+  const key = choiceValue(question, option)
+  const selected = multiSelection(question)
+  const next = selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key]
+  // 按选项顺序排列，避免「C,A」这种回传顺序影响可读性（判分本身与顺序无关）。
+  const ordered = optionChoices(question)
+    .map((item, index) => ({ key: choiceValue(question, item), index }))
+    .filter((entry) => next.includes(entry.key))
+  answers.value = {
+    ...answers.value,
+    [question.id]: ordered.map((entry) => entry.key).join(','),
+  }
 }
 
 function isOptionSelected(question: PracticeQuestion, option: string): boolean {
-  const index = question.options.indexOf(option)
-  const key = index >= 0 ? optionBadge(index) : option
-  return (answers.value[question.id] ?? '') === key
+  if (question.type === 'MULTIPLE_ANSWER') {
+    return multiSelection(question).includes(choiceValue(question, option))
+  }
+  return (answers.value[question.id] ?? '') === choiceValue(question, option)
 }
 
 function setFreeText(questionId: string, value: string) {
@@ -221,7 +449,8 @@ function setFreeText(questionId: string, value: string) {
 }
 
 async function submitPractice() {
-  if (!session.value || !canSubmit.value) return
+  if (!session.value || totalQuestions.value === 0) return
+  if (!window.confirm(PRACTICE_TEXT.submitConfirm(unansweredCount.value))) return
   isLoading.value = true
   errorMessage.value = ''
   try {
@@ -242,6 +471,14 @@ async function submitPractice() {
   }
 }
 
+function exitPractice(): void {
+  if (!window.confirm(PRACTICE_TEXT.exitConfirm)) return
+  answerSheetOpen.value = false
+  stopTimer()
+  stopSpeakingTimer()
+  void router.push(ROUTES.STUDENT_DRILLS)
+}
+
 function backToList() {
   stopTimer()
   stopSpeakingTimer()
@@ -253,13 +490,110 @@ function backToList() {
   void loadQuestionSets()
 }
 
+function returnToDrills(): void {
+  stopTimer()
+  stopSpeakingTimer()
+  void router.push(ROUTES.STUDENT_DRILLS)
+}
+
+async function retryPractice() {
+  const questionSetId = session.value?.session.questionSetId ?? activeSet.value?.id ?? ''
+  if (!questionSetId) {
+    backToList()
+    return
+  }
+  await startPractice(questionSetId)
+}
+
+async function resumePractice(questionSetId: string, sessionId: string): Promise<boolean> {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    const data = await practiceApi.getSession(sessionId)
+    if (data.session.status !== 'IN_PROGRESS' || data.session.questionSetId !== questionSetId) {
+      return false
+    }
+    session.value = data
+    answers.value = {}
+    result.value = null
+    startedAtMs.value = Date.now()
+    currentIndex.value = 0
+    answerSheetOpen.value = false
+    stopSpeakingTimer()
+    viewState.value = PRACTICE_VIEW_STATE.ANSWERING
+    startTimer()
+    return true
+  } catch {
+    return false
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function openResultBySession(sessionId: string): Promise<void> {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    try {
+      session.value = await practiceApi.getSession(sessionId)
+    } catch {
+      session.value = null
+    }
+    const data = await practiceApi.getSessionResult(sessionId)
+    result.value = data
+    elapsedSeconds.value = data.result.elapsedSeconds ?? 0
+    viewState.value = PRACTICE_VIEW_STATE.RESULT
+  } catch (error) {
+    errorMessage.value = resolveErrorMessage(error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function openLatestResult(set: QuestionSetSummary): Promise<void> {
+  const directSessionId = set.lastResult?.sessionId?.trim() ?? ''
+  if (directSessionId) {
+    await openResultBySession(directSessionId)
+    return
+  }
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    const history = await fetchPracticeHistory(50)
+    const target = history.items.find(
+      (item) => !item.paperId && item.questionSetTitle === set.title,
+    )
+    if (!target) {
+      errorMessage.value = '这个题组还没有练习记录，先做一组试试'
+      return
+    }
+    await openResultBySession(target.sessionId)
+  } catch (error) {
+    errorMessage.value = resolveErrorMessage(error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
 onMounted(async () => {
+  document.addEventListener('keydown', onKeydown)
   await loadQuestionSets()
   const autoStartId = typeof route.query.set === 'string' ? route.query.set : ''
-  if (
-    autoStartId &&
-    questionSets.value.some((set) => set.id === autoStartId && set.questionCount > 0)
-  ) {
+  const requestedSet = questionSets.value.find((set) => set.id === autoStartId)
+  const resultQuery = typeof route.query.result === 'string' ? route.query.result.trim() : ''
+  if (!requestedSet && !resultQuery) return
+  if (resultQuery === 'latest') {
+    if (requestedSet) await openLatestResult(requestedSet)
+    return
+  }
+  if (resultQuery) {
+    await openResultBySession(resultQuery)
+    return
+  }
+  if (!requestedSet) return
+  const resumeSessionId = typeof route.query.sessionId === 'string' ? route.query.sessionId : ''
+  if (resumeSessionId && (await resumePractice(requestedSet.id, resumeSessionId))) return
+  if (requestedSet.questionCount > 0) {
     await startPractice(autoStartId)
   }
 })
@@ -316,190 +650,320 @@ onMounted(async () => {
 
     <section
       v-else-if="viewState === PRACTICE_VIEW_STATE.ANSWERING && session"
-      class="exam"
+      ref="highlightRootRef"
+      class="exam drill-exam"
       aria-labelledby="exam-title"
       data-testid="practice-answering"
+      @mouseup="onSelectionEnd"
+      @keyup="onSelectionEnd"
+      @click="onRootClick"
     >
-      <header class="exam__status">
-        <div class="exam__status-inner">
-          <h1 id="exam-title" class="exam__title" data-testid="exam-title">{{ activeSetTitle }}</h1>
-          <div class="exam__status-right">
-            <span class="exam__timer" data-testid="exam-timer">
-              {{ PRACTICE_TEXT.elapsedTimer(formatElapsedSeconds(elapsedSeconds)) }}
-            </span>
-            <span class="exam__progress" data-testid="exam-progress">
-              已答 {{ answeredCount }} / {{ totalQuestions }}
-            </span>
-          </div>
+      <header class="drill-exam__bar">
+        <div class="drill-exam__bar-left">
+          <h1 id="exam-title" class="drill-exam__title" data-testid="exam-title">
+            {{ activeSetTitle }}
+          </h1>
+          <span v-if="activeSet?.skill" class="drill-exam__skill" data-testid="exam-skill">
+            {{ skillLabel(activeSet.skill) }}
+          </span>
+        </div>
+        <div class="drill-exam__bar-center">
+          <span class="drill-exam__timer" data-testid="exam-timer">
+            {{ PRACTICE_TEXT.elapsedTimer(formatElapsedSeconds(elapsedSeconds)) }}
+          </span>
+        </div>
+        <div class="drill-exam__bar-actions">
+          <button
+            v-if="marksEnabled"
+            type="button"
+            class="drill-exam__bar-button"
+            :aria-expanded="notesOpen"
+            data-testid="drill-notes-toggle"
+            @click="openNotes"
+          >
+            {{ PAPER_EXAM_TEXT.notesButton(notes.length) }}
+          </button>
+          <button
+            type="button"
+            class="drill-exam__bar-button"
+            :aria-expanded="answerSheetOpen"
+            data-testid="exam-sheet-toggle"
+            @click="answerSheetOpen = !answerSheetOpen"
+          >
+            {{ PRACTICE_TEXT.answerSheetAction }}
+          </button>
+          <button
+            type="button"
+            class="drill-exam__bar-button drill-exam__bar-button--primary"
+            :disabled="isLoading"
+            data-testid="practice-submit"
+            @click="submitPractice"
+          >
+            {{ PRACTICE_TEXT.submitAction }}
+          </button>
+          <button
+            type="button"
+            class="drill-exam__bar-button"
+            data-testid="practice-exit"
+            @click="exitPractice"
+          >
+            {{ PRACTICE_TEXT.exitAction }}
+          </button>
         </div>
       </header>
 
-      <div v-if="activeSetAudioUrl" class="exam__audio" data-testid="exam-audio-wrap">
-        <audio
-          class="exam__audio-player"
-          :src="activeSetAudioUrl"
-          controls
-          preload="metadata"
-          data-testid="exam-audio"
+      <div v-if="answerSheetOpen" class="exam__sheet" data-testid="exam-sheet">
+        <button
+          v-for="(question, index) in session.questions"
+          :key="question.id"
+          type="button"
+          class="exam__sheet-cell"
+          :class="{
+            'exam__sheet-cell--answered': isAnswered(question.id),
+            'exam__sheet-cell--current': index === currentIndex,
+          }"
+          :aria-label="`第 ${question.seq} 题${isAnswered(question.id) ? '，已作答' : '，未作答'}`"
+          :data-testid="`exam-sheet-cell-${index}`"
+          @click="goToQuestion(index)"
         >
-          当前浏览器不支持音频播放，请更换浏览器。
-        </audio>
+          {{ question.seq }}
+        </button>
       </div>
 
-      <ol class="exam__questions">
-        <li
-          v-for="(question, index) in session.questions"
-          v-show="index === currentIndex"
-          :key="question.id"
-          class="exam__question"
-          data-testid="practice-question"
+      <div
+        class="drill-exam__body"
+        :class="{ 'drill-exam__body--reading': isReading && Boolean(readingMaterial) }"
+      >
+        <aside
+          v-if="isReading && readingMaterial"
+          class="drill-exam__material"
+          aria-label="阅读材料"
+          data-testid="drill-material"
+          :data-highlight-scope="marksEnabled ? '' : undefined"
         >
-          <div class="exam__passage">
-            <p class="exam__prompt-meta">
-              <span class="practice__badge">{{ question.seq }}</span>
-              <span>{{ questionTypeLabel(question.type) }}</span>
-            </p>
-            <p class="exam__prompt">{{ question.prompt }}</p>
-          </div>
-          <div class="exam__answer">
-            <div
-              v-if="question.type === 'ESSAY'"
-              class="practice__essay"
-              data-testid="essay-answer"
+          <p class="drill-exam__material-label">阅读材料</p>
+          <p class="drill-exam__material-text" data-testid="drill-material-text">
+            {{ readingMaterial }}
+          </p>
+        </aside>
+
+        <div class="drill-exam__main">
+          <div v-if="activeSetAudioUrl" class="exam__audio" data-testid="exam-audio-wrap">
+            <audio
+              class="exam__audio-player"
+              :src="activeSetAudioUrl"
+              controls
+              preload="metadata"
+              data-testid="exam-audio"
             >
-              <label class="practice__field-label" :for="`essay-${question.id}`">
-                {{ PRACTICE_TEXT.essayAnswerLabel }}
-              </label>
-              <textarea
-                :id="`essay-${question.id}`"
-                class="practice__textarea practice__textarea--essay"
-                :value="answers[question.id] ?? ''"
-                maxlength="5000"
-                :placeholder="PRACTICE_TEXT.essayAnswerPlaceholder"
-                data-testid="essay-input"
-                @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
-              />
-              <div class="practice__wordcount" data-testid="essay-wordcount">
-                <span>{{ PRACTICE_TEXT.essayWords(essayWordCount(question.id)) }}</span>
-                <span v-if="question.minWords" class="practice__wordcount-min">
-                  {{ PRACTICE_TEXT.essayMinWords(question.minWords) }}
-                </span>
-              </div>
-              <p
-                v-if="question.minWords && essayWordCount(question.id) < question.minWords"
-                class="practice__hint"
-                data-testid="essay-below-min"
-              >
-                {{ PRACTICE_TEXT.essayBelowMin(question.minWords, essayWordCount(question.id)) }}
-              </p>
-              <p class="practice__hint" data-testid="essay-no-auto-score">
-                {{ PRACTICE_TEXT.essayShortHint }}
-              </p>
-            </div>
-
-            <div
-              v-else-if="question.type === 'SPEAKING_PROMPT'"
-              class="practice__speaking"
-              data-testid="speaking-answer"
-            >
-              <p v-if="question.part" class="practice__speaking-part" data-testid="speaking-part">
-                {{ speakingPartLabel(question.part) }}
-              </p>
-              <ul
-                v-if="(question.bulletPoints ?? []).length > 0"
-                class="practice__bullets"
-                data-testid="speaking-bullets"
-              >
-                <li v-for="(point, pointIndex) in question.bulletPoints ?? []" :key="pointIndex">
-                  {{ point }}
-                </li>
-              </ul>
-              <p class="practice__hint" data-testid="speaking-no-recording">
-                {{ PRACTICE_TEXT.speakingNoRecordingHint }}
-              </p>
-              <div
-                v-if="question.part === 'PART2'"
-                class="practice__speaking-timers"
-                data-testid="speaking-timers"
-              >
-                <AppButton
-                  v-for="timer in PRACTICE_SPEAKING_TIMERS"
-                  :key="timer.seconds"
-                  type="button"
-                  variant="secondary"
-                  class="exam__action-btn"
-                  :data-testid="`speaking-timer-${timer.seconds}`"
-                  @click="startSpeakingTimer(question.id, timer.label, timer.seconds)"
-                >
-                  {{ timer.label }}
-                </AppButton>
-              </div>
-              <p
-                v-if="speakTimerQuestionId === question.id && speakTimerRemaining > 0"
-                class="practice__speaking-countdown"
-                role="timer"
-                data-testid="speaking-countdown"
-              >
-                {{ speakTimerLabel }}：{{ formatElapsedSeconds(speakTimerRemaining) }}
-              </p>
-              <label class="practice__field-label" :for="`speaking-${question.id}`">
-                {{ PRACTICE_TEXT.speakingAnswerLabel }}
-              </label>
-              <textarea
-                :id="`speaking-${question.id}`"
-                class="practice__textarea"
-                :value="answers[question.id] ?? ''"
-                maxlength="5000"
-                :placeholder="PRACTICE_TEXT.speakingAnswerPlaceholder"
-                data-testid="speaking-input"
-                @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
-              />
-            </div>
-
-            <div v-else-if="question.options.length > 0" class="practice__options">
-              <button
-                v-for="(option, optionIndex) in question.options"
-                :key="option"
-                type="button"
-                class="practice__option"
-                :class="{ 'practice__option--selected': isOptionSelected(question, option) }"
-                :aria-pressed="isOptionSelected(question, option)"
-                @click="selectOption(question, option)"
-              >
-                <span
-                  v-if="question.type === 'SINGLE_CHOICE'"
-                  class="practice__option-badge"
-                  aria-hidden="true"
-                >
-                  {{ optionBadge(optionIndex) }}
-                </span>
-                <span class="practice__option-text">
-                  <template v-if="question.type === 'TRUE_FALSE_NOT_GIVEN'">
-                    <span class="practice__option-en">{{ option }}</span>
-                    <span class="practice__option-zh">{{ judgementLabel(option) }}</span>
-                  </template>
-                  <template v-else>{{ option }}</template>
-                </span>
-                <span v-if="isOptionSelected(question, option)" class="practice__option-mark">
-                  ✓ 已选
-                </span>
-              </button>
-            </div>
-
-            <input
-              v-else
-              class="practice__input"
-              type="text"
-              maxlength="500"
-              placeholder="填写你的答案"
-              :value="answers[question.id] ?? ''"
-              @input="setFreeText(question.id, ($event.target as HTMLInputElement).value)"
-            />
+              当前浏览器不支持音频播放，请更换浏览器。
+            </audio>
           </div>
-        </li>
-      </ol>
+
+          <ol class="exam__questions">
+            <li
+              v-for="(question, index) in session.questions"
+              v-show="index === currentIndex"
+              :key="question.id"
+              class="exam__question"
+              data-testid="practice-question"
+            >
+              <div class="exam__passage" :data-highlight-scope="marksEnabled ? '' : undefined">
+                <p class="exam__prompt-meta">
+                  <span class="practice__badge">{{ question.seq }}</span>
+                  <span data-testid="practice-question-type">{{
+                    questionTypeLabel(question.type)
+                  }}</span>
+                </p>
+                <p class="exam__prompt" data-testid="practice-prompt">
+                  {{ formatPromptBlanks(question.prompt) }}
+                </p>
+              </div>
+              <div class="exam__answer">
+                <div
+                  v-if="question.type === 'ESSAY'"
+                  class="practice__essay"
+                  data-testid="essay-answer"
+                >
+                  <label class="practice__field-label" :for="`essay-${question.id}`">
+                    {{ PRACTICE_TEXT.essayAnswerLabel }}
+                  </label>
+                  <textarea
+                    :id="`essay-${question.id}`"
+                    class="practice__textarea practice__textarea--essay"
+                    :value="answers[question.id] ?? ''"
+                    maxlength="5000"
+                    :placeholder="PRACTICE_TEXT.essayAnswerPlaceholder"
+                    data-testid="essay-input"
+                    @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
+                  />
+                  <div class="practice__wordcount" data-testid="essay-wordcount">
+                    <span>{{ PRACTICE_TEXT.essayWords(essayWordCount(question.id)) }}</span>
+                    <span v-if="question.minWords" class="practice__wordcount-min">
+                      {{ PRACTICE_TEXT.essayMinWords(question.minWords) }}
+                    </span>
+                  </div>
+                  <p
+                    v-if="question.minWords && essayWordCount(question.id) < question.minWords"
+                    class="practice__hint"
+                    data-testid="essay-below-min"
+                  >
+                    {{
+                      PRACTICE_TEXT.essayBelowMin(question.minWords, essayWordCount(question.id))
+                    }}
+                  </p>
+                  <p class="practice__hint" data-testid="essay-no-auto-score">
+                    {{ PRACTICE_TEXT.essayShortHint }}
+                  </p>
+                </div>
+
+                <div
+                  v-else-if="question.type === 'SPEAKING_PROMPT'"
+                  class="practice__speaking"
+                  data-testid="speaking-answer"
+                >
+                  <p
+                    v-if="question.part"
+                    class="practice__speaking-part"
+                    data-testid="speaking-part"
+                  >
+                    {{ speakingPartLabel(question.part) }}
+                  </p>
+                  <ul
+                    v-if="(question.bulletPoints ?? []).length > 0"
+                    class="practice__bullets"
+                    data-testid="speaking-bullets"
+                  >
+                    <li
+                      v-for="(point, pointIndex) in question.bulletPoints ?? []"
+                      :key="pointIndex"
+                    >
+                      {{ point }}
+                    </li>
+                  </ul>
+                  <p class="practice__hint" data-testid="speaking-no-recording">
+                    {{ PRACTICE_TEXT.speakingNoRecordingHint }}
+                  </p>
+                  <div
+                    v-if="question.part === 'PART2'"
+                    class="practice__speaking-timers"
+                    data-testid="speaking-timers"
+                  >
+                    <AppButton
+                      v-for="timer in PRACTICE_SPEAKING_TIMERS"
+                      :key="timer.seconds"
+                      type="button"
+                      variant="secondary"
+                      class="exam__action-btn"
+                      :data-testid="`speaking-timer-${timer.seconds}`"
+                      @click="startSpeakingTimer(question.id, timer.label, timer.seconds)"
+                    >
+                      {{ timer.label }}
+                    </AppButton>
+                  </div>
+                  <p
+                    v-if="speakTimerQuestionId === question.id && speakTimerRemaining > 0"
+                    class="practice__speaking-countdown"
+                    role="timer"
+                    data-testid="speaking-countdown"
+                  >
+                    {{ speakTimerLabel }}：{{ formatElapsedSeconds(speakTimerRemaining) }}
+                  </p>
+                  <label class="practice__field-label" :for="`speaking-${question.id}`">
+                    {{ PRACTICE_TEXT.speakingAnswerLabel }}
+                  </label>
+                  <textarea
+                    :id="`speaking-${question.id}`"
+                    class="practice__textarea"
+                    :value="answers[question.id] ?? ''"
+                    maxlength="5000"
+                    :placeholder="PRACTICE_TEXT.speakingAnswerPlaceholder"
+                    data-testid="speaking-input"
+                    @input="setFreeText(question.id, ($event.target as HTMLTextAreaElement).value)"
+                  />
+                </div>
+
+                <div
+                  v-else-if="optionChoices(question).length > 0"
+                  class="practice__options"
+                  :data-highlight-scope="marksEnabled ? '' : undefined"
+                >
+                  <p
+                    v-if="question.type === 'MULTIPLE_ANSWER'"
+                    class="practice__options-hint"
+                    data-testid="practice-multi-hint"
+                  >
+                    多选题：选出全部正确选项（已选 {{ multiSelection(question).length }} 项）
+                  </p>
+                  <button
+                    v-for="(option, optionIndex) in optionChoices(question)"
+                    :key="option"
+                    type="button"
+                    class="practice__option"
+                    :class="{ 'practice__option--selected': isOptionSelected(question, option) }"
+                    :aria-pressed="isOptionSelected(question, option)"
+                    @click="selectOption(question, option)"
+                  >
+                    <span
+                      v-if="
+                        question.type === 'SINGLE_CHOICE' || question.type === 'MULTIPLE_ANSWER'
+                      "
+                      class="practice__option-badge"
+                      aria-hidden="true"
+                    >
+                      {{ optionBadge(optionIndex) }}
+                    </span>
+                    <span class="practice__option-text">
+                      <template v-if="question.type === 'TRUE_FALSE_NOT_GIVEN'">
+                        <span class="practice__option-en">{{ option }}</span>
+                        <span class="practice__option-zh">{{ judgementLabel(option) }}</span>
+                      </template>
+                      <template v-else>{{ formatPromptBlanks(option) }}</template>
+                    </span>
+                    <span v-if="isOptionSelected(question, option)" class="practice__option-mark">
+                      ✓ 已选
+                    </span>
+                  </button>
+                </div>
+
+                <input
+                  v-else
+                  class="practice__input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="填写你的答案"
+                  :value="answers[question.id] ?? ''"
+                  @input="setFreeText(question.id, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
 
       <footer class="exam__actions">
+        <div
+          class="drill-exam__numbers"
+          role="navigation"
+          aria-label="题号"
+          data-testid="drill-number-bar"
+        >
+          <button
+            v-for="(question, index) in session.questions"
+            :key="question.id"
+            type="button"
+            class="drill-exam__number"
+            :class="{
+              'drill-exam__number--answered': isAnswered(question.id),
+              'drill-exam__number--current': index === currentIndex,
+            }"
+            :aria-current="index === currentIndex ? 'true' : undefined"
+            :data-testid="`drill-number-${index}`"
+            @click="goToQuestion(index)"
+          >
+            {{ question.seq }}
+          </button>
+        </div>
         <div class="exam__actions-inner">
           <div class="exam__pager">
             <AppButton
@@ -524,81 +988,93 @@ onMounted(async () => {
             </AppButton>
           </div>
 
-          <div class="exam__sheet-wrap">
-            <button
-              type="button"
-              class="exam__sheet-toggle"
-              :aria-expanded="answerSheetOpen"
-              data-testid="exam-sheet-toggle"
-              @click="answerSheetOpen = !answerSheetOpen"
-            >
-              答题卡
-            </button>
-            <div v-if="answerSheetOpen" class="exam__sheet" data-testid="exam-sheet">
-              <button
-                v-for="(question, index) in session.questions"
-                :key="question.id"
-                type="button"
-                class="exam__sheet-cell"
-                :class="{
-                  'exam__sheet-cell--answered': isAnswered(question.id),
-                  'exam__sheet-cell--current': index === currentIndex,
-                }"
-                :aria-label="`第 ${question.seq} 题${isAnswered(question.id) ? '，已作答' : '，未作答'}`"
-                :data-testid="`exam-sheet-cell-${index}`"
-                @click="goToQuestion(index)"
-              >
-                {{ question.seq }}
-              </button>
-            </div>
-          </div>
-
           <div class="exam__submit-wrap">
-            <AppButton
-              type="button"
-              class="exam__action-btn"
-              :loading="isLoading"
-              :disabled="!canSubmit"
-              data-testid="practice-submit"
-              @click="submitPractice"
-            >
-              交卷
-            </AppButton>
-            <p v-if="!canSubmit" class="exam__hint" data-testid="exam-unanswered">
+            <span class="drill-exam__progress" data-testid="exam-progress">
+              已答 {{ answeredCount }} / {{ totalQuestions }}
+            </span>
+            <p v-if="unansweredCount > 0" class="exam__hint" data-testid="exam-unanswered">
               还有 {{ unansweredCount }} 题未作答
             </p>
           </div>
         </div>
       </footer>
+
+      <HighlightToolbar
+        v-if="marksEnabled"
+        :visible="highlightVisible"
+        :x="highlightX"
+        :y="highlightY"
+        toolbar-test-id="drill-mark-toolbar"
+        @highlight="applyHighlight"
+        @note="openNoteEditor"
+        @cancel="hideMarkTools"
+      />
+
+      <ExamNoteEditor
+        v-if="marksEnabled && noteEditor"
+        v-model:text="noteEditor.text"
+        :top="noteEditor.top"
+        :left="noteEditor.left"
+        @save="saveNote"
+        @cancel="cancelNoteEditor"
+      />
+
+      <ExamNotesPanel
+        v-if="marksEnabled && notesOpen"
+        :title="PAPER_EXAM_TEXT.notesTitle"
+        :notes="sortedNotes"
+        :empty-text="PAPER_EXAM_TEXT.notesEmpty"
+        panel-test-id="drill-notes-panel"
+        @close="closeNotes"
+        @jump="jumpToNote"
+        @remove="deleteNote"
+        @clear="clearNotes"
+      />
     </section>
 
     <section
       v-else-if="viewState === PRACTICE_VIEW_STATE.RESULT && result"
-      class="home-card exam-result"
+      class="home-card exam-result drill-result"
       aria-labelledby="result-title"
       data-testid="practice-result"
     >
-      <div class="exam-result__summary">
+      <header class="drill-result__header">
         <div>
-          <p class="auth-eyebrow">练习结果</p>
-          <h1 id="result-title" class="auth-title">本次成绩</h1>
+          <p class="auth-eyebrow">练习详解</p>
+          <h1 id="result-title" class="auth-title">{{ activeSetTitle }}</h1>
         </div>
-        <div class="exam-result__score">
-          <strong data-testid="practice-score">
-            <!-- 写作/口语这类不可判分的题不算“答对 0 题”，直接给占位符，避免学员误以为全错。 -->
-            {{
-              gradableCount > 0
-                ? `${result.result.correctCount} / ${gradableCount}`
-                : EMPTY_PLACEHOLDER
-            }}
-          </strong>
-          <span class="practice__meta" data-testid="result-percent">
-            {{ scorePercentText(result.result.scorePercent) }}
-          </span>
-          <span class="practice__meta" data-testid="result-gradable">
-            {{ PRACTICE_TEXT.gradableSummary(gradableCount, result.result.totalQuestions) }}
-          </span>
+        <div class="practice__actions">
+          <AppButton type="button" data-testid="drill-result-retry" @click="retryPractice">
+            {{ PRACTICE_TEXT.retryAction }}
+          </AppButton>
+          <AppButton
+            type="button"
+            variant="secondary"
+            data-testid="drill-result-back"
+            @click="returnToDrills"
+          >
+            {{ PRACTICE_TEXT.backToListAction }}
+          </AppButton>
         </div>
+      </header>
+
+      <div class="drill-result__summary">
+        <p v-if="gradableCount > 0" class="drill-result__score" data-testid="drill-result-score">
+          {{ resultScoreText }}
+        </p>
+        <p v-else class="drill-result__score" data-testid="drill-result-pending-count">
+          {{ PRACTICE_TEXT.resultPending(pendingCount) }}
+        </p>
+        <p
+          v-if="gradableCount > 0 && pendingCount > 0"
+          class="practice__meta"
+          data-testid="drill-result-pending-count"
+        >
+          {{ PRACTICE_TEXT.resultPending(pendingCount) }}
+        </p>
+        <p class="practice__meta" data-testid="result-gradable">
+          {{ PRACTICE_TEXT.gradableSummary(gradableCount, result.result.totalQuestions) }}
+        </p>
       </div>
       <div
         v-if="result.result.scorePercent !== null"
@@ -618,11 +1094,14 @@ onMounted(async () => {
           :key="item.questionId"
           class="exam-result__item"
           :class="resultItemClass(item)"
-          data-testid="practice-result-item"
+          data-testid="drill-result-item"
         >
           <div class="exam-result__item-head">
             <span class="practice__badge">{{ item.seq }}</span>
-            <p class="exam-result__prompt">{{ item.prompt }}</p>
+            <span class="drill-result__type" data-testid="drill-result-item-type">
+              {{ resultTypeLabel(item) }}
+            </span>
+            <p class="exam-result__prompt">{{ formatPromptBlanks(item.prompt) }}</p>
             <span
               v-if="!item.gradable"
               class="practice__verdict practice__verdict--pending"
@@ -648,15 +1127,11 @@ onMounted(async () => {
                 : '待评分（不自动判分）'
             }}
           </p>
-          <p v-if="item.explanation" class="exam-result__explanation">{{ item.explanation }}</p>
+          <p v-if="item.explanation" class="exam-result__explanation">
+            解析：{{ item.explanation }}
+          </p>
         </li>
       </ol>
-
-      <div class="practice__actions">
-        <AppButton type="button" data-testid="practice-again" @click="backToList">
-          再练一组
-        </AppButton>
-      </div>
     </section>
   </main>
 </template>
@@ -668,6 +1143,16 @@ onMounted(async () => {
   width: min(100%, 76rem);
   margin: 0 auto;
   padding: clamp(1rem, 3vw, 2rem);
+}
+
+.practice :deep(mark.exam-highlight) {
+  color: inherit;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.practice :deep(.exam-highlight-block) {
+  border-radius: var(--radius-sm);
 }
 
 .practice__header {
@@ -749,49 +1234,233 @@ onMounted(async () => {
 }
 
 .exam {
-  display: grid;
-  gap: 1rem;
-}
-
-.exam__status {
-  position: sticky;
-  top: var(--app-shell-height);
-  z-index: 30;
-  color: var(--color-exam-bar-text);
-  background: var(--color-exam-bar);
-  border-radius: var(--radius-md);
-}
-
-.exam__status-inner {
+  position: relative;
   display: flex;
-  gap: 1rem;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  height: 100vh;
+  min-height: 32rem;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.drill-exam__bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
+  gap: 0.65rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.85rem 1.25rem;
+  min-height: 56px;
+  padding: 0.45rem clamp(0.65rem, 2vw, 1.25rem);
+  color: var(--color-exam-bar-text);
+  background: var(--color-exam-header);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
 }
 
-.exam__title {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-.exam__status-right {
+.drill-exam__bar-left {
   display: flex;
-  gap: 1.25rem;
-  flex-wrap: wrap;
+  flex: 1 1 12rem;
+  gap: 0.55rem;
   align-items: center;
-  font-size: 0.92rem;
-  font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
-.exam__timer {
-  color: var(--color-exam-bar-muted);
-}
-
-.exam__progress {
+.drill-exam__title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-exam-bar-text);
+  font-size: 0.95rem;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drill-exam__skill {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  color: var(--color-exam-bar-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--color-exam-divider);
+  border-radius: 999px;
+}
+
+.drill-exam__bar-center {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.drill-exam__timer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 6rem;
+  padding: 0.22rem 0.55rem;
+  color: var(--color-exam-bar-text);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: var(--color-exam-divider);
+  border-radius: var(--radius-sm);
+}
+
+.drill-exam__bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.drill-exam__bar-button {
+  padding: 0.38rem 0.7rem;
+  color: var(--color-exam-bar-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--color-exam-divider);
+  border-radius: var(--radius-sm);
+}
+
+.drill-exam__bar-button:hover:not(:disabled) {
+  background: var(--color-exam-divider);
+}
+
+.drill-exam__bar-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.drill-exam__bar-button--primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.drill-exam__bar-button--primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.drill-exam__body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.drill-exam__body--reading {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.drill-exam__material {
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+
+.drill-exam__material-label {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.drill-exam__material-text {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.98rem;
+  line-height: 1.8;
+  white-space: pre-line;
+}
+
+.drill-exam__main {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+  padding: clamp(0.85rem, 2vw, 1.25rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.drill-exam__numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.55rem 1rem 0.4rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.drill-exam__number {
+  width: 2rem;
+  height: 2rem;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.drill-exam__number--answered {
+  color: var(--color-surface);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.drill-exam__number--current {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.drill-exam__progress {
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.drill-result__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drill-result__summary {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.drill-result__score {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.drill-result__type {
+  flex: 0 0 auto;
+  padding: 0.15rem 0.55rem;
+  color: var(--color-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
 }
 
 .exam__audio {
@@ -855,6 +1524,12 @@ onMounted(async () => {
 .practice__options {
   display: grid;
   gap: 0.7rem;
+}
+
+.practice__options-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
 }
 
 .practice__option {
@@ -1072,13 +1747,15 @@ onMounted(async () => {
 
 .exam__sheet {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 0.6rem);
+  top: 64px;
+  right: clamp(0.5rem, 2vw, 1rem);
   z-index: 35;
   display: grid;
   grid-template-columns: repeat(5, 2.4rem);
   gap: 0.5rem;
+  max-height: 60vh;
   padding: 0.9rem;
+  overflow-y: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
@@ -1246,10 +1923,36 @@ onMounted(async () => {
   background: var(--color-surface-muted);
 }
 
-@media (min-width: 900px) {
-  .exam__question {
-    grid-template-columns: minmax(0, 1.2fr) minmax(20rem, 0.8fr);
-    gap: 1.5rem;
+@media (min-width: 1024px) {
+  .drill-exam__body--reading {
+    grid-template-columns: minmax(0, 52%) minmax(0, 48%);
+  }
+}
+
+@media (max-width: 1023px) {
+  .exam {
+    height: auto;
+    min-height: calc(100vh - var(--app-shell-height));
+    overflow: visible;
+  }
+
+  .drill-exam__body--reading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .drill-exam__material {
+    max-height: 40vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .drill-exam__main {
+    overflow: visible;
+  }
+
+  .exam__actions {
+    position: sticky;
+    bottom: 0;
   }
 }
 </style>

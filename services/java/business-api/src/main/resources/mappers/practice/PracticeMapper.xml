@@ -21,6 +21,39 @@
             <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
             <arg column="audio_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUrl"/>
             <arg column="question_count" javaType="_int" jdbcType="INTEGER" name="questionCount"/>
+            <arg column="scene" javaType="java.lang.String" jdbcType="VARCHAR" name="scene"/>
+            <arg column="difficulty" javaType="java.lang.String" jdbcType="VARCHAR" name="difficulty"/>
+            <arg column="published" javaType="_boolean" jdbcType="BOOLEAN" name="published"/>
+            <arg column="sort_order" javaType="_int" jdbcType="INTEGER" name="sortOrder"/>
+            <arg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="paper_title" javaType="java.lang.String" jdbcType="VARCHAR" name="paperTitle"/>
+            <arg column="source_label" javaType="java.lang.String" jdbcType="VARCHAR" name="sourceLabel"/>
+            <arg column="paper_test_label" javaType="java.lang.String" jdbcType="VARCHAR" name="paperTestLabel"/>
+            <arg column="part_label" javaType="java.lang.String" jdbcType="VARCHAR" name="partLabel"/>
+            <arg column="question_types" javaType="java.util.List" jdbcType="VARCHAR" name="questionTypes"
+                 typeHandler="com.ielts.platform.business.persistence.QuestionTypeListTypeHandler"/>
+            <arg column="instructions" javaType="java.lang.String" jdbcType="VARCHAR" name="instructions"/>
+            <arg column="passage_text" javaType="java.lang.String" jdbcType="VARCHAR" name="passageText"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="QuestionSetProgressResultMap"
+               type="com.ielts.platform.business.practice.domain.QuestionSetProgressRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="session_id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="question_set_id" javaType="java.util.UUID" jdbcType="CHAR" name="questionSetId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="status"
+                 javaType="com.ielts.platform.business.practice.domain.PracticeSessionStatus"
+                 jdbcType="VARCHAR" name="status"/>
+            <arg column="total_questions" javaType="_int" jdbcType="INTEGER" name="totalQuestions"/>
+            <arg column="correct_count" javaType="java.lang.Integer" jdbcType="INTEGER" name="correctCount"/>
+            <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
+            <arg column="started_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="startedAt"/>
+            <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="submittedAt"/>
         </constructor>
     </resultMap>
 
@@ -96,27 +129,89 @@
         </constructor>
     </resultMap>
 
+    <!--
+      Learner drill list (T42): only published = TRUE rows are returned. paper_test_label is derived
+      from the paper title when it contains "Test N"; paper details are null for standalone sets.
+      Ordering is fixed in SQL: paper test label, skill (listening/reading/writing/speaking),
+      sort_order, title. The service re-applies the same deterministic order after filtering.
+    -->
+    <sql id="QuestionSetColumns">
+        qs.id,
+        qs.title,
+        qs.skill,
+        qs.level,
+        qs.audio_url,
+        qs.instructions,
+        qs.passage_text,
+        qs.scene,
+        qs.difficulty,
+        qs.published,
+        qs.sort_order,
+        qs.paper_id,
+        ep.title AS paper_title,
+        COALESCE(NULLIF(qs.source_label, ''), ep.source_label) AS source_label,
+        REGEXP_SUBSTR(ep.title, '(?i)Test[[:space:]]*[0-9]+') AS paper_test_label,
+        qs.part_label,
+        (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count,
+        (SELECT GROUP_CONCAT(DISTINCT q.type
+                             ORDER BY FIELD(q.type, 'SINGLE_CHOICE', 'MULTIPLE_ANSWER',
+                                            'TRUE_FALSE_NOT_GIVEN', 'YES_NO_NOT_GIVEN',
+                                            'MATCHING', 'COMPLETION', 'SHORT_ANSWER',
+                                            'ESSAY', 'SPEAKING_PROMPT')
+                             SEPARATOR ',')
+           FROM questions q
+          WHERE q.question_set_id = qs.id) AS question_types
+    </sql>
+
     <select id="selectQuestionSets" resultMap="QuestionSetResultMap">
-        SELECT qs.id,
-               qs.title,
-               qs.skill,
-               qs.level,
-               qs.audio_url,
-               (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count
+        SELECT
+        <include refid="QuestionSetColumns"/>
         FROM question_sets qs
-        WHERE qs.paper_id IS NULL
-        ORDER BY qs.created_at DESC, qs.id ASC
+        LEFT JOIN exam_papers ep ON ep.id = qs.paper_id
+        WHERE qs.published = TRUE
+        ORDER BY paper_test_label IS NULL ASC,
+                 paper_test_label ASC,
+                 FIELD(qs.skill, 'LISTENING', 'READING', 'WRITING', 'SPEAKING') ASC,
+                 qs.sort_order ASC,
+                 qs.title ASC
     </select>
 
     <select id="selectQuestionSet" resultMap="QuestionSetResultMap">
-        SELECT qs.id,
-               qs.title,
-               qs.skill,
-               qs.level,
-               qs.audio_url,
-               (SELECT COUNT(*) FROM questions q WHERE q.question_set_id = qs.id) AS question_count
+        SELECT
+        <include refid="QuestionSetColumns"/>
         FROM question_sets qs
+        LEFT JOIN exam_papers ep ON ep.id = qs.paper_id
         WHERE qs.id = #{id, jdbcType=CHAR}
+          AND qs.published = TRUE
+    </select>
+
+    <!--
+      Per-session progress rows used to compute the drill list口径 in Java (no aggregation duplicated
+      across queries):
+        attempts             = COUNT(status = SUBMITTED) for this set;
+        lastResult           = latest SUBMITTED session by submitted_at (then id);
+        inProgressSessionId  = latest IN_PROGRESS session by started_at (then id);
+        bestPercent          = MAX(round(correct_count * 100 / gradable_count)) over SUBMITTED sessions
+                               with gradable_count > 0; gradable_count counts answers whose
+                               is_correct IS NOT NULL, so essay/speaking rows never count as wrong.
+      Only standalone-set sessions (question_set_id IS NOT NULL) belong to the drill list.
+    -->
+    <select id="selectQuestionSetProgress" resultMap="QuestionSetProgressResultMap">
+        SELECT s.id AS session_id,
+               s.question_set_id,
+               s.status,
+               s.total_questions,
+               s.correct_count,
+               (SELECT COUNT(*)
+                  FROM practice_answers a
+                 WHERE a.session_id = s.id
+                   AND a.is_correct IS NOT NULL) AS gradable_count,
+               s.started_at,
+               s.submitted_at
+        FROM practice_sessions s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.question_set_id IS NOT NULL
+        ORDER BY s.started_at DESC, s.id DESC
     </select>
 
     <select id="selectQuestions" resultMap="QuestionResultMap">

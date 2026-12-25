@@ -25,9 +25,13 @@ export type ApiErrorCode =
   | 'PRACTICE_PAPER_NOT_FOUND'
   | 'ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND'
   | 'ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT'
+  | 'ADMIN_PRACTICE_QUESTION_NOT_FOUND'
+  | 'ADMIN_PRACTICE_QUESTION_LAST_ONE'
+  | 'ADMIN_PRACTICE_QUESTION_IN_USE'
   | 'ADMIN_PRACTICE_PAPER_NOT_FOUND'
   | 'ADMIN_PRACTICE_PAPER_PART_CONFLICT'
   | 'ADMIN_PRACTICE_PAPER_HAS_SESSIONS'
+  | 'ADMIN_PRACTICE_QUESTION_SET_IN_PAPER'
   | 'VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_EXISTS'
@@ -158,8 +162,17 @@ export type AdminPracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING
 export type AdminPracticeLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
 export type AdminPracticeLicenseStatus = 'LICENSED' | 'INTERNAL' | 'UNRATED'
 export type AdminPracticeQuestionType =
-  'SINGLE_CHOICE' | 'TRUE_FALSE_NOT_GIVEN' | 'SHORT_ANSWER' | 'ESSAY' | 'SPEAKING_PROMPT'
+  | 'SINGLE_CHOICE'
+  | 'MULTIPLE_ANSWER'
+  | 'TRUE_FALSE_NOT_GIVEN'
+  | 'YES_NO_NOT_GIVEN'
+  | 'MATCHING'
+  | 'COMPLETION'
+  | 'SHORT_ANSWER'
+  | 'ESSAY'
+  | 'SPEAKING_PROMPT'
 export type AdminTrueFalseValue = 'TRUE' | 'FALSE' | 'NOT GIVEN'
+export type AdminYesNoValue = 'YES' | 'NO' | 'NOT GIVEN'
 export type AdminSpeakingPart = 'PART1' | 'PART2' | 'PART3'
 
 export interface AdminPracticeQuestionSetSummary {
@@ -190,16 +203,108 @@ export interface AdminPracticeQuestionSetListData {
   items: AdminPracticeQuestionSetSummary[]
 }
 
+/** 管理端题组管理（T42）；字段与 /api/v1/admin/question-sets 响应一致。 */
+export type AdminQuestionSetDifficulty = 'EASY' | 'MEDIUM' | 'HARD'
+
+export interface AdminQuestionSetItem {
+  id: string
+  title: string
+  skill: AdminPracticeSkill
+  partLabel: string | null
+  paperTitle: string | null
+  sourceLabel: string | null
+  scene: string | null
+  difficulty: AdminQuestionSetDifficulty | null
+  published: boolean
+  sortOrder: number
+  questionCount: number
+  updatedAt: string
+  instructions: string | null
+  hasAudio: boolean
+}
+
+export interface AdminQuestionSetPageData {
+  items: AdminQuestionSetItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PatchAdminQuestionSetRequest {
+  title?: string
+  scene?: string | null
+  difficulty?: AdminQuestionSetDifficulty | '' | null
+  published?: boolean
+  sortOrder?: number
+  partLabel?: string | null
+  instructions?: string | null
+  passageText?: string | null
+  sourceLabel?: string | null
+  audioUrl?: string | null
+  level?: AdminPracticeLevel
+}
+
 export interface CreateAdminQuestionSetRequest {
   title: string
   skill: AdminPracticeSkill
   level: AdminPracticeLevel
   licenseStatus?: AdminPracticeLicenseStatus
   audioUrl?: string | null
+  partLabel?: string | null
+  instructions?: string | null
+  passageText?: string | null
+  scene?: string | null
+  difficulty?: AdminQuestionSetDifficulty | '' | null
+  sortOrder?: number
+  published?: boolean
+  sourceLabel?: string | null
+}
+
+export interface AdminQuestionSetQuestionBrief {
+  number: number
+  type: string
+  typeLabel: string
+  promptExcerpt: string
+}
+
+export interface AdminQuestionSetLibraryDetail {
+  id: string
+  title: string
+  skill: AdminPracticeSkill
+  level: AdminPracticeLevel
+  partLabel: string | null
+  instructions: string | null
+  passageText: string | null
+  audioUrl: string | null
+  scene: string | null
+  difficulty: AdminQuestionSetDifficulty | null
+  published: boolean
+  sortOrder: number
+  sourceLabel: string | null
+  paperTitle: string | null
+  questionCount: number
+  updatedAt: string
+  questions: AdminQuestionSetQuestionBrief[]
+}
+
+export interface AdminQuestionSetDeleted {
+  deleted: boolean
+}
+
+export interface AdminQuestionDeleted {
+  deleted: boolean
 }
 
 export interface CreateAdminQuestionRequest {
   type: AdminPracticeQuestionType
+  content: string
+  answer: string
+  explanation?: string | null
+}
+
+/** 编辑单题请求体（T48）：与新增一致，但 type 可省略表示不改题型。 */
+export interface PatchAdminQuestionRequest {
+  type?: AdminPracticeQuestionType
   content: string
   answer: string
   explanation?: string | null
@@ -241,11 +346,22 @@ export interface PaperQuestionContent {
   maxWords?: number | null
 }
 
+export interface PaperSkillLastResult {
+  correct: number
+  total: number
+  percent: number | null
+  band: number | null
+  submittedAt: string | null
+}
+
 export interface PaperSkillSummary {
   skill: PaperSkill
   questionCount: number
   partCount: number
   durationSeconds: number
+  attempts?: number
+  lastResult?: PaperSkillLastResult | null
+  inProgressSessionId?: string | null
 }
 
 export interface PaperSummary {
@@ -477,6 +593,7 @@ export interface VocabularyItem {
   level: VocabularyLevel | null
   stage: number
   dueNow: boolean
+  favorited: boolean
 }
 
 export interface VocabularyTodayData {
@@ -500,6 +617,45 @@ export interface VocabularyProgressData {
   masteredCount: number
   dueCount: number
   todayReviewedCount: number
+}
+
+export interface VocabularyFavorite {
+  id: string
+  wordId: string
+  note: string | null
+  createdAt: string
+}
+
+export interface VocabularyFavoriteItem {
+  wordId: string
+  word: string
+  phonetic: string | null
+  meaningZh: string
+  meaningEn: string | null
+  note: string | null
+  createdAt: string
+}
+
+export interface VocabularyFavoriteListData {
+  items: VocabularyFavoriteItem[]
+  total: number
+}
+
+export type VocabularyNotebookSource = 'FAVORITE' | 'FORGOT'
+
+export interface VocabularyNotebookItem {
+  wordId: string
+  word: string
+  phonetic: string | null
+  meaningZh: string
+  source: VocabularyNotebookSource
+  stage: number
+  lastReviewedAt: string
+}
+
+export interface VocabularyNotebookData {
+  items: VocabularyNotebookItem[]
+  total: number
 }
 
 export interface AdminVocabularyWord {
@@ -554,4 +710,186 @@ export interface AdminVocabularyDeleted {
 export interface ImportVocabularyResult {
   imported: number
   skipped: number
+}
+
+/** 学习目标（T38）；字段与 contracts/openapi/platform.yaml 的 Goals tag 逐项对齐。 */
+export interface LearningGoals {
+  targetOverall: number | null
+  targetListening: number | null
+  targetReading: number | null
+  targetWriting: number | null
+  targetSpeaking: number | null
+  examDate: string | null
+  dailyMinutes: number | null
+  daysUntilExam: number | null
+  updatedAt: string | null
+}
+
+/** PUT /api/v1/goals 整份覆盖请求体；未设置或清空的字段一律传 null。 */
+export interface UpdateGoalsRequest {
+  targetOverall: number | null
+  targetListening: number | null
+  targetReading: number | null
+  targetWriting: number | null
+  targetSpeaking: number | null
+  examDate: string | null
+  dailyMinutes: number | null
+}
+
+/** 学员仪表盘（T38）；字段与 contracts/openapi/platform.yaml 的 Dashboard tag 逐项对齐。 */
+export interface DashboardToday {
+  vocabReviewed: number
+  vocabTarget: number
+  questionsAnswered: number
+  papersStarted: number
+}
+
+export interface DashboardOverall {
+  papersCompleted: number
+  questionsAnswered: number
+  correctRate: number | null
+}
+
+export interface DashboardSkillStat {
+  skill: PaperSkill
+  answered: number
+  /** 该技能已提交（SUBMITTED）的练习 / 整卷会话数。 */
+  submittedSessions: number
+  correct: number
+  accuracy: number | null
+}
+
+export interface DashboardRecentSession {
+  sessionId: string
+  title: string
+  skill: PaperSkill
+  submittedAt: string
+  scorePercent: number | null
+  correctCount: number
+  totalCount: number
+  gradable: boolean
+  /** 整卷（真题模拟）会话的试卷 id；题型精练会话为 null。 */
+  paperId: string | null
+  /** 题型精练会话的题组 id；整卷会话为 null。 */
+  questionSetId: string | null
+}
+
+export interface DashboardData {
+  goals: LearningGoals
+  today: DashboardToday
+  overall: DashboardOverall
+  bySkill: DashboardSkillStat[]
+  recentSessions: DashboardRecentSession[]
+}
+
+/** 写作批改（T39）；字段与 contracts/openapi/platform.yaml 的 Writing tag 逐项对齐。 */
+export type WritingTaskType = 'TASK1' | 'TASK2'
+export type WritingReviewStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+export type WritingCriterionKey =
+  'TASK_ACHIEVEMENT' | 'COHERENCE_COHESION' | 'LEXICAL_RESOURCE' | 'GRAMMATICAL_RANGE_ACCURACY'
+
+export interface WritingCriterion {
+  criterion: WritingCriterionKey | string
+  label: string
+  estimate: number
+  comment: string
+}
+
+export interface WritingIssue {
+  criterion: WritingCriterionKey | string
+  message: string
+  evidence: string
+}
+
+export interface WritingLanguageExample {
+  original: string
+  suggestion: string
+  reason: string
+}
+
+export interface WritingReport {
+  overallEstimate: number
+  confidenceOrLimitations: string
+  wordCount: number
+  paragraphCount: number
+  criteria: WritingCriterion[]
+  strengths: string[]
+  issues: WritingIssue[]
+  actionableSuggestions: string[]
+  languageExamples: WritingLanguageExample[]
+}
+
+export interface SubmitWritingReviewRequest {
+  taskType: WritingTaskType
+  promptText: string
+  essayText: string
+  sessionId?: string | null
+  questionId?: string | null
+  rootId?: string | null
+}
+
+export interface SubmitWritingReviewResponse {
+  reviewId: string
+  status: WritingReviewStatus
+}
+
+export interface ReviseWritingReviewRequest {
+  essayText: string
+}
+
+export interface WritingReviewStatusData {
+  id: string
+  status: WritingReviewStatus
+  taskType: WritingTaskType
+  wordCount: number
+  version: number
+  rootId: string | null
+  createdAt: string
+  completedAt: string | null
+  report: WritingReport | null
+}
+
+export interface WritingReviewListItem {
+  id: string
+  status: WritingReviewStatus
+  taskType: WritingTaskType
+  wordCount: number
+  version: number
+  createdAt: string
+  overallEstimate: number | null
+}
+
+export interface WritingReviewListData {
+  items: WritingReviewListItem[]
+}
+
+export interface WritingComparisonCriterion {
+  criterion: WritingCriterionKey | string
+  label: string
+  estimate: number
+}
+
+export interface WritingComparisonSide {
+  version: number
+  overallEstimate: number
+  wordCount: number
+  criteria: WritingComparisonCriterion[]
+}
+
+export interface WritingComparisonCriterionDelta {
+  criterion: WritingCriterionKey | string
+  from: number | null
+  to: number | null
+}
+
+export interface WritingComparisonDelta {
+  overall: number
+  wordCount: number
+  criteria: WritingComparisonCriterionDelta[]
+}
+
+export interface WritingComparison {
+  current: WritingComparisonSide | null
+  previous: WritingComparisonSide | null
+  deltas: WritingComparisonDelta | null
 }

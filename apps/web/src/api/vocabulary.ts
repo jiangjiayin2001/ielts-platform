@@ -7,7 +7,10 @@ import type {
   ImportVocabularyResult,
   ReviewResult,
   UpdateAdminVocabularyWordRequest,
+  VocabularyFavorite,
+  VocabularyFavoriteListData,
   VocabularyLevel,
+  VocabularyNotebookData,
   VocabularyProgressData,
   VocabularyReviewData,
   VocabularyTodayData,
@@ -46,6 +49,41 @@ export async function reviewVocabularyWord(
 
 export async function getVocabularyProgress(): Promise<VocabularyProgressData> {
   const envelope = await request<VocabularyProgressData>(`${VOCABULARY_PATH}/progress`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export async function addVocabularyFavorite(
+  wordId: string,
+  note?: string | null,
+): Promise<VocabularyFavorite> {
+  const body = note === undefined ? { wordId } : { wordId, note }
+  const envelope = await request<VocabularyFavorite>(`${VOCABULARY_PATH}/favorites`, {
+    method: 'POST',
+    body,
+  })
+  return envelope.data
+}
+
+export async function removeVocabularyFavorite(wordId: string): Promise<void> {
+  await request<void>(`${VOCABULARY_PATH}/favorites/${encodeURIComponent(wordId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function listVocabularyFavorites(limit?: number): Promise<VocabularyFavoriteListData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyFavoriteListData>(
+    `${VOCABULARY_PATH}/favorites${query}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
+export async function getVocabularyNotebook(limit?: number): Promise<VocabularyNotebookData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyNotebookData>(`${VOCABULARY_PATH}/notebook${query}`, {
     method: 'GET',
   })
   return envelope.data
@@ -118,6 +156,10 @@ export const vocabularyApi = {
   getTodayVocabulary,
   reviewVocabularyWord,
   getVocabularyProgress,
+  addVocabularyFavorite,
+  removeVocabularyFavorite,
+  listVocabularyFavorites,
+  getVocabularyNotebook,
   listAdminVocabulary,
   createAdminVocabularyWord,
   updateAdminVocabularyWord,

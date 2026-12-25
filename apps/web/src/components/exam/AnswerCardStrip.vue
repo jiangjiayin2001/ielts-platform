@@ -17,6 +17,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   select: [questionNumber: number]
+  'toggle-mark': [questionNumber: number]
 }>()
 
 const orderedQuestions = computed<PaperSessionQuestion[]>(() =>
@@ -29,6 +30,8 @@ const markedSet = computed(() => new Set(props.markedNumbers))
 const currentIndex = computed(() =>
   orderedQuestions.value.findIndex((question) => question.number === props.currentNumber),
 )
+
+const currentMarked = computed(() => markedSet.value.has(props.currentNumber))
 
 const prevTarget = computed<number | null>(() => {
   const index = currentIndex.value
@@ -65,10 +68,28 @@ function goNext(): void {
   if (props.disabled || nextTarget.value === null) return
   emit('select', nextTarget.value)
 }
+
+function toggleReview(): void {
+  if (props.disabled) return
+  emit('toggle-mark', props.currentNumber)
+}
 </script>
 
 <template>
   <nav class="answer-strip" aria-label="答题卡" data-testid="answer-card-strip">
+    <label class="answer-strip__review">
+      <input
+        type="checkbox"
+        class="answer-strip__review-box"
+        :checked="currentMarked"
+        :disabled="disabled"
+        :aria-label="PAPER_EXAM_TEXT.reviewToggleLabel"
+        data-testid="review-toggle"
+        @change="toggleReview"
+      />
+      <span>{{ PAPER_EXAM_TEXT.reviewToggle }}</span>
+    </label>
+
     <button
       type="button"
       class="answer-strip__arrow"
@@ -117,9 +138,29 @@ function goNext(): void {
   display: flex;
   gap: 0.45rem;
   align-items: center;
+  min-width: 0;
   padding: 0.55rem 0.75rem;
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
+}
+
+.answer-strip__review {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.answer-strip__review-box {
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: var(--color-primary);
+  cursor: pointer;
 }
 
 .answer-strip__arrow {
@@ -147,6 +188,7 @@ function goNext(): void {
   flex: 1 1 auto;
   gap: 0.35rem;
   align-items: center;
+  min-width: 0;
   overflow-x: auto;
   padding: 0.15rem 0.1rem;
 }
@@ -190,7 +232,7 @@ function goNext(): void {
   right: -0.2rem;
   width: 0.55rem;
   height: 0.55rem;
-  background: #f59e0b;
+  background: var(--color-danger);
   border: 1px solid var(--color-surface);
   border-radius: 999px;
 }

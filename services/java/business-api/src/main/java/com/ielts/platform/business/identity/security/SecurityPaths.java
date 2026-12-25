@@ -23,6 +23,10 @@ public final class SecurityPaths {
     public static final String PAPERS_PREFIX = "/api/v1/papers/**";
     /** Paper attempts use their own prefix so no path overlaps {@code /api/v1/papers/**}. */
     public static final String PAPER_SESSIONS_PREFIX = "/api/v1/paper-sessions/**";
+    public static final String GOALS = "/api/v1/goals";
+    public static final String DASHBOARD = "/api/v1/dashboard";
+    /** Writing reviews are learner-only: the review always belongs to the caller. */
+    public static final String WRITING_PREFIX = "/api/v1/writing/**";
 
     private SecurityPaths() {
     }

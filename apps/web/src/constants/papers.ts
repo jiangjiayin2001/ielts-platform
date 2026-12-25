@@ -1,4 +1,11 @@
-import type { ExamModule, PaperLicenseStatus, PaperQuestionType, PaperSkill } from '../api/types'
+import type {
+  ExamModule,
+  PaperLicenseStatus,
+  PaperQuestionType,
+  PaperSkill,
+  PaperSkillSummary,
+} from '../api/types'
+import { EMPTY_PLACEHOLDER } from '../utils/format'
 
 /** 试卷与机考共用中文标签、顺序与文案；模板不直接散落枚举与魔法值。 */
 export const PAPER_SKILLS: readonly PaperSkill[] = ['LISTENING', 'READING', 'WRITING', 'SPEAKING']
@@ -61,6 +68,15 @@ export const PAPER_JUDGEMENT_LABELS: Record<string, string> = {
   NO: '否',
 }
 
+/** 结果页回看用：中文在前、英文原文放在括号里，方便备考对照。 */
+export const PAPER_RESULT_JUDGEMENT_LABELS: Record<string, string> = {
+  TRUE: '正确（TRUE）',
+  FALSE: '错误（FALSE）',
+  'NOT GIVEN': '未提及（NOT GIVEN）',
+  YES: '是（YES）',
+  NO: '否（NO）',
+}
+
 export const PAPER_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const
 
 export const PAPER_EXAM_TEXT = {
@@ -121,6 +137,65 @@ export const PAPER_EXAM_TEXT = {
   loadingResult: '正在加载结果…',
   loadingDetail: '正在加载试卷…',
   detailNotFound: '这套试卷不存在或已被移除',
+  hintBar: '整套按真实考试时长计时，中途可暂停；交卷后进入详解',
+  reload: '重新加载',
+  emptyNoPapers: '题库还没有上架的试卷，请联系管理员',
+  columnExam: '试卷',
+  columnQuestionCount: '题量',
+  columnLastResult: '上次成绩',
+  columnStatus: '状态',
+  columnAction: '操作',
+  statusNotStarted: '未开始',
+  statusInProgress: '进行中',
+  statusCompleted: '已完成',
+  continueAction: '继续作答',
+  groupQuestionPrefix: '共 ',
+  groupQuestionSuffix: ' 题',
+  viewResultPrefix: '查看成绩',
+  pause: '暂停',
+  resume: '继续作答',
+  quit: '退出',
+  pausedOverlay: '已暂停，点击继续作答',
+  audioTogglePlay: '播放',
+  audioTogglePause: '暂停',
+  audioLoadFailed: '音频加载失败，请检查网络',
+  audioProgressLabel: '音频播放进度',
+  audioSpeedLabel: '播放倍速',
+  notesButton: (count: number) => `笔记 (${count})`,
+  notesTitle: '我的笔记',
+  notesEmpty: '还没有笔记，在文章里选中文字后点「笔记」就能记下来',
+  notesClearAll: '清空全部',
+  notesClearConfirm: '确认清空',
+  notesDelete: '删除',
+  highlightButton: '高亮',
+  noteButton: '笔记',
+  cancelAction: '取消',
+  notePlaceholder: '写点笔记（最多 200 字）',
+  noteSave: '保存笔记',
+  highlightToolbarLabel: '划词工具',
+  materialTab: '材料',
+  questionsTab: '题目',
+  showAnswers: '显示答案',
+  hideAnswers: '隐藏答案',
+  retryPractice: '再练一遍',
+  taskLabel: (index: number) => `Task ${index + 1}`,
+  questionRangeLabel: (from: number, to: number) =>
+    from === to ? `Questions ${from}` : `Questions ${from}–${to}`,
+  wordCountLabel: (count: number) => `Word count: ${count}`,
+  wordsToGo: (remaining: number) => `还差 ${remaining} 词`,
+  submitTask: '提交本题',
+  writingAnswerLabel: '你的作文',
+  writingImageAlt: '写作题目配图',
+  closeImage: '关闭图片',
+  reviewToggle: 'Review',
+  reviewToggleLabel: '标记当前题待回看',
+  legendCorrect: '正确',
+  legendWrong: '错误',
+  legendUnanswered: '未答',
+  legendPending: '待评分',
+  questionTypePrefix: '题型：',
+  resultCardPromptMissing: '本题题干请参考原卷材料',
+  listeningReplay: '重听本段',
 } as const
 
 export function paperSkillLabel(value: string): string {
@@ -188,4 +263,55 @@ export function formatPaperAnswer(value: string | string[] | null | undefined): 
       .join(' / ')
   }
   return value.trim()
+}
+
+/** 把判断题/是非题英文答案转成中文并保留英文原文；其他答案原样返回。 */
+export function formatPaperAnswerDisplay(value: string | string[] | null | undefined): string {
+  if (value === null || value === undefined) return ''
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => formatPaperAnswerDisplay(entry))
+      .filter((entry) => entry !== '')
+      .join(' / ')
+  }
+  const text = value.trim()
+  if (!text) return ''
+  return PAPER_RESULT_JUDGEMENT_LABELS[text] ?? text
+}
+
+export type PaperSkillProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
+
+/** 分科技能状态：进行中优先于已完成；有历史成绩但无进行中算已完成。 */
+export function paperSkillProgressStatus(summary: PaperSkillSummary): PaperSkillProgressStatus {
+  if (summary.inProgressSessionId) return 'IN_PROGRESS'
+  if (summary.lastResult || (summary.attempts ?? 0) > 0) return 'COMPLETED'
+  return 'NOT_STARTED'
+}
+
+export function paperSkillProgressLabel(status: PaperSkillProgressStatus): string {
+  if (status === 'IN_PROGRESS') return PAPER_EXAM_TEXT.statusInProgress
+  if (status === 'COMPLETED') return PAPER_EXAM_TEXT.statusCompleted
+  return PAPER_EXAM_TEXT.statusNotStarted
+}
+
+/** 上次成绩展示：答对 6/40 · 正确率 15% · 预估 Band 3；没做过给占位符。 */
+export function formatPaperSkillLastResult(summary: PaperSkillSummary): string {
+  const lastResult = summary.lastResult
+  if (!lastResult) return EMPTY_PLACEHOLDER
+  // 写作/口语没有客观判分，percent 恒为 null，此时不该显示「答对 0/2」这种假成绩。
+  if (lastResult.percent === null || lastResult.percent === undefined) {
+    return `待评分 ${lastResult.total} 题`
+  }
+  const parts = [`答对 ${lastResult.correct}/${lastResult.total}`, `正确率 ${lastResult.percent}%`]
+  if (lastResult.band !== null && lastResult.band !== undefined) {
+    parts.push(`预估 Band ${lastResult.band}`)
+  }
+  return parts.join(' · ')
+}
+
+/** 从试卷标题里取「Test 1」这类测试标签，取不到时退回模块名。 */
+export function paperTestLabel(paper: { title: string; module: ExamModule }): string {
+  const matched = /Test\s*\d+/i.exec(paper.title)
+  if (matched) return matched[0].replace(/\s+/g, ' ')
+  return examModuleLabel(paper.module)
 }

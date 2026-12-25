@@ -3,6 +3,7 @@ package com.ielts.platform.business.practice.repository;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
+import com.ielts.platform.business.practice.domain.PaperSessionProgressRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
@@ -40,6 +41,11 @@ public class MyBatisPaperRepository implements PaperRepository {
         }
         List<String> ids = paperIds.stream().map(UUID::toString).toList();
         return mapper.selectSkillSummaries(ids);
+    }
+
+    @Override
+    public List<PaperSessionProgressRow> findPaperSessionProgress(UUID userId) {
+        return mapper.selectPaperSessionProgress(userId.toString());
     }
 
     @Override

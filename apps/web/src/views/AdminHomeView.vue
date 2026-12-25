@@ -22,10 +22,14 @@ const auth = useAuthStore()
             >查看学员列表、搜索筛选、停用或启用账号、导出学员名单。</span
           >
         </RouterLink>
-        <RouterLink class="entry-card" :to="ROUTES.ADMIN_PRACTICE" data-testid="practice-entry">
-          <strong class="entry-card__title">单组练习</strong>
+        <RouterLink
+          class="entry-card"
+          :to="ROUTES.ADMIN_QUESTION_SETS"
+          data-testid="question-sets-entry"
+        >
+          <strong class="entry-card__title">题库管理</strong>
           <span class="entry-card__desc"
-            >维护零散的单个题组，学员在真题模拟页底部可以单独练一组。</span
+            >管理试卷里的各个部分与单独成组的练习，可筛选、新建、改属性与上下架。</span
           >
         </RouterLink>
         <RouterLink class="entry-card" :to="ROUTES.ADMIN_PAPERS" data-testid="papers-entry">
