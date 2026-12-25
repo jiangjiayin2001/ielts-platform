@@ -41,6 +41,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -297,10 +298,10 @@ class VocabularyServiceTest {
         assertThatThrownBy(() -> service.removeFavorite(NEW_WORD_ID.toString()))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getFavorites(null)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getNotebook(null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getNotebook(null, null)).isInstanceOf(AccessDeniedException.class);
         verify(repository, never()).findDueWords(any(), any(), anyInt());
         verify(repository, never()).insertFavoriteIfAbsent(any());
-        verify(repository, never()).findNotebook(any(), anyInt());
+        verify(repository, never()).findNotebook(any(), anyInt(), any(), anyBoolean());
     }
 
     @Test
@@ -400,12 +401,12 @@ class VocabularyServiceTest {
     @Test
     @DisplayName("notebook defaults to 100, clamps to 200 and maps source, stage and time")
     void notebookLimitsAndMaps() {
-        when(repository.findNotebook(STUDENT_ID, 100)).thenReturn(List.of(
+        when(repository.findNotebook(STUDENT_ID, 100, null, false)).thenReturn(List.of(
                 notebookRow(DUE_WORD_ID, "sustainable", "FAVORITE", 2, "2026-12-24T09:00:00Z"),
                 notebookRow(NEW_WORD_ID, "benefit", "FORGOT", 0, "2026-12-24T08:30:00Z")));
-        when(repository.countNotebook(STUDENT_ID)).thenReturn(2);
+        when(repository.countNotebook(STUDENT_ID, null, false)).thenReturn(2);
 
-        VocabularyNotebookDataDto data = service.getNotebook(null);
+        VocabularyNotebookDataDto data = service.getNotebook(null, null);
 
         assertThat(data.total()).isEqualTo(2);
         assertThat(data.items()).extracting(item -> item.source())
@@ -415,12 +416,12 @@ class VocabularyServiceTest {
         assertThat(data.items().get(0).lastReviewedAt()).isEqualTo("2026-12-24T09:00:00Z");
         assertThat(data.items().get(1).lastReviewedAt()).isEqualTo("2026-12-24T08:30:00Z");
 
-        when(repository.findNotebook(STUDENT_ID, 200)).thenReturn(List.of());
-        service.getNotebook("500");
-        verify(repository).findNotebook(STUDENT_ID, 200);
+        when(repository.findNotebook(STUDENT_ID, 200, null, false)).thenReturn(List.of());
+        service.getNotebook("500", null);
+        verify(repository).findNotebook(STUDENT_ID, 200, null, false);
 
-        assertThatThrownBy(() -> service.getNotebook("0")).isInstanceOf(AuthException.class);
-        assertThatThrownBy(() -> service.getNotebook("abc")).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.getNotebook("0", null)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.getNotebook("abc", null)).isInstanceOf(AuthException.class);
     }
 
     // --- fixtures ---
@@ -493,6 +494,8 @@ class VocabularyServiceTest {
                 source,
                 stage,
                 Instant.parse(lastReviewedAt),
+                null,
+                null,
                 null,
                 null);
     }

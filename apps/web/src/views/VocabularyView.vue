@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
@@ -12,10 +12,12 @@ import type {
   VocabularyTopicStat,
 } from '../api/types'
 import {
+  addVocabularyFavorite,
   answerVocabularyStudy,
   getVocabularySettings,
   getVocabularyStats,
   getVocabularyStudyQueue,
+  removeVocabularyFavorite,
   updateVocabularySettings,
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
@@ -88,6 +90,12 @@ const settingsSaving = ref(false)
 const settingsError = ref('')
 const settingsForm = ref<VocabularySettings>({ newPerDay: 15, targetRetention: 0.9 })
 const audioRef = ref<HTMLAudioElement | null>(null)
+const spellingInputRef = ref<HTMLInputElement | null>(null)
+/** 本次队列里已在生词本的词，收藏按钮与答错引导都以它为准。 */
+const favoritedIds = ref<string[]>([])
+const favoriteBusy = ref(false)
+const favoriteNotice = ref('')
+const collectDeclined = ref(false)
 const canSpeak = computed(() => isSpeechSupported())
 
 const currentItem = computed<VocabularyStudyItem | null>(
@@ -130,11 +138,43 @@ const choiceOptions = computed<ChoiceOption[]>(() => {
   return options.slice(shift).concat(options.slice(0, shift))
 })
 
+/**
+ * 拼写卡片按字母显示格子：首字母作为提示先亮着，之后每敲一个字母填一个格子，
+ * 这样学员一眼能看出这个词还剩几个字母没填。
+ */
+const spellingSlots = computed<string[]>(() => {
+  const word = currentItem.value?.word ?? ''
+  const typed = spellingInput.value
+  return Array.from({ length: word.length }, (_, index) => typed[index] ?? '')
+})
+
+const spellingCaretIndex = computed(() => {
+  if (spellingChecked.value) return -1
+  const total = spellingSlots.value.length
+  return Math.min(spellingInput.value.length, Math.max(0, total - 1))
+})
+
 const spellingHint = computed(() => {
   const word = currentItem.value?.word ?? ''
   if (!word) return ''
-  return `${word.slice(0, 1)}${'_'.repeat(Math.max(0, word.length - 1))}`
+  const typed = Math.min(spellingInput.value.length, word.length)
+  return `共 ${word.length} 个字母，首字母 ${word.slice(0, 1)}，已填 ${typed} 个`
 })
+
+const currentFavorited = computed(() => {
+  const item = currentItem.value
+  return Boolean(item && favoritedIds.value.includes(item.wordId))
+})
+
+/** 答错后主动问一句要不要收进生词本（单词卡不算答错）。 */
+const showCollectPrompt = computed(
+  () =>
+    hasAnswered.value &&
+    !selectedCorrect.value &&
+    currentMode.value !== 'FLASHCARD' &&
+    !currentFavorited.value &&
+    !collectDeclined.value,
+)
 
 const hasAnswered = computed(() => {
   if (currentMode.value === 'FLASHCARD') return revealed.value
@@ -175,7 +215,49 @@ function resetCardState(): void {
   spellingChecked.value = false
   spellingCorrect.value = null
   revealed.value = false
+  favoriteNotice.value = ''
+  collectDeclined.value = false
   cardStartedAt.value = Date.now()
+  if (currentMode.value === 'SPELLING') {
+    void nextTick(() => spellingInputRef.value?.focus())
+  }
+}
+
+function focusSpellingInput(): void {
+  spellingInputRef.value?.focus()
+}
+
+/** 收藏/取消收藏当前词；答错后的「加入生词本」也走这里。 */
+async function toggleFavorite(): Promise<boolean> {
+  const item = currentItem.value
+  if (!item || favoriteBusy.value) return false
+  favoriteBusy.value = true
+  actionError.value = ''
+  try {
+    if (favoritedIds.value.includes(item.wordId)) {
+      await removeVocabularyFavorite(item.wordId)
+      favoritedIds.value = favoritedIds.value.filter((id) => id !== item.wordId)
+      favoriteNotice.value = '已从生词本移除'
+    } else {
+      await addVocabularyFavorite(item.wordId)
+      favoritedIds.value = [...favoritedIds.value, item.wordId]
+      favoriteNotice.value = '已加入生词本，可在生词本里分类'
+    }
+    return true
+  } catch (error) {
+    actionError.value = toErrorMessage(error)
+    return false
+  } finally {
+    favoriteBusy.value = false
+  }
+}
+
+async function collectWord(): Promise<void> {
+  await toggleFavorite()
+}
+
+function declineCollect(): void {
+  collectDeclined.value = true
 }
 
 async function refreshStats(): Promise<void> {
@@ -197,6 +279,9 @@ async function loadQueue(): Promise<void> {
       getVocabularySettings(),
     ])
     items.value = queue.items ?? []
+    favoritedIds.value = (queue.items ?? [])
+      .filter((item) => item.favorited)
+      .map((item) => item.wordId)
     stats.value = statsData
     settings.value = settingsData
     settingsForm.value = {
@@ -455,7 +540,29 @@ onBeforeUnmount(() => {
             <span class="study-card__counter" data-testid="study-counter">
               第 {{ currentIndex + 1 }} / {{ items.length }} 张
             </span>
+            <button
+              type="button"
+              class="study-card__favorite"
+              :class="{ 'study-card__favorite--on': currentFavorited }"
+              :disabled="favoriteBusy"
+              :aria-pressed="currentFavorited ? 'true' : 'false'"
+              :aria-label="currentFavorited ? '从生词本移除' : '加入生词本'"
+              data-testid="study-favorite"
+              @click="toggleFavorite"
+            >
+              <span aria-hidden="true">{{ currentFavorited ? '★' : '☆' }}</span>
+              {{ currentFavorited ? '已收藏' : '收藏' }}
+            </button>
           </div>
+
+          <p
+            v-if="favoriteNotice"
+            class="study-card__favorite-notice"
+            role="status"
+            data-testid="study-favorite-notice"
+          >
+            {{ favoriteNotice }}
+          </p>
 
           <section
             v-if="currentMode === 'MEANING_CHOICE'"
@@ -540,18 +647,44 @@ onBeforeUnmount(() => {
             <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
             <p class="study-prompt__hint" data-testid="study-spelling-hint">{{ spellingHint }}</p>
             <form class="study-spelling-form" @submit.prevent="checkSpelling">
-              <input
-                v-model="spellingInput"
-                type="text"
-                class="study-input"
-                :disabled="spellingChecked"
-                placeholder="输入完整单词"
-                aria-label="输入完整单词"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                data-testid="study-spelling-input"
-              />
+              <div
+                class="study-spelling-field"
+                :class="{ 'study-spelling-field--checked': spellingChecked }"
+                data-testid="study-spelling-field"
+                @click="focusSpellingInput"
+              >
+                <div
+                  class="study-spelling-slots"
+                  data-testid="study-spelling-slots"
+                  aria-hidden="true"
+                >
+                  <span
+                    v-for="(letter, index) in spellingSlots"
+                    :key="index"
+                    class="study-spelling-slot"
+                    :class="{
+                      'study-spelling-slot--filled': Boolean(letter),
+                      'study-spelling-slot--hint': index === 0 && !letter,
+                      'study-spelling-slot--caret': index === spellingCaretIndex,
+                    }"
+                  >
+                    {{ letter || (index === 0 ? currentItem.word.slice(0, 1) : '') }}
+                  </span>
+                </div>
+                <input
+                  ref="spellingInputRef"
+                  v-model="spellingInput"
+                  type="text"
+                  class="study-spelling-capture"
+                  :disabled="spellingChecked"
+                  placeholder="在这里输入整个单词"
+                  aria-label="输入完整单词"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-testid="study-spelling-input"
+                />
+              </div>
               <AppButton
                 type="submit"
                 class="study-inline-button"
@@ -626,6 +759,34 @@ onBeforeUnmount(() => {
             <p v-if="currentItem.exampleTranslation" class="study-feedback__example-cn">
               {{ currentItem.exampleTranslation }}
             </p>
+            <div
+              v-if="showCollectPrompt"
+              class="study-collect"
+              role="group"
+              aria-label="是否加入生词本"
+              data-testid="study-collect-prompt"
+            >
+              <p class="study-collect__text">这个词要加入生词本吗？</p>
+              <div class="study-collect__actions">
+                <AppButton
+                  type="button"
+                  class="study-inline-button"
+                  :loading="favoriteBusy"
+                  data-testid="study-collect-accept"
+                  @click="collectWord"
+                >
+                  加入生词本
+                </AppButton>
+                <button
+                  type="button"
+                  class="study-collect__skip"
+                  data-testid="study-collect-decline"
+                  @click="declineCollect"
+                >
+                  不用了
+                </button>
+              </div>
+            </div>
           </div>
 
           <div v-if="hasAnswered" class="study-ratings" data-testid="study-ratings">
@@ -947,6 +1108,79 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.study-card__favorite {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.study-card__favorite:hover:not(:disabled) {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.study-card__favorite--on {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.study-card__favorite:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.study-card__favorite-notice {
+  margin: 0.5rem 0 0;
+  color: var(--color-success);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.study-collect {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-md);
+}
+
+.study-collect__text {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.study-collect__actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.study-collect__skip {
+  padding: 0.45rem 0.9rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .study-prompt {
   display: grid;
   gap: var(--space-3);
@@ -1044,21 +1278,85 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--space-2);
   width: 100%;
+  align-items: center;
 }
 
-.study-input {
-  width: 100%;
-  padding: 0.7rem 0.9rem;
-  color: var(--color-text);
+.study-spelling-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  cursor: text;
+}
+
+.study-spelling-field:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.study-spelling-field--checked {
+  background: var(--color-surface-muted);
+  border-color: var(--color-primary);
+}
+
+.study-spelling-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0;
+}
+
+.study-spelling-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 2.3rem;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border-bottom: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-xs, 4px);
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-transform: lowercase;
+}
+
+.study-spelling-slot--filled {
+  background: var(--color-primary-soft);
+  border-bottom-color: var(--color-primary);
+}
+
+.study-spelling-slot--hint {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.study-spelling-slot--caret {
+  border-bottom-color: var(--color-primary);
+  box-shadow: inset 0 -2px 0 var(--color-primary);
+}
+
+.study-spelling-capture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: transparent;
+  background: transparent;
+  border: none;
+  outline: none;
+  caret-color: transparent;
   font-size: 1rem;
 }
 
-.study-input:focus {
-  border-color: var(--color-primary);
-  outline: none;
+.study-spelling-capture::placeholder {
+  color: transparent;
 }
 
 .study-inline-button {

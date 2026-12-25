@@ -4390,6 +4390,17 @@ paths:
             minimum: 1
             maximum: 200
             default: 100
+        - name: folderId
+          in: query
+          required: false
+          description: >-
+            Narrows the notebook to one learner-created folder. The literal value none means
+            "not filed in any folder" (favorited words without a folder plus every FORGOT word).
+            Any other value must be an existing folder of the caller, otherwise
+            404 VOCABULARY_FOLDER_NOT_FOUND.
+          schema:
+            type: string
+            description: A folder UUID, or the literal none for "not filed in any folder".
       responses:
         '200':
           description: The learner's merged vocabulary notebook.
@@ -4410,6 +4421,230 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/folders:
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyFolders
+      summary: List the learner's own vocabulary folders
+      description: >-
+        Returns every folder created by the authenticated learner ordered by sort_order then
+        creation time, each with the number of favorited words currently filed in it. FORGOT
+        words never belong to a folder. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: The learner's vocabulary folders.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFolderListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Vocabulary
+      operationId: createVocabularyFolder
+      summary: Create one vocabulary folder
+      description: >-
+        Creates a folder for the authenticated learner. name is trimmed, must be 1..40
+        characters after trimming (400 VOCABULARY_FOLDER_NAME_INVALID otherwise) and must be
+        unique per learner (409 VOCABULARY_FOLDER_NAME_TAKEN). The response carries the new
+        folder with wordCount 0. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyFolderRequest'
+      responses:
+        '200':
+          description: The created folder.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFolderEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/folders/{folderId}:
+    patch:
+      tags:
+        - Vocabulary
+      operationId: renameVocabularyFolder
+      summary: Rename one vocabulary folder
+      description: >-
+        Renames a folder owned by the authenticated learner. Unknown or foreign folder ids
+        return 404 VOCABULARY_FOLDER_NOT_FOUND; the same name rules as creation apply
+        (400 VOCABULARY_FOLDER_NAME_INVALID, 409 VOCABULARY_FOLDER_NAME_TAKEN). Every response
+        is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: folderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyFolderRequest'
+      responses:
+        '200':
+          description: The renamed folder.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFolderEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Vocabulary
+      operationId: deleteVocabularyFolder
+      summary: Delete one vocabulary folder
+      description: >-
+        Deletes a folder owned by the authenticated learner. Words filed in it are kept and
+        become unfiled again (the foreign key clears folder_id). Unknown or foreign folder ids
+        return 404 VOCABULARY_FOLDER_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: folderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: The folder is gone; its words are unfiled.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/favorites/{wordId}/folder:
+    put:
+      tags:
+        - Vocabulary
+      operationId: setVocabularyFavoriteFolder
+      summary: File a favorited word into one folder
+      description: >-
+        Moves a favorited word into the given folder, or back to unfiled when folderId is
+        null. If the word is not favorited yet it is favorited first. Unknown word ids return
+        404 VOCABULARY_WORD_NOT_FOUND; unknown or foreign folder ids return
+        404 VOCABULARY_FOLDER_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyFavoriteFolderRequest'
+      responses:
+        '200':
+          description: The word's new folder assignment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyFavoriteFolderEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -5936,6 +6171,50 @@ components:
                 error:
                   code: INTERNAL_ERROR
                   message: An unexpected error occurred.
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    NotFound:
+      description: The addressed resource does not exist or is not visible to the caller.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            VOCABULARY_FOLDER_NOT_FOUND:
+              summary: Unknown or foreign vocabulary folder
+              value:
+                error:
+                  code: VOCABULARY_FOLDER_NOT_FOUND
+                  message: 这个分类不存在，可能已被删除。
+                  details: []
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+    Conflict:
+      description: The request conflicts with the current state of the resource.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdHeader'
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceIdHeader'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            VOCABULARY_FOLDER_NAME_TAKEN:
+              summary: Folder name already used by this learner
+              value:
+                error:
+                  code: VOCABULARY_FOLDER_NAME_TAKEN
+                  message: 已经有同名的分类了，换一个名字试试。
                   details: []
                   traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
 
@@ -9680,6 +9959,18 @@ components:
           maximum: 5
         lastReviewedAt:
           $ref: '#/components/schemas/UtcDateTime'
+        folderId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            Folder the favorited word is filed in; null when unfiled or when the entry comes
+            from a FORGOT review.
+        folderName:
+          oneOf:
+            - type: string
+              maxLength: 40
+            - type: 'null'
 
     VocabularyNotebookData:
       type: object
@@ -9702,6 +9993,112 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/VocabularyNotebookData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyFolder:
+      type: object
+      additionalProperties: false
+      required: [id, name, wordCount]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+        wordCount:
+          type: integer
+          minimum: 0
+          description: Number of favorited words currently filed in this folder.
+
+    VocabularyFolderListData:
+      type: object
+      additionalProperties: false
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyFolder'
+        total:
+          type: integer
+          minimum: 0
+
+    VocabularyFolderListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyFolderListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyFolderData:
+      type: object
+      additionalProperties: false
+      required: [folder]
+      properties:
+        folder:
+          $ref: '#/components/schemas/VocabularyFolder'
+
+    VocabularyFolderEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyFolderData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyFolderRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Trimmed folder name; unique per learner.
+
+    VocabularyFavoriteFolderRequest:
+      type: object
+      additionalProperties: false
+      required: [folderId]
+      properties:
+        folderId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Target folder, or null to move the word back to unfiled.
+
+    VocabularyFavoriteFolderData:
+      type: object
+      additionalProperties: false
+      required: [wordId, folderId, folderName]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        folderId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        folderName:
+          oneOf:
+            - type: string
+              maxLength: 40
+            - type: 'null'
+
+    VocabularyFavoriteFolderEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyFavoriteFolderData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 

@@ -3,6 +3,8 @@ package com.ielts.platform.business.vocabulary.mapper;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -17,6 +19,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Native MyBatis mapper for the learner vocabulary slice (ADR 0007: no MyBatis-Plus). All SQL
@@ -105,10 +108,63 @@ public interface VocabularyMapper {
 
     List<VocabularyNotebookRow> selectNotebook(
             @Param("userId") String userId,
-            @Param("limit") int limit
+            @Param("limit") int limit,
+            @Param("folderId") String folderId,
+            @Param("unfiledOnly") boolean unfiledOnly
     );
 
-    int countNotebook(@Param("userId") String userId);
+    int countNotebook(
+            @Param("userId") String userId,
+            @Param("folderId") String folderId,
+            @Param("unfiledOnly") boolean unfiledOnly
+    );
+
+    // --- T60 生词本分类 ---
+
+    List<VocabularyFolderSummaryRow> selectFolderSummaries(@Param("userId") String userId);
+
+    VocabularyFolderRow selectFolder(
+            @Param("userId") String userId,
+            @Param("folderId") String folderId
+    );
+
+    int countFolderByName(
+            @Param("userId") String userId,
+            @Param("name") String name,
+            @Param("excludeFolderId") String excludeFolderId
+    );
+
+    int selectNextFolderSortOrder(@Param("userId") String userId);
+
+    int insertFolder(
+            @Param("id") String id,
+            @Param("userId") String userId,
+            @Param("name") String name,
+            @Param("sortOrder") int sortOrder,
+            @Param("createdAt") Instant createdAt
+    );
+
+    int updateFolderName(
+            @Param("userId") String userId,
+            @Param("folderId") String folderId,
+            @Param("name") String name
+    );
+
+    int deleteFolder(
+            @Param("userId") String userId,
+            @Param("folderId") String folderId
+    );
+
+    int updateFavoriteFolder(
+            @Param("userId") String userId,
+            @Param("wordId") String wordId,
+            @Param("folderId") String folderId
+    );
+
+    List<String> selectFavoritedWordIds(
+            @Param("userId") String userId,
+            @Param("wordIds") List<String> wordIds
+    );
 
     VocabularyReviewRow selectReview(
             @Param("userId") String userId,

@@ -3,6 +3,8 @@ package com.ielts.platform.business.vocabulary.repository;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -16,6 +18,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -67,10 +70,36 @@ public interface VocabularyRepository {
 
     int countFavorites(UUID userId);
 
-    /** Merged favorites + words last marked FORGOT, de-duplicated, most recent first. */
-    List<VocabularyNotebookRow> findNotebook(UUID userId, int limit);
+    /**
+     * Merged favorites + words last marked FORGOT, de-duplicated, most recent first.
+     *
+     * <p>{@code folderId} 非空时只返回该分类里的收藏；{@code unfiledOnly} 为 true 时只返回未分类
+     * （含标记为忘了的词）。两者互斥，调用方保证不会同时传。
+     */
+    List<VocabularyNotebookRow> findNotebook(UUID userId, int limit, UUID folderId, boolean unfiledOnly);
 
-    int countNotebook(UUID userId);
+    int countNotebook(UUID userId, UUID folderId, boolean unfiledOnly);
+
+    // --- T60 生词本分类 ---
+
+    List<VocabularyFolderSummaryRow> findFolderSummaries(UUID userId);
+
+    Optional<VocabularyFolderRow> findFolder(UUID userId, UUID folderId);
+
+    boolean folderNameExists(UUID userId, String name, UUID excludeFolderId);
+
+    int nextFolderSortOrder(UUID userId);
+
+    void insertFolder(VocabularyFolderRow folder);
+
+    int updateFolderName(UUID userId, UUID folderId, String name);
+
+    int deleteFolder(UUID userId, UUID folderId);
+
+    int updateFavoriteFolder(UUID userId, UUID wordId, UUID folderId);
+
+    /** 在给定的一批词里，找出该学员已收藏的词（学习卡显示收藏状态用）。 */
+    Set<UUID> findFavoritedWordIds(UUID userId, List<UUID> wordIds);
 
     // --- T57 FSRS study ---
 

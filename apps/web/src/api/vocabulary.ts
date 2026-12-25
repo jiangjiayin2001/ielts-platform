@@ -11,6 +11,8 @@ import type {
   VocabularyAnswerData,
   VocabularyFavorite,
   VocabularyFavoriteListData,
+  VocabularyFolder,
+  VocabularyFolderListData,
   VocabularyLevel,
   VocabularyLibraryData,
   VocabularyNotebookData,
@@ -89,12 +91,63 @@ export async function listVocabularyFavorites(limit?: number): Promise<Vocabular
   return envelope.data
 }
 
-export async function getVocabularyNotebook(limit?: number): Promise<VocabularyNotebookData> {
-  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
-  const envelope = await request<VocabularyNotebookData>(`${VOCABULARY_PATH}/notebook${query}`, {
+export async function getVocabularyNotebook(
+  limit?: number,
+  folderId?: string | null,
+): Promise<VocabularyNotebookData> {
+  const search = new URLSearchParams()
+  if (limit !== undefined) search.set('limit', String(limit))
+  if (folderId) search.set('folderId', folderId)
+  const query = search.toString()
+  const envelope = await request<VocabularyNotebookData>(
+    `${VOCABULARY_PATH}/notebook${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
+/** 生词本分类：学员自建，未分类为 null。 */
+export async function listVocabularyFolders(): Promise<VocabularyFolderListData> {
+  const envelope = await request<VocabularyFolderListData>(`${VOCABULARY_PATH}/folders`, {
     method: 'GET',
   })
   return envelope.data
+}
+
+export async function createVocabularyFolder(name: string): Promise<VocabularyFolder> {
+  const envelope = await request<{ folder: VocabularyFolder }>(`${VOCABULARY_PATH}/folders`, {
+    method: 'POST',
+    body: { name },
+  })
+  return envelope.data.folder
+}
+
+export async function renameVocabularyFolder(
+  folderId: string,
+  name: string,
+): Promise<VocabularyFolder> {
+  const envelope = await request<{ folder: VocabularyFolder }>(
+    `${VOCABULARY_PATH}/folders/${encodeURIComponent(folderId)}`,
+    { method: 'PATCH', body: { name } },
+  )
+  return envelope.data.folder
+}
+
+export async function deleteVocabularyFolder(folderId: string): Promise<void> {
+  await request<void>(`${VOCABULARY_PATH}/folders/${encodeURIComponent(folderId)}`, {
+    method: 'DELETE',
+  })
+}
+
+/** 把收藏的词放进某个分类；folderId 传 null 表示移回未分类。 */
+export async function setVocabularyFavoriteFolder(
+  wordId: string,
+  folderId: string | null,
+): Promise<void> {
+  await request<unknown>(`${VOCABULARY_PATH}/favorites/${encodeURIComponent(wordId)}/folder`, {
+    method: 'PUT',
+    body: { folderId },
+  })
 }
 
 /** T57：FSRS 学习队列、作答、统计、设置与词库浏览。 */
@@ -244,6 +297,11 @@ export const vocabularyApi = {
   removeVocabularyFavorite,
   listVocabularyFavorites,
   getVocabularyNotebook,
+  listVocabularyFolders,
+  createVocabularyFolder,
+  renameVocabularyFolder,
+  deleteVocabularyFolder,
+  setVocabularyFavoriteFolder,
   getVocabularyStudyQueue,
   answerVocabularyStudy,
   getVocabularyStats,

@@ -187,6 +187,9 @@ function setupFetch(
         }),
       })
     }
+    if (url.includes('/api/v1/vocabulary/favorites/') && method === 'DELETE') {
+      return mockResponse({ status: 204 })
+    }
     return mockResponse({ status: 404, body: { error: { code: 'NOT_FOUND' } } })
   })
   return { fetchMock, scenario }
@@ -266,14 +269,29 @@ describe('今日学习页 VocabularyView', () => {
     })
   })
 
-  it('拼写模式：显示中文释义和首字母提示，检查后显示对错并评分', async () => {
+  it('拼写模式：按字母显示格子，边输入边回显并显示已填数量', async () => {
     stubRandom(0.3)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid="study-spelling"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toBe('b______')
+    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toBe(
+      '共 7 个字母，首字母 b，已填 0 个',
+    )
+    // 7 个字母对应 7 个格子，首字母作为提示先亮着。
+    const slots = wrapper
+      .get('[data-testid="study-spelling-slots"]')
+      .findAll('.study-spelling-slot')
+    expect(slots).toHaveLength(7)
+    expect(slots[0].text()).toBe('b')
+
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('bene')
+    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toContain('已填 4 个')
+    const typedSlots = wrapper
+      .get('[data-testid="study-spelling-slots"]')
+      .findAll('.study-spelling-slot')
+    expect(typedSlots.map((slot) => slot.text()).join('')).toBe('bene')
 
     await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
     await wrapper.get('.study-spelling-form').trigger('submit')
@@ -286,6 +304,73 @@ describe('今日学习页 VocabularyView', () => {
       rating: 'HARD',
       mode: 'SPELLING',
     })
+  })
+
+  it('学习卡片上可以直接收藏，再点一次取消收藏', async () => {
+    stubRandom(0)
+    const { fetchMock } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="study-favorite"]').text()).toContain('收藏')
+    await wrapper.get('[data-testid="study-favorite"]').trigger('click')
+    await flushPromises()
+
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
+    )
+    expect(postCall).toBeTruthy()
+    expect(wrapper.get('[data-testid="study-favorite"]').text()).toContain('已收藏')
+    expect(wrapper.get('[data-testid="study-favorite-notice"]').text()).toContain('已加入生词本')
+
+    await wrapper.get('[data-testid="study-favorite"]').trigger('click')
+    await flushPromises()
+    const deleteCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')
+    expect(deleteCall).toBeTruthy()
+    expect(wrapper.get('[data-testid="study-favorite"]').text()).not.toContain('已收藏')
+  })
+
+  it('答错后主动问要不要加入生词本，选加入即收藏', async () => {
+    stubRandom(0)
+    const { fetchMock } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    const prompt = wrapper.get('[data-testid="study-collect-prompt"]')
+    expect(prompt.text()).toContain('这个词要加入生词本吗？')
+
+    await wrapper.get('[data-testid="study-collect-accept"]').trigger('click')
+    await flushPromises()
+
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
+    )
+    expect(postCall).toBeTruthy()
+    expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="study-favorite"]').text()).toContain('已收藏')
+  })
+
+  it('答错后选不用了就不再追问，答对也不追问', async () => {
+    stubRandom(0)
+    setupFetch([makeItem(), makeItem({ wordId: 'word-2', word: 'climate' })])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    await wrapper.get('[data-testid="study-collect-decline"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
+
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    // 第二张是拼写题，写对了不应该出现追问。
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('climate')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
+    expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
   })
 
   it('单词卡模式：翻面前不显示评分，翻面后展示释义、例句与搭配', async () => {

@@ -828,6 +828,21 @@ export interface VocabularyNotebookItem {
   stage: number
   lastReviewedAt: string
   mastery?: VocabularyMastery
+  /** 所属生词分类；未分类时为 null。 */
+  folderId?: string | null
+  folderName?: string | null
+}
+
+/** 生词本分类：由学员自己创建，未分类不占分类行。 */
+export interface VocabularyFolder {
+  id: string
+  name: string
+  wordCount: number
+}
+
+export interface VocabularyFolderListData {
+  items: VocabularyFolder[]
+  total: number
 }
 
 export type VocabularyTopic =
@@ -878,6 +893,8 @@ export interface VocabularyStudyItem {
   isNew: boolean
   dueAt: string | null
   distractors: VocabularyDistractor[]
+  /** 该词是否已在当前学员的生词本里（收藏）。 */
+  favorited?: boolean
 }
 
 export interface VocabularyQueueData {

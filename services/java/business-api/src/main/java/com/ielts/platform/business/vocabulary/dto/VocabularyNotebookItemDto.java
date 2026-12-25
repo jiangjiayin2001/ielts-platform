@@ -9,6 +9,8 @@ public record VocabularyNotebookItemDto(
         String source,
         int stage,
         String lastReviewedAt,
-        String mastery
+        String mastery,
+        String folderId,
+        String folderName
 ) {
 }

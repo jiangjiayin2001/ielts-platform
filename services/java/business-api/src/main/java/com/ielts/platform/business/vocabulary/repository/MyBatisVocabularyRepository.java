@@ -3,6 +3,8 @@ package com.ielts.platform.business.vocabulary.repository;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -134,13 +137,82 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public List<VocabularyNotebookRow> findNotebook(UUID userId, int limit) {
-        return mapper.selectNotebook(userId.toString(), limit);
+    public List<VocabularyNotebookRow> findNotebook(UUID userId, int limit, UUID folderId, boolean unfiledOnly) {
+        return mapper.selectNotebook(
+                userId.toString(),
+                limit,
+                folderId == null ? null : folderId.toString(),
+                unfiledOnly);
     }
 
     @Override
-    public int countNotebook(UUID userId) {
-        return mapper.countNotebook(userId.toString());
+    public int countNotebook(UUID userId, UUID folderId, boolean unfiledOnly) {
+        return mapper.countNotebook(
+                userId.toString(),
+                folderId == null ? null : folderId.toString(),
+                unfiledOnly);
+    }
+
+    @Override
+    public List<VocabularyFolderSummaryRow> findFolderSummaries(UUID userId) {
+        return mapper.selectFolderSummaries(userId.toString());
+    }
+
+    @Override
+    public Optional<VocabularyFolderRow> findFolder(UUID userId, UUID folderId) {
+        return Optional.ofNullable(mapper.selectFolder(userId.toString(), folderId.toString()));
+    }
+
+    @Override
+    public boolean folderNameExists(UUID userId, String name, UUID excludeFolderId) {
+        return mapper.countFolderByName(
+                userId.toString(),
+                name,
+                excludeFolderId == null ? null : excludeFolderId.toString()) > 0;
+    }
+
+    @Override
+    public int nextFolderSortOrder(UUID userId) {
+        return mapper.selectNextFolderSortOrder(userId.toString());
+    }
+
+    @Override
+    public void insertFolder(VocabularyFolderRow folder) {
+        mapper.insertFolder(
+                folder.id().toString(),
+                folder.userId().toString(),
+                folder.name(),
+                folder.sortOrder(),
+                folder.createdAt());
+    }
+
+    @Override
+    public int updateFolderName(UUID userId, UUID folderId, String name) {
+        return mapper.updateFolderName(userId.toString(), folderId.toString(), name);
+    }
+
+    @Override
+    public int deleteFolder(UUID userId, UUID folderId) {
+        return mapper.deleteFolder(userId.toString(), folderId.toString());
+    }
+
+    @Override
+    public int updateFavoriteFolder(UUID userId, UUID wordId, UUID folderId) {
+        return mapper.updateFavoriteFolder(
+                userId.toString(),
+                wordId.toString(),
+                folderId == null ? null : folderId.toString());
+    }
+
+    @Override
+    public Set<UUID> findFavoritedWordIds(UUID userId, List<UUID> wordIds) {
+        if (wordIds == null || wordIds.isEmpty()) {
+            return Set.of();
+        }
+        List<String> ids = wordIds.stream().map(UUID::toString).toList();
+        return mapper.selectFavoritedWordIds(userId.toString(), ids).stream()
+                .map(UUID::fromString)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     @Override

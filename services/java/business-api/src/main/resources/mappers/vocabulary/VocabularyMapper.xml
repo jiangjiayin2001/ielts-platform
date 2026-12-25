@@ -113,6 +113,34 @@
             <arg column="last_reviewed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewedAt"/>
             <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
             <arg column="stability" javaType="java.lang.Double" jdbcType="DOUBLE" name="stability"/>
+            <arg column="folder_id" javaType="java.util.UUID" jdbcType="CHAR" name="folderId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="folder_name" javaType="java.lang.String" jdbcType="VARCHAR" name="folderName"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyFolderResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="sort_order" javaType="_int" jdbcType="INTEGER" name="sortOrder"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyFolderSummaryResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
         </constructor>
     </resultMap>
 
@@ -434,7 +462,8 @@
             COALESCE(p.stage, 0) AS stage,
             f.created_at AS touched_at,
             rv.state AS state,
-            rv.stability AS stability
+            rv.stability AS stability,
+            f.folder_id AS folder_id
         FROM vocab_favorites f
         INNER JOIN vocab_words w ON w.id = f.word_id
         LEFT JOIN vocab_progress p
@@ -454,7 +483,8 @@
             p.stage AS stage,
             p.updated_at AS touched_at,
             rv.state AS state,
-            rv.stability AS stability
+            rv.stability AS stability,
+            NULL AS folder_id
         FROM vocab_progress p
         INNER JOIN vocab_words w ON w.id = p.word_id
         LEFT JOIN vocab_reviews rv
@@ -462,6 +492,21 @@
            AND rv.word_id = p.word_id
         WHERE p.user_id = #{userId, jdbcType=CHAR}
           AND p.last_result = 'FORGOT'
+    </sql>
+
+    <!--
+      生词本筛选口径：folderId 指定时只看该分类里的收藏；unfiledOnly 时看「未分类」，
+      其中包含标记为「忘了」的词（它们还没法归类，归到未分类最符合直觉）。
+    -->
+    <sql id="Notebook_Filter">
+        <where>
+            <if test="folderId != null">
+                t.folder_id = #{folderId, jdbcType=CHAR}
+            </if>
+            <if test="unfiledOnly">
+                t.folder_id IS NULL
+            </if>
+        </where>
     </sql>
 
     <select id="selectNotebook" resultMap="VocabularyNotebookResultMap">
@@ -477,10 +522,14 @@
             MAX(t.stage) AS stage,
             MAX(t.touched_at) AS last_reviewed_at,
             MAX(t.state) AS state,
-            MAX(t.stability) AS stability
+            MAX(t.stability) AS stability,
+            MAX(t.folder_id) AS folder_id,
+            MAX(fd.name) AS folder_name
         FROM (
             <include refid="Notebook_Union"/>
         ) t
+        LEFT JOIN vocab_folders fd ON fd.id = t.folder_id
+        <include refid="Notebook_Filter"/>
         GROUP BY t.word_id, t.word, t.phonetic, t.meaning_zh
         ORDER BY last_reviewed_at DESC, t.word ASC, t.word_id ASC
         LIMIT #{limit, jdbcType=INTEGER}
@@ -491,7 +540,91 @@
         FROM (
             <include refid="Notebook_Union"/>
         ) t
+        <include refid="Notebook_Filter"/>
     </select>
+
+    <!-- T60 生词本分类 -->
+
+    <select id="selectFolderSummaries" resultMap="VocabularyFolderSummaryResultMap">
+        SELECT
+            fd.id,
+            fd.name,
+            (
+                SELECT COUNT(*)
+                FROM vocab_favorites f
+                WHERE f.user_id = fd.user_id
+                  AND f.folder_id = fd.id
+            ) AS word_count
+        FROM vocab_folders fd
+        WHERE fd.user_id = #{userId, jdbcType=CHAR}
+        ORDER BY fd.sort_order ASC, fd.created_at ASC, fd.name ASC
+    </select>
+
+    <select id="selectFolder" resultMap="VocabularyFolderResultMap">
+        SELECT fd.id, fd.user_id, fd.name, fd.sort_order, fd.created_at
+        FROM vocab_folders fd
+        WHERE fd.user_id = #{userId, jdbcType=CHAR}
+          AND fd.id = #{folderId, jdbcType=CHAR}
+    </select>
+
+    <select id="countFolderByName" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_folders fd
+        WHERE fd.user_id = #{userId, jdbcType=CHAR}
+          AND fd.name = #{name, jdbcType=VARCHAR}
+        <if test="excludeFolderId != null">
+            AND fd.id &lt;&gt; #{excludeFolderId, jdbcType=CHAR}
+        </if>
+    </select>
+
+    <select id="selectNextFolderSortOrder" resultType="int">
+        SELECT COALESCE(MAX(fd.sort_order), 0) + 1
+        FROM vocab_folders fd
+        WHERE fd.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <insert id="insertFolder">
+        INSERT INTO vocab_folders (id, user_id, name, sort_order, created_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{userId, jdbcType=CHAR},
+             #{name, jdbcType=VARCHAR},
+             #{sortOrder, jdbcType=INTEGER},
+             #{createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updateFolderName">
+        UPDATE vocab_folders
+        SET name = #{name, jdbcType=VARCHAR}
+        WHERE user_id = #{userId, jdbcType=CHAR}
+          AND id = #{folderId, jdbcType=CHAR}
+    </update>
+
+    <delete id="deleteFolder">
+        DELETE FROM vocab_folders
+        WHERE user_id = #{userId, jdbcType=CHAR}
+          AND id = #{folderId, jdbcType=CHAR}
+    </delete>
+
+    <update id="updateFavoriteFolder">
+        UPDATE vocab_favorites
+        SET folder_id = #{folderId, jdbcType=CHAR}
+        WHERE user_id = #{userId, jdbcType=CHAR}
+          AND word_id = #{wordId, jdbcType=CHAR}
+    </update>
+
+    <!-- 单列 UUID 用 String 承接再在仓储层转 UUID：Java 21 下 MyBatis 不能直接用
+         resultType/resultMap = java.util.UUID（会反射 UUID 构造器失败）。 -->
+    <select id="selectFavoritedWordIds" resultType="java.lang.String">
+        SELECT f.word_id
+        FROM vocab_favorites f
+        WHERE f.user_id = #{userId, jdbcType=CHAR}
+          AND f.word_id IN
+        <foreach collection="wordIds" item="item" open="(" separator="," close=")">
+            #{item, jdbcType=CHAR}
+        </foreach>
+    </select>
+
 
     <!-- T57 FSRS study queries -->
 

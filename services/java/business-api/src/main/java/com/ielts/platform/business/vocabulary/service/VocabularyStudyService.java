@@ -111,12 +111,18 @@ public class VocabularyStudyService {
             }
         }
 
+        // 一次查清这批词里哪些已经在生词本，卡片直接显示收藏状态，避免逐张请求。
+        List<UUID> queueWordIds = new ArrayList<>(dueRows.size() + newRows.size());
+        dueRows.forEach(row -> queueWordIds.add(row.wordId()));
+        newRows.forEach(row -> queueWordIds.add(row.wordId()));
+        Set<UUID> favoritedIds = repository.findFavoritedWordIds(userId, queueWordIds);
+
         List<VocabularyStudyItemDto> items = new ArrayList<>(dueRows.size() + newRows.size());
         for (VocabularyStudyWordRow row : dueRows) {
-            items.add(toStudyItem(row, false));
+            items.add(toStudyItem(row, false, favoritedIds.contains(row.wordId())));
         }
         for (VocabularyStudyWordRow row : newRows) {
-            items.add(toStudyItem(row, true));
+            items.add(toStudyItem(row, true, favoritedIds.contains(row.wordId())));
         }
         return new VocabularyQueueDataDto(
                 repository.countDueReviews(userId, now),
@@ -338,7 +344,7 @@ public class VocabularyStudyService {
                 new PageMetaDto(page, size, totalElements, totalPages));
     }
 
-    private VocabularyStudyItemDto toStudyItem(VocabularyStudyWordRow row, boolean isNew) {
+    private VocabularyStudyItemDto toStudyItem(VocabularyStudyWordRow row, boolean isNew, boolean favorited) {
         List<VocabularyDistractorRow> distractorRows = repository.findDistractors(
                 row.wordId(), row.topic(), List.of(row.wordId()), DISTRACTOR_COUNT);
         List<VocabularyDistractorDto> distractors = distractorRows.stream()
@@ -364,7 +370,8 @@ public class VocabularyStudyService {
                 row.audioUsUrl(),
                 isNew || row.state() == null || FsrsState.NEW.equals(row.state()),
                 formatUtc(row.dueAt()),
-                distractors);
+                distractors,
+                favorited);
     }
 
     private static VocabularyLibraryItemDto toLibraryItem(VocabularyStudyWordRow row) {

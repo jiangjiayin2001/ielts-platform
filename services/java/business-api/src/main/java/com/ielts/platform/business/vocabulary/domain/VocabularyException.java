@@ -42,6 +42,30 @@ public final class VocabularyException extends RuntimeException {
                 VocabularyErrorCodes.MESSAGE_RATING_INVALID, List.of());
     }
 
+    /**
+     * 生词本分类不存在，或不属于当前学员。两种情况共用 404，避免泄露别人有哪些分类。
+     */
+    public static VocabularyException folderNotFound() {
+        return new VocabularyException(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.FOLDER_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_FOLDER_NOT_FOUND, List.of());
+    }
+
+    /** 同一学员不允许两个同名分类。 */
+    public static VocabularyException folderNameTaken() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.FOLDER_NAME_TAKEN,
+                VocabularyErrorCodes.MESSAGE_FOLDER_NAME_TAKEN, List.of());
+    }
+
+    /** 分类名为空或超长，按字段校验的形式返回，便于前端定位到输入框。 */
+    public static VocabularyException folderNameInvalid() {
+        return new VocabularyException(HttpStatus.BAD_REQUEST,
+                VocabularyErrorCodes.FOLDER_NAME_INVALID,
+                VocabularyErrorCodes.MESSAGE_FOLDER_NAME_INVALID,
+                List.of(new ApiError.FieldViolation("name", VocabularyErrorCodes.MESSAGE_FOLDER_NAME_INVALID)));
+    }
+
     public HttpStatus status() {
         return status;
     }

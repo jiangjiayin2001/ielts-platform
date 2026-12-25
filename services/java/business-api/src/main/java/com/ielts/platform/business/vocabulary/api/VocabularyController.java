@@ -3,8 +3,13 @@ package com.ielts.platform.business.vocabulary.api;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
@@ -23,6 +28,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -105,11 +111,58 @@ public class VocabularyController {
 
     @GetMapping("/notebook")
     public ResponseEntity<ApiResponse<VocabularyNotebookDataDto>> getNotebook(
-            @RequestParam(name = "limit", required = false) String limit
+            @RequestParam(name = "limit", required = false) String limit,
+            @RequestParam(name = "folderId", required = false) String folderId
     ) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyService.getNotebook(limit)));
+                .body(ApiResponse.ok(vocabularyService.getNotebook(limit, folderId)));
+    }
+
+    /** 生词本分类：学员自己建，用来给收藏的词分组。 */
+    @GetMapping("/folders")
+    public ResponseEntity<ApiResponse<VocabularyFolderListDataDto>> listFolders() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.getFolders()));
+    }
+
+    @PostMapping("/folders")
+    public ResponseEntity<ApiResponse<VocabularyFolderDataDto>> createFolder(
+            @Valid @RequestBody VocabularyFolderRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.createFolder(request)));
+    }
+
+    @PatchMapping("/folders/{folderId}")
+    public ResponseEntity<ApiResponse<VocabularyFolderDataDto>> renameFolder(
+            @PathVariable("folderId") String folderId,
+            @Valid @RequestBody VocabularyFolderRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.renameFolder(folderId, request)));
+    }
+
+    @DeleteMapping("/folders/{folderId}")
+    public ResponseEntity<Void> deleteFolder(@PathVariable("folderId") String folderId) {
+        vocabularyService.deleteFolder(folderId);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    /** 把收藏词放进分类，folderId 传 null 表示移回未分类。 */
+    @PutMapping("/favorites/{wordId}/folder")
+    public ResponseEntity<ApiResponse<VocabularyFavoriteFolderDataDto>> moveFavoriteToFolder(
+            @PathVariable("wordId") String wordId,
+            @Valid @RequestBody VocabularyFavoriteFolderRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyService.setFavoriteFolder(wordId, request)));
     }
 
     @GetMapping("/study/queue")

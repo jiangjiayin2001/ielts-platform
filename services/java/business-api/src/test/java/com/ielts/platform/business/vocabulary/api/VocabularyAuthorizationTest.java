@@ -10,6 +10,8 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -48,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -599,6 +602,9 @@ class VocabularyAuthorizationTest {
         private final ConcurrentHashMap<String, VocabularyFavoriteRow> favorites = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyReviewRow> reviews = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<UUID, VocabularySettingsRow> settings = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<UUID, VocabularyFolderRow> folders = new ConcurrentHashMap<>();
+        /** (userId|wordId) -> folderId，模拟 vocab_favorites.folder_id。 */
+        private final ConcurrentHashMap<String, UUID> favoriteFolders = new ConcurrentHashMap<>();
 
         void clear() {
             words.clear();
@@ -606,6 +612,8 @@ class VocabularyAuthorizationTest {
             favorites.clear();
             reviews.clear();
             settings.clear();
+            folders.clear();
+            favoriteFolders.clear();
         }
 
         void seedWord(VocabularyWordRow word) {
@@ -761,8 +769,14 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public List<VocabularyNotebookRow> findNotebook(UUID userId, int limit) {
-            return buildNotebookEntries(userId).stream()
+        public List<VocabularyNotebookRow> findNotebook(
+                UUID userId,
+                int limit,
+                UUID folderId,
+                boolean unfiledOnly
+        ) {
+            return filterNotebook(buildNotebookEntries(userId), userId, folderId, unfiledOnly)
+                    .stream()
                     .limit(limit)
                     .map(entry -> new VocabularyNotebookRow(
                             entry.wordId(),
@@ -773,13 +787,130 @@ class VocabularyAuthorizationTest {
                             entry.stage(),
                             entry.lastReviewedAt(),
                             null,
-                            null))
+                            null,
+                            favoriteFolders.get(key(userId, entry.wordId())),
+                            folderNameOf(userId, favoriteFolders.get(key(userId, entry.wordId())))))
                     .toList();
         }
 
         @Override
-        public int countNotebook(UUID userId) {
-            return buildNotebookEntries(userId).size();
+        public int countNotebook(UUID userId, UUID folderId, boolean unfiledOnly) {
+            return filterNotebook(buildNotebookEntries(userId), userId, folderId, unfiledOnly).size();
+        }
+
+        private List<NotebookEntry> filterNotebook(
+                List<NotebookEntry> entries,
+                UUID userId,
+                UUID folderId,
+                boolean unfiledOnly
+        ) {
+            if (folderId != null) {
+                return entries.stream()
+                        .filter(entry -> folderId.equals(
+                                favoriteFolders.get(key(userId, entry.wordId()))))
+                        .toList();
+            }
+            if (unfiledOnly) {
+                return entries.stream()
+                        .filter(entry -> favoriteFolders.get(key(userId, entry.wordId())) == null)
+                        .toList();
+            }
+            return entries;
+        }
+
+        private String folderNameOf(UUID userId, UUID folderId) {
+            if (folderId == null) {
+                return null;
+            }
+            VocabularyFolderRow row = folders.get(folderId);
+            return row == null || !row.userId().equals(userId) ? null : row.name();
+        }
+
+        @Override
+        public List<VocabularyFolderSummaryRow> findFolderSummaries(UUID userId) {
+            return folders.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .sorted(Comparator
+                            .comparingInt(VocabularyFolderRow::sortOrder)
+                            .thenComparing(VocabularyFolderRow::createdAt))
+                    .map(row -> new VocabularyFolderSummaryRow(
+                            row.id(),
+                            row.name(),
+                            (int) favoriteFolders.values().stream()
+                                    .filter(row.id()::equals)
+                                    .count()))
+                    .toList();
+        }
+
+        @Override
+        public Optional<VocabularyFolderRow> findFolder(UUID userId, UUID folderId) {
+            VocabularyFolderRow row = folders.get(folderId);
+            return row != null && row.userId().equals(userId) ? Optional.of(row) : Optional.empty();
+        }
+
+        @Override
+        public boolean folderNameExists(UUID userId, String name, UUID excludeFolderId) {
+            return folders.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.id().equals(excludeFolderId))
+                    .anyMatch(row -> row.name().equalsIgnoreCase(name));
+        }
+
+        @Override
+        public int nextFolderSortOrder(UUID userId) {
+            return folders.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .mapToInt(VocabularyFolderRow::sortOrder)
+                    .max()
+                    .orElse(0) + 1;
+        }
+
+        @Override
+        public void insertFolder(VocabularyFolderRow folder) {
+            folders.put(folder.id(), folder);
+        }
+
+        @Override
+        public int updateFolderName(UUID userId, UUID folderId, String name) {
+            VocabularyFolderRow row = folders.get(folderId);
+            if (row == null || !row.userId().equals(userId)) {
+                return 0;
+            }
+            folders.put(folderId, new VocabularyFolderRow(
+                    row.id(), row.userId(), name, row.sortOrder(), row.createdAt()));
+            return 1;
+        }
+
+        @Override
+        public int deleteFolder(UUID userId, UUID folderId) {
+            VocabularyFolderRow row = folders.get(folderId);
+            if (row == null || !row.userId().equals(userId)) {
+                return 0;
+            }
+            folders.remove(folderId);
+            favoriteFolders.values().removeIf(folderId::equals);
+            return 1;
+        }
+
+        @Override
+        public int updateFavoriteFolder(UUID userId, UUID wordId, UUID folderId) {
+            String favoriteKey = key(userId, wordId);
+            if (!favorites.containsKey(favoriteKey)) {
+                return 0;
+            }
+            if (folderId == null) {
+                favoriteFolders.remove(favoriteKey);
+            } else {
+                favoriteFolders.put(favoriteKey, folderId);
+            }
+            return 1;
+        }
+
+        @Override
+        public Set<UUID> findFavoritedWordIds(UUID userId, List<UUID> wordIds) {
+            return wordIds.stream()
+                    .filter(wordId -> isFavorited(userId, wordId))
+                    .collect(java.util.stream.Collectors.toSet());
         }
 
         private List<NotebookEntry> buildNotebookEntries(UUID userId) {

@@ -7,15 +7,23 @@ import com.ielts.platform.business.vocabulary.domain.ReviewResult;
 import com.ielts.platform.business.vocabulary.domain.VocabularyException;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyScheduler;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyFolderRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookItemDto;
@@ -63,6 +71,9 @@ public class VocabularyService {
     private static final int DEFAULT_NOTEBOOK_LIMIT = 100;
     private static final int MAX_NOTEBOOK_LIMIT = 200;
     private static final int MAX_FAVORITE_NOTE_LENGTH = 200;
+    private static final int MAX_FOLDER_NAME_LENGTH = 40;
+    /** 生词本筛选里代表「未分类」的取值，与前端 chip 对应。 */
+    private static final String UNFILED_SCOPE = "none";
     private static final int MAX_ID_LENGTH = 36;
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
@@ -216,13 +227,120 @@ public class VocabularyService {
 
     /** Merged notebook (favorites + words last marked FORGOT), most recent contact first. */
     @PreAuthorize("hasRole('STUDENT')")
-    public VocabularyNotebookDataDto getNotebook(String rawLimit) {
+    public VocabularyNotebookDataDto getNotebook(String rawLimit, String rawFolderId) {
         UUID userId = requireStudentId();
         int limit = normalizeLimit(rawLimit, DEFAULT_NOTEBOOK_LIMIT, MAX_NOTEBOOK_LIMIT);
-        List<VocabularyNotebookItemDto> items = repository.findNotebook(userId, limit).stream()
+        String scope = rawFolderId == null ? "" : rawFolderId.strip();
+        UUID folderId = null;
+        boolean unfiledOnly = false;
+        if (!scope.isEmpty()) {
+            if (UNFILED_SCOPE.equalsIgnoreCase(scope)) {
+                unfiledOnly = true;
+            } else {
+                folderId = requireUuid(scope, "folderId");
+                requireFolder(userId, folderId);
+            }
+        }
+        List<VocabularyNotebookItemDto> items = repository
+                .findNotebook(userId, limit, folderId, unfiledOnly).stream()
                 .map(VocabularyService::toNotebookItemDto)
                 .toList();
-        return new VocabularyNotebookDataDto(items, repository.countNotebook(userId));
+        return new VocabularyNotebookDataDto(items, repository.countNotebook(userId, folderId, unfiledOnly));
+    }
+
+    /** 学员的全部生词分类，附带每个分类下的词数。 */
+    @PreAuthorize("hasRole('STUDENT')")
+    public VocabularyFolderListDataDto getFolders() {
+        UUID userId = requireStudentId();
+        List<VocabularyFolderDto> items = repository.findFolderSummaries(userId).stream()
+                .map(VocabularyService::toFolderDto)
+                .toList();
+        return new VocabularyFolderListDataDto(items, items.size());
+    }
+
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public VocabularyFolderDataDto createFolder(VocabularyFolderRequest request) {
+        UUID userId = requireStudentId();
+        String name = requireFolderName(request == null ? null : request.name());
+        if (repository.folderNameExists(userId, name, null)) {
+            throw VocabularyException.folderNameTaken();
+        }
+        VocabularyFolderRow row = new VocabularyFolderRow(
+                UUID.randomUUID(),
+                userId,
+                name,
+                repository.nextFolderSortOrder(userId),
+                Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        repository.insertFolder(row);
+        return new VocabularyFolderDataDto(toFolderDto(row, 0));
+    }
+
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public VocabularyFolderDataDto renameFolder(String rawFolderId, VocabularyFolderRequest request) {
+        UUID userId = requireStudentId();
+        UUID folderId = requireUuid(rawFolderId, "folderId");
+        requireFolder(userId, folderId);
+        String name = requireFolderName(request == null ? null : request.name());
+        if (repository.folderNameExists(userId, name, folderId)) {
+            throw VocabularyException.folderNameTaken();
+        }
+        repository.updateFolderName(userId, folderId, name);
+        int wordCount = repository.findFolderSummaries(userId).stream()
+                .filter(summary -> summary.id().equals(folderId))
+                .mapToInt(VocabularyFolderSummaryRow::wordCount)
+                .findFirst()
+                .orElse(0);
+        return new VocabularyFolderDataDto(new VocabularyFolderDto(folderId.toString(), name, wordCount));
+    }
+
+    /**
+     * 删除分类。收藏词不会被删掉，只是回到未分类（DB 外键 ON DELETE SET NULL 兜底）。
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public void deleteFolder(String rawFolderId) {
+        UUID userId = requireStudentId();
+        UUID folderId = requireUuid(rawFolderId, "folderId");
+        requireFolder(userId, folderId);
+        repository.deleteFolder(userId, folderId);
+    }
+
+    /**
+     * 把某个收藏词放进分类（folderId 为 null 表示移回未分类）。词还没收藏时顺手收藏，
+     * 前端「收藏并分类」只需要一个请求。
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    @Transactional
+    public VocabularyFavoriteFolderDataDto setFavoriteFolder(
+            String rawWordId,
+            VocabularyFavoriteFolderRequest request) {
+        UUID userId = requireStudentId();
+        UUID wordId = requireUuid(rawWordId, "wordId");
+        String rawFolderId = request == null ? null : request.folderId();
+        UUID folderId = rawFolderId == null || rawFolderId.isBlank()
+                ? null
+                : requireUuid(rawFolderId, "folderId");
+        String folderName = null;
+        if (folderId != null) {
+            folderName = requireFolder(userId, folderId).name();
+        }
+        repository.findWord(wordId).orElseThrow(VocabularyException::wordNotFound);
+        VocabularyFavoriteRow existing = repository.findFavorite(userId, wordId).orElse(null);
+        if (existing == null) {
+            repository.insertFavoriteIfAbsent(new VocabularyFavoriteRow(
+                    UUID.randomUUID(),
+                    userId,
+                    wordId,
+                    null,
+                    Instant.now().truncatedTo(ChronoUnit.MILLIS)));
+        }
+        repository.updateFavoriteFolder(userId, wordId, folderId);
+        return new VocabularyFavoriteFolderDataDto(
+                wordId.toString(),
+                folderId == null ? null : folderId.toString(),
+                folderName);
     }
 
     private static VocabularyItemDto toItem(VocabularyTodayRow row, boolean dueNow) {
@@ -270,7 +388,30 @@ public class VocabularyService {
                 row.source(),
                 row.stage(),
                 formatUtc(row.lastReviewedAt()),
-                masteryOf(row.state(), row.stability()));
+                masteryOf(row.state(), row.stability()),
+                row.folderId() == null ? null : row.folderId().toString(),
+                row.folderName());
+    }
+
+    private static VocabularyFolderDto toFolderDto(VocabularyFolderSummaryRow row) {
+        return new VocabularyFolderDto(row.id().toString(), row.name(), row.wordCount());
+    }
+
+    private static VocabularyFolderDto toFolderDto(VocabularyFolderRow row, int wordCount) {
+        return new VocabularyFolderDto(row.id().toString(), row.name(), wordCount);
+    }
+
+    /** 分类名校验：先裁剪首尾空格，再看长度，避免多敲一个空格被判为非法。 */
+    private static String requireFolderName(String rawName) {
+        String name = rawName == null ? "" : rawName.strip();
+        if (name.isEmpty() || name.length() > MAX_FOLDER_NAME_LENGTH) {
+            throw VocabularyException.folderNameInvalid();
+        }
+        return name;
+    }
+
+    private VocabularyFolderRow requireFolder(UUID userId, UUID folderId) {
+        return repository.findFolder(userId, folderId).orElseThrow(VocabularyException::folderNotFound);
     }
 
     /** Mastery bucket shared by the notebook and the library: NEW / LEARNING / MASTERED. */
