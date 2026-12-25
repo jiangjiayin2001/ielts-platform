@@ -195,6 +195,10 @@ public class VocabularyStudyService {
                 current, rating, elapsedDays, settings.targetRetention());
         double intervalDays = result.intervalDays();
         Instant dueAt = now.plusMillis(Math.round(intervalDays * MILLIS_PER_DAY));
+        // 「答错次数」独立于 FSRS 的 lapses：新词第一次答错在 FSRS 里不算遗忘（lapses 仍为 0），
+        // 但对学员来说就是错了一次，所以每次评 AGAIN 都记一次，供复习队列加权。
+        int wrongCount = (existing == null ? 0 : existing.wrongCount())
+                + (rating == FsrsRating.AGAIN ? 1 : 0);
         VocabularyReviewRow row = new VocabularyReviewRow(
                 existing == null ? UUID.randomUUID() : existing.id(),
                 userId,
@@ -204,6 +208,7 @@ public class VocabularyStudyService {
                 result.next().difficulty(),
                 result.next().reps(),
                 result.next().lapses(),
+                wrongCount,
                 now,
                 dueAt,
                 existing == null ? now : existing.createdAt(),

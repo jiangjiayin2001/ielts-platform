@@ -163,6 +163,7 @@
             <arg column="difficulty" javaType="_double" jdbcType="DOUBLE" name="difficulty"/>
             <arg column="reps" javaType="_int" jdbcType="INTEGER" name="reps"/>
             <arg column="lapses" javaType="_int" jdbcType="INTEGER" name="lapses"/>
+            <arg column="wrong_count" javaType="_int" jdbcType="INTEGER" name="wrongCount"/>
             <arg column="last_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewAt"/>
             <arg column="due_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="dueAt"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
@@ -320,8 +321,8 @@
 
     <!--
       每日复习抽词：只从「学过的词」里抽（有 FSRS 复习记录的行），今天到期的排最前；
-      同一档里按「答错过几次」分层（lapses 越多越靠前，限量抽样时错过的词更容易被抽到）；
-      同档内用「当天种子」打散——同一天刷新多次顺序一致，不会每次换一批。
+      同一档里按「答错过几次」（wrong_count，含新词第一次答错）分层，错得越多越靠前，
+      限量抽样时错过的词更容易被抽到；同档内用「当天种子」打散——同一天刷新多次顺序一致。
     -->
     <select id="selectReviewWords" resultMap="VocabularyStudyWordResultMap">
         SELECT
@@ -335,8 +336,8 @@
         ORDER BY
             CASE WHEN rv.due_at IS NOT NULL AND rv.due_at &lt;= #{now, jdbcType=TIMESTAMP}
                  THEN 0 ELSE 1 END ASC,
-            CASE WHEN rv.lapses &gt;= 2 THEN 0
-                 WHEN rv.lapses = 1 THEN 1
+            CASE WHEN rv.wrong_count &gt;= 2 THEN 0
+                 WHEN rv.wrong_count = 1 THEN 1
                  ELSE 2 END ASC,
             RAND(#{seed, jdbcType=BIGINT})
         LIMIT #{limit, jdbcType=INTEGER}
@@ -643,7 +644,7 @@
     <select id="selectReview" resultMap="VocabularyReviewResultMap">
         SELECT
             r.id, r.user_id, r.word_id, r.state, r.stability, r.difficulty, r.reps, r.lapses,
-            r.last_review_at, r.due_at, r.created_at, r.updated_at
+            r.wrong_count, r.last_review_at, r.due_at, r.created_at, r.updated_at
         FROM vocab_reviews r
         WHERE r.user_id = #{userId, jdbcType=CHAR}
           AND r.word_id = #{wordId, jdbcType=CHAR}
@@ -651,7 +652,7 @@
 
     <insert id="upsertReview">
         INSERT INTO vocab_reviews
-            (id, user_id, word_id, state, stability, difficulty, reps, lapses,
+            (id, user_id, word_id, state, stability, difficulty, reps, lapses, wrong_count,
              last_review_at, due_at, created_at, updated_at)
         VALUES
             (#{id, jdbcType=CHAR},
@@ -662,6 +663,7 @@
              #{difficulty, jdbcType=DOUBLE},
              #{reps, jdbcType=INTEGER},
              #{lapses, jdbcType=INTEGER},
+             #{wrongCount, jdbcType=INTEGER},
              #{lastReviewAt, jdbcType=TIMESTAMP},
              #{dueAt, jdbcType=TIMESTAMP},
              #{createdAt, jdbcType=TIMESTAMP},
@@ -672,6 +674,7 @@
             difficulty = #{difficulty, jdbcType=DOUBLE},
             reps = #{reps, jdbcType=INTEGER},
             lapses = #{lapses, jdbcType=INTEGER},
+            wrong_count = #{wrongCount, jdbcType=INTEGER},
             last_review_at = #{lastReviewAt, jdbcType=TIMESTAMP},
             due_at = #{dueAt, jdbcType=TIMESTAMP},
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}

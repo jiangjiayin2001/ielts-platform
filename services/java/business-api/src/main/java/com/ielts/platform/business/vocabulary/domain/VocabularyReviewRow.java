@@ -13,6 +13,12 @@ public record VocabularyReviewRow(
         double difficulty,
         int reps,
         int lapses,
+        /**
+         * 学员对这个词「答错过」的总次数：每次评 AGAIN 就加一，新词第一次答错也算。
+         * FSRS 的 {@code lapses} 只统计「已记住的词又忘了」，新词第一次错不计入，
+         * 所以复习队列的错词加权用这个字段，口径才对得上学员看到的「错过 N 次」。
+         */
+        int wrongCount,
         Instant lastReviewAt,
         Instant dueAt,
         Instant createdAt,

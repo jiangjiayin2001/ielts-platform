@@ -464,7 +464,7 @@ class VocabularyAuthorizationTest {
                 .andExpect(status().isBadRequest());
     }
 
-    /** 答错过的词（lapses>0）即使今天不到期，也要排在没答错过的词前面，限量抽样时优先被抽到。 */
+    /** 答错过的词（wrong_count>0）即使今天不到期，也要排在没答错过的词前面，限量抽样时优先被抽到。 */
     @Test
     void reviewQueuePutsForgottenWordsFirst() throws Exception {
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
@@ -472,7 +472,7 @@ class VocabularyAuthorizationTest {
         fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
         studyAnswer(WORD_ONE_ID, "GOOD");
         studyAnswer(WORD_THREE_ID, "GOOD");
-        // climate 先错两次，再答对一次：lapses 累积到 2，但下次到期在未来。
+        // climate 先错两次，再答对一次：wrong_count 累积到 2（FSRS lapses 只到 1），下次到期在未来。
         studyAnswer(WORD_TWO_ID, "AGAIN");
         studyAnswer(WORD_TWO_ID, "AGAIN");
         studyAnswer(WORD_TWO_ID, "GOOD");
@@ -497,6 +497,29 @@ class VocabularyAuthorizationTest {
         assertThat(fullItems).hasSize(3);
         assertThat(fullItems.get(0).get("word")).isEqualTo("climate");
         assertThat((Integer) fullJson.read("$.data.learnedCount")).isEqualTo(3);
+    }
+
+    /** 新词第一次答错（FSRS lapses 仍为 0）也要算「错过一次」，复习时排在没错过的词前面。 */
+    @Test
+    void reviewQueueCountsSingleMistakeOnNewWord() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
+        studyAnswer(WORD_ONE_ID, "GOOD");
+        studyAnswer(WORD_THREE_ID, "GOOD");
+        // climate 是全新词，只错了一次就答对：lapses 还是 0，但 wrong_count = 1；下次到期在未来。
+        studyAnswer(WORD_TWO_ID, "AGAIN");
+        studyAnswer(WORD_TWO_ID, "GOOD");
+
+        MvcResult limited = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/study/review/queue?limit=1",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext limitedJson = JsonPath.parse(limited.getResponse().getContentAsString());
+        List<Map<String, Object>> limitedItems = limitedJson.read("$.data.items");
+        assertThat(limitedItems).hasSize(1);
+        assertThat(limitedItems.get(0).get("word")).isEqualTo("climate");
     }
 
     @Test
@@ -1132,7 +1155,7 @@ class VocabularyAuthorizationTest {
                     .filter(row -> words.containsKey(row.wordId()))
                     .sorted(Comparator
                             .comparing((VocabularyReviewRow row) -> row.dueAt().isAfter(now))
-                            .thenComparingInt(row -> row.lapses() >= 2 ? 0 : row.lapses() == 1 ? 1 : 2)
+                            .thenComparingInt(row -> row.wrongCount() >= 2 ? 0 : row.wrongCount() == 1 ? 1 : 2)
                             .thenComparing(row -> words.get(row.wordId()).word()))
                     .limit(limit)
                     .map(row -> toStudyWord(words.get(row.wordId()), row))

@@ -495,6 +495,108 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
   })
 
+  it('答错的词换题型插回队列后面，直到答对才算过关', async () => {
+    stubRandom(0)
+    const items = [
+      makeItem(),
+      makeItem({ wordId: 'word-2', word: 'climate', meaningCn: '气候' }),
+      makeItem({ wordId: 'word-3', word: 'society', meaningCn: '社会' }),
+    ]
+    const { scenario } = setupFetch(items)
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 第 1 张 benefit 看义选词选错：给提示，评「记得」也不算过关，词会插回队列。
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="study-retry-hint"]').text()).toContain('再考一次')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 4 张')
+    expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(0)
+
+    // 第 2 张 climate 拼写答对过关，不插回。
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('climate')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 4 张')
+
+    // 第 3 张 society 单词卡翻面评「记得」。
+    await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    // 第 4 张是 benefit 的重练卡：带「再练一次」标记，题型换成拼写。
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 4 / 4 张')
+    expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-spelling"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-finished"]')).toHaveLength(1)
+    expect(scenario.answerBodies).toHaveLength(4)
+    expect(scenario.answerBodies[3]).toMatchObject({
+      wordId: 'word-1',
+      rating: 'GOOD',
+      mode: 'SPELLING',
+    })
+    // 答对率按实际答题次数算：4 次里错 1 次。
+    expect(wrapper.get('[data-testid="study-accuracy"]').text()).toContain('今日答对率 75%')
+  })
+
+  it('重练卡再答错会继续换题型插回，直到答对才结束', async () => {
+    stubRandom(0)
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    // 只剩一个词时重练卡紧接在后面，换成拼写题。
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 2 张')
+    expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('benifit')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答错了')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    // 第二次答错：再插回一张，题型换成单词卡。
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 3 张')
+    expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-finished"]')).toHaveLength(1)
+    expect(scenario.answerBodies).toHaveLength(3)
+  })
+
+  it('复习模式答错同样当场重练，本轮张数随之增加', async () => {
+    stubRandom(0)
+    const { scenario } = setupFetch([makeItem({ isNew: false })])
+    const wrapper = mount(VocabularyView, {
+      props: { mode: 'review' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    await wrapper.get('[data-testid="rating-AGAIN"]').trigger('click')
+    await flushPromises()
+
+    expect(scenario.answerBodies[0]).toMatchObject({ wordId: 'word-1', rating: 'AGAIN' })
+    expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain(
+      '本轮已复习 1 / 2 张',
+    )
+    expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(1)
+  })
+
   it('单词卡模式：翻面前不显示评分，翻面后展示释义、例句与搭配', async () => {
     stubRandom(0.6)
     const { scenario } = setupFetch([makeItem()])

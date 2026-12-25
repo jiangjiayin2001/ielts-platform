@@ -180,6 +180,7 @@ public interface VocabularyMapper {
             @Param("difficulty") double difficulty,
             @Param("reps") int reps,
             @Param("lapses") int lapses,
+            @Param("wrongCount") int wrongCount,
             @Param("lastReviewAt") Instant lastReviewAt,
             @Param("dueAt") Instant dueAt,
             @Param("createdAt") Instant createdAt,

@@ -173,12 +173,32 @@ class VocabularyStudyServiceTest {
         assertThat(saved.stability()).isCloseTo(3.173, within(1e-6));
         assertThat(saved.reps()).isEqualTo(1);
         assertThat(saved.lapses()).isZero();
+        assertThat(saved.wrongCount()).isZero();
         assertThat(saved.lastReviewAt()).isEqualTo(saved.updatedAt());
         assertThat(saved.dueAt()).isBetween(
                 before.plus(Duration.ofDays(3)), after.plus(Duration.ofDays(3)));
         assertThat(data.state()).isEqualTo(FsrsState.LEARNING);
         assertThat(data.intervalDays()).isEqualTo(3);
         assertThat(data.dueAt()).endsWith("Z");
+    }
+
+    @Test
+    @DisplayName("answer AGAIN on a brand-new word counts one wrong answer even though FSRS lapses stays zero")
+    void answerAgainOnNewWordIncrementsWrongCount() {
+        when(repository.findWord(NEW_WORD_ID))
+                .thenReturn(Optional.of(wordRow(NEW_WORD_ID, "benefit")));
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(15, 0.9)));
+        when(repository.findReview(STUDENT_ID, NEW_WORD_ID)).thenReturn(Optional.empty());
+
+        service.answer(new VocabularyAnswerRequest(
+                NEW_WORD_ID.toString(), "AGAIN", "MEANING_CHOICE", 1200));
+
+        ArgumentCaptor<VocabularyReviewRow> captor =
+                ArgumentCaptor.forClass(VocabularyReviewRow.class);
+        verify(repository).upsertReview(captor.capture());
+        VocabularyReviewRow saved = captor.getValue();
+        assertThat(saved.lapses()).isZero();
+        assertThat(saved.wrongCount()).isEqualTo(1);
     }
 
     @Test
@@ -197,6 +217,7 @@ class VocabularyStudyServiceTest {
                         5.0,
                         4,
                         0,
+                        1,
                         Instant.now().minus(Duration.ofDays(2)),
                         Instant.now().minus(Duration.ofHours(1)),
                         Instant.parse("2026-12-01T00:00:00Z"),
@@ -212,6 +233,7 @@ class VocabularyStudyServiceTest {
         assertThat(saved.id()).isEqualTo(EXISTING_REVIEW_ID);
         assertThat(saved.state()).isEqualTo(FsrsState.RELEARNING);
         assertThat(saved.lapses()).isEqualTo(1);
+        assertThat(saved.wrongCount()).isEqualTo(2);
         assertThat(saved.reps()).isEqualTo(5);
         assertThat(saved.stability()).isLessThan(10.0);
         assertThat(saved.dueAt()).isEqualTo(saved.updatedAt());

@@ -231,6 +231,7 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
                 review.difficulty(),
                 review.reps(),
                 review.lapses(),
+                review.wrongCount(),
                 review.lastReviewAt(),
                 review.dueAt(),
                 review.createdAt(),

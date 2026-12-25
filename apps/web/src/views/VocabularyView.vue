@@ -55,6 +55,8 @@ const RETENTION_OPTIONS = [0.8, 0.85, 0.9, 0.95]
 const NEW_PER_DAY_PRESETS = [10, 20, 50, 100, 150, 200]
 const MIN_NEW_PER_DAY = 5
 const MAX_NEW_PER_DAY = 200
+/** 答错的词隔几张卡再考一次（百词斩式过关）：错一次就多练一次，换题型直到答对。 */
+const RETRY_GAP = 3
 
 function emptyStats(): VocabularyStatsData {
   return {
@@ -87,7 +89,10 @@ const spellingChecked = ref(false)
 const spellingCorrect = ref<boolean | null>(null)
 const revealed = ref(false)
 const cardStartedAt = ref(Date.now())
-const modeOffset = ref(0)
+/** 每张卡（按下标）对应的题型，加载队列时排好；答错插回来的重练卡会换一个题型。 */
+const cardModes = ref<VocabularyStudyMode[]>([])
+/** 本次学习里答错过、还没重练答对的词；重练卡上会显示「再练一次」。 */
+const retryWordIds = ref<string[]>([])
 const answeredCount = ref(0)
 const correctCount = ref(0)
 const settingsOpen = ref(false)
@@ -140,19 +145,29 @@ const isFinished = computed(
   () => !isLoading.value && !loadError.value && currentIndex.value >= items.value.length,
 )
 
-const availableModes = computed<VocabularyStudyMode[]>(() => {
-  const item = currentItem.value
-  if (!item) return []
+/** 这个词能出哪些题型：有发音就多一种「听音辨词」。 */
+function modesFor(item: VocabularyStudyItem): VocabularyStudyMode[] {
   const modes: VocabularyStudyMode[] = ['MEANING_CHOICE']
   if (hasAudio(item)) modes.push('LISTEN_CHOICE')
   modes.push('SPELLING', 'FLASHCARD')
   return modes
-})
+}
 
-const currentMode = computed<VocabularyStudyMode>(() => {
-  const modes = availableModes.value
-  if (modes.length === 0) return 'FLASHCARD'
-  return modes[(currentIndex.value + modeOffset.value) % modes.length] ?? 'FLASHCARD'
+/** 换一个题型重练：取当前题型后面的下一种，到末尾再绕回开头。 */
+function nextModeFor(item: VocabularyStudyItem, used: VocabularyStudyMode): VocabularyStudyMode {
+  const modes = modesFor(item)
+  const nextIndex = (modes.indexOf(used) + 1) % modes.length
+  return modes[nextIndex] ?? 'FLASHCARD'
+}
+
+const currentMode = computed<VocabularyStudyMode>(
+  () => cardModes.value[currentIndex.value] ?? 'FLASHCARD',
+)
+
+/** 当前这张是不是刚才答错、现在重练的卡。 */
+const isRetryCard = computed(() => {
+  const item = currentItem.value
+  return Boolean(item && retryWordIds.value.includes(item.wordId))
 })
 
 const currentModeLabel = computed(() => MODE_LABELS[currentMode.value])
@@ -359,7 +374,13 @@ async function loadQueue(): Promise<void> {
     currentIndex.value = 0
     answeredCount.value = 0
     correctCount.value = 0
-    modeOffset.value = Math.floor(Math.random() * MODE_ORDER.length)
+    retryWordIds.value = []
+    // 第一个词随机轮换一种题型，后面的词按各自可用题型顺延，让整轮题型分布均匀。
+    const offset = Math.floor(Math.random() * MODE_ORDER.length)
+    cardModes.value = items.value.map((item, index) => {
+      const modes = modesFor(item)
+      return modes[(index + offset) % modes.length] ?? 'FLASHCARD'
+    })
     resetCardState()
   } catch (error) {
     loadError.value = toErrorMessage(error)
@@ -402,6 +423,19 @@ function playAudio(): void {
   if (canSpeak.value) speakEnglishWord(item.word)
 }
 
+/**
+ * 答错的词当场重练（百词斩式过关）：把这张卡复制一份插到后面第 RETRY_GAP 张之后，换一种题型，
+ * 直到答对为止；答对后从重练名单里移除，卡片上的「再练一次」标记随之消失。
+ */
+function scheduleRetry(item: VocabularyStudyItem, usedMode: VocabularyStudyMode): void {
+  const insertAt = Math.min(currentIndex.value + 1 + RETRY_GAP, items.value.length)
+  items.value.splice(insertAt, 0, { ...item })
+  cardModes.value.splice(insertAt, 0, nextModeFor(item, usedMode))
+  if (!retryWordIds.value.includes(item.wordId)) {
+    retryWordIds.value = [...retryWordIds.value, item.wordId]
+  }
+}
+
 async function submitRating(rating: FsrsRating): Promise<void> {
   const item = currentItem.value
   if (!item || isSubmitting.value || !hasAnswered.value) return
@@ -412,10 +446,18 @@ async function submitRating(rating: FsrsRating): Promise<void> {
   const elapsedMs = Math.max(0, Date.now() - cardStartedAt.value)
   const correct =
     mode === 'FLASHCARD' ? rating === 'GOOD' || rating === 'EASY' : selectedCorrect.value
+  // 客观答错、或自己点了「忘了」，都算没过关，稍后换题型再练一次。
+  const needsRetry =
+    mode === 'FLASHCARD' ? rating === 'AGAIN' : !selectedCorrect.value || rating === 'AGAIN'
   try {
     await answerVocabularyStudy({ wordId: item.wordId, rating, mode, elapsedMs })
     answeredCount.value += 1
     if (correct) correctCount.value += 1
+    if (needsRetry) {
+      scheduleRetry(item, mode)
+    } else {
+      retryWordIds.value = retryWordIds.value.filter((id) => id !== item.wordId)
+    }
     currentIndex.value += 1
     resetCardState()
     await refreshStats()
@@ -659,6 +701,13 @@ onBeforeUnmount(() => {
             <span v-if="currentItem.cefr" class="study-card__badge study-card__badge--soft">
               难度 {{ currentItem.cefr }}
             </span>
+            <span
+              v-if="isRetryCard"
+              class="study-card__badge study-card__badge--retry"
+              data-testid="study-retry-badge"
+            >
+              再练一次
+            </span>
             <span class="study-card__counter" data-testid="study-counter">
               第 {{ currentIndex + 1 }} / {{ items.length }} 张
             </span>
@@ -884,6 +933,9 @@ onBeforeUnmount(() => {
             data-testid="study-feedback"
           >
             <p class="study-feedback__result">{{ selectedCorrect ? '答对了' : '答错了' }}</p>
+            <p v-if="!selectedCorrect" class="study-feedback__retry" data-testid="study-retry-hint">
+              这个词稍后会换一种题型再考一次
+            </p>
             <p class="study-feedback__meaning">
               {{ currentItem.word }} · {{ currentItem.meaningCn }}
             </p>
@@ -1265,6 +1317,12 @@ onBeforeUnmount(() => {
   background: var(--color-surface-muted);
 }
 
+/* 答错后重新出现的重练卡标记。 */
+.study-card__badge--retry {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
 .study-card__counter {
   margin-left: auto;
   color: var(--color-text-subtle);
@@ -1620,6 +1678,14 @@ onBeforeUnmount(() => {
 
 .study-feedback--wrong .study-feedback__result {
   color: var(--color-danger);
+}
+
+/* 答错后的提醒：这个词稍后会换题型再考一次，让学员知道还没过关。 */
+.study-feedback__retry {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .study-feedback__meaning {

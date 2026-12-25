@@ -18,6 +18,9 @@
   --color-success-soft: #ecfdf3;
   --color-success-border: rgba(22, 101, 52, 0.2);
   --color-danger-border: rgba(185, 28, 28, 0.2);
+  /* 提醒色：答错后需要重练的标记，比红色温和。 */
+  --color-warning: #b45309;
+  --color-warning-soft: #fff7e6;
   --color-backdrop: rgba(15, 23, 42, 0.45);
   --radius-sm: 0.5rem;
   --radius-md: 0.85rem;
