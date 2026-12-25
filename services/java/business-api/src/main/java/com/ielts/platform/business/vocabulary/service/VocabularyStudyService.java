@@ -91,9 +91,9 @@ public class VocabularyStudyService {
     @PreAuthorize("hasRole('STUDENT')")
     public VocabularyQueueDataDto getQueue(String rawLimit) {
         UUID userId = requireStudentId();
-        int limit = normalizeQueueLimit(rawLimit);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularySettingsRow settings = settingsOf(userId);
+        int limit = normalizeQueueLimit(rawLimit, settings.newPerDay());
 
         List<VocabularyStudyWordRow> dueRows = repository.findDueReviewWords(userId, now, limit);
         int remaining = limit - dueRows.size();
@@ -247,7 +247,10 @@ public class VocabularyStudyService {
         Instant endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant();
         VocabularySettingsRow settings = settingsOf(userId);
 
-        int totalWords = repository.countTotalWords();
+        // 「词库总词数」必须跟着当前词书走，否则学员选了 60 词的词书，统计里却显示全库 1.4 万词，
+        // 未学数量会虚高到离谱。已学超出当前词书（换过词书）时按 0 兜底。
+        UUID bookId = repository.findEffectiveBookId(userId).orElse(null);
+        int totalWords = (int) repository.countLibraryWords(null, null, null, bookId);
         int learned = repository.countReviews(userId);
         int mastered = repository.countMasteredReviews(userId);
         int dueToday = repository.countDueReviews(userId, now);
@@ -509,7 +512,7 @@ public class VocabularyStudyService {
     private static VocabularyStudyMode parseMode(String raw) {
         VocabularyStudyMode mode = VocabularyStudyMode.fromCode(raw);
         if (mode == null) {
-            throw VocabularyException.ratingInvalid();
+            throw VocabularyException.studyModeInvalid();
         }
         return mode;
     }
@@ -547,8 +550,16 @@ public class VocabularyStudyService {
     }
 
     private static int normalizeQueueLimit(String rawLimit) {
+        return normalizeQueueLimit(rawLimit, DEFAULT_QUEUE_LIMIT);
+    }
+
+    /**
+     * 未显式传 {@code limit} 时，队列容量跟随学员的「每日新词」目标，否则把每日目标设成 50/100/200
+     * 的学员会被默认的 20 条卡住，永远学不完当天的量。
+     */
+    private static int normalizeQueueLimit(String rawLimit, int fallbackLimit) {
         if (rawLimit == null || rawLimit.isBlank()) {
-            return DEFAULT_QUEUE_LIMIT;
+            return Math.min(MAX_QUEUE_LIMIT, Math.max(DEFAULT_QUEUE_LIMIT, fallbackLimit));
         }
         int parsed;
         try {

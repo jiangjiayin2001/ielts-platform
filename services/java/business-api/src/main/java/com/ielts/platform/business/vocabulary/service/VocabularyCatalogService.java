@@ -4,6 +4,7 @@ import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyException;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.dto.VocabularyBookDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyBookListDataDto;
@@ -60,8 +61,7 @@ public class VocabularyCatalogService {
     public VocabularyBookListDataDto selectBook(String rawBookId) {
         UUID userId = requireStudentId();
         UUID bookId = parseUuid(rawBookId);
-        repository.findBookId(bookId).orElseThrow(() -> AuthException.validation(
-                "bookId", "该词书不存在，请刷新后重试。"));
+        repository.findBookId(bookId).orElseThrow(VocabularyException::bookNotFound);
         repository.updateSelectedBook(userId, bookId);
         return booksOf(userId);
     }

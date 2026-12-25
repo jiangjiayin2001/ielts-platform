@@ -6,6 +6,8 @@ public final class VocabularyErrorCodes {
     public static final String WORD_NOT_FOUND = "VOCAB_WORD_NOT_FOUND";
     public static final String STUDY_WORD_NOT_FOUND = "VOCABULARY_WORD_NOT_FOUND";
     public static final String RATING_INVALID = "VOCABULARY_RATING_INVALID";
+    public static final String STUDY_MODE_INVALID = "VOCABULARY_STUDY_MODE_INVALID";
+    public static final String BOOK_NOT_FOUND = "VOCABULARY_BOOK_NOT_FOUND";
     public static final String ADMIN_WORD_NOT_FOUND = "ADMIN_VOCAB_WORD_NOT_FOUND";
     public static final String ADMIN_WORD_EXISTS = "ADMIN_VOCAB_WORD_EXISTS";
     public static final String FOLDER_NOT_FOUND = "VOCABULARY_FOLDER_NOT_FOUND";
@@ -16,6 +18,8 @@ public final class VocabularyErrorCodes {
 
     public static final String MESSAGE_WORD_NOT_FOUND = "The word does not exist.";
     public static final String MESSAGE_RATING_INVALID = "The rating or study mode is invalid.";
+    public static final String MESSAGE_STUDY_MODE_INVALID = "The study mode is invalid.";
+    public static final String MESSAGE_BOOK_NOT_FOUND = "该词书不存在，请刷新后重试。";
     public static final String MESSAGE_ADMIN_WORD_NOT_FOUND = "The word does not exist.";
     public static final String MESSAGE_ADMIN_WORD_EXISTS = "A word with the same spelling already exists.";
     public static final String MESSAGE_FOLDER_NOT_FOUND = "这个生词分类不存在或已被删除";

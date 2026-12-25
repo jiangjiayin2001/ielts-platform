@@ -399,7 +399,12 @@ onMounted(() => {
               </p>
             </div>
             <p class="notebook-item__meta">
-              阶段 {{ item.stage }} / 5 · 最近学习 {{ formatDateTime(item.lastReviewedAt) }}
+              阶段 {{ item.stage }} / 5 ·
+              {{
+                item.lastReviewedAt
+                  ? `最近学习 ${formatDateTime(item.lastReviewedAt)}`
+                  : '还没开始学'
+              }}
             </p>
           </div>
 

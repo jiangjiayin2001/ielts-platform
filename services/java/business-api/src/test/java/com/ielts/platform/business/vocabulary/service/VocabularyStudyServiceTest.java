@@ -61,6 +61,7 @@ class VocabularyStudyServiceTest {
     private static final UUID DUE_WORD_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
     private static final UUID NEW_WORD_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID EXISTING_REVIEW_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private static final UUID BOOK_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
 
     private VocabularyRepository repository;
     private VocabularyStudyService service;
@@ -124,6 +125,27 @@ class VocabularyStudyServiceTest {
         assertThat(data.items()).isEmpty();
         assertThat(data.newCount()).isZero();
         verify(repository, never()).findNewStudyWords(any(), anyInt(), any());
+    }
+
+    @Test
+    @DisplayName("queue without an explicit limit follows the learner's daily goal instead of a hard-coded 20")
+    void queueDefaultLimitFollowsDailyGoal() {
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(50, 0.9)));
+        when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
+        when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(0);
+        when(repository.findDueReviewWords(eq(STUDENT_ID), any(), eq(50))).thenReturn(List.of());
+        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(0);
+        when(repository.findNewStudyWords(STUDENT_ID, 50, null)).thenReturn(List.of(
+                studyRow(NEW_WORD_ID, "benefit", null, null, null)));
+        when(repository.findDistractors(eq(NEW_WORD_ID), any(), any(), eq(3)))
+                .thenReturn(distractors());
+        when(repository.findTagNamesByWordIds(any())).thenReturn(Map.of());
+
+        VocabularyQueueDataDto data = service.getQueue(null);
+
+        assertThat(data.dailyNewLimit()).isEqualTo(50);
+        verify(repository).findDueReviewWords(eq(STUDENT_ID), any(), eq(50));
+        verify(repository).findNewStudyWords(STUDENT_ID, 50, null);
     }
 
     @Test
@@ -259,7 +281,7 @@ class VocabularyStudyServiceTest {
     }
 
     @Test
-    @DisplayName("answer rejects an invalid rating or mode with 400 VOCABULARY_RATING_INVALID")
+    @DisplayName("answer rejects an invalid rating with VOCABULARY_RATING_INVALID and a bad mode with VOCABULARY_STUDY_MODE_INVALID")
     void answerInvalidRatingOrModeReturns400() {
         assertThatThrownBy(() -> service.answer(new VocabularyAnswerRequest(
                 NEW_WORD_ID.toString(), "MAYBE", "MEANING_CHOICE", 100)))
@@ -275,7 +297,7 @@ class VocabularyStudyServiceTest {
                 NEW_WORD_ID.toString(), "GOOD", "TELEPATHY", 100)))
                 .isInstanceOf(VocabularyException.class)
                 .satisfies(ex -> assertThat(((VocabularyException) ex).code())
-                        .isEqualTo(VocabularyErrorCodes.RATING_INVALID));
+                        .isEqualTo(VocabularyErrorCodes.STUDY_MODE_INVALID));
         verify(repository, never()).findWord(any());
     }
 
@@ -286,7 +308,8 @@ class VocabularyStudyServiceTest {
         Instant todayNoon = today.atTime(12, 0).toInstant(ZoneOffset.UTC);
         when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(20, 0.85)));
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
-        when(repository.countTotalWords()).thenReturn(100);
+        when(repository.findEffectiveBookId(STUDENT_ID)).thenReturn(Optional.of(BOOK_ID));
+        when(repository.countLibraryWords(null, null, null, BOOK_ID)).thenReturn(100L);
         when(repository.countReviews(STUDENT_ID)).thenReturn(10);
         when(repository.countMasteredReviews(STUDENT_ID)).thenReturn(4);
         when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(3);

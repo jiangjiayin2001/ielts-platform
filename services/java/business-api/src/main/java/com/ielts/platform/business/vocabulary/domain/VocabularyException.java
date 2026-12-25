@@ -42,6 +42,20 @@ public final class VocabularyException extends RuntimeException {
                 VocabularyErrorCodes.MESSAGE_RATING_INVALID, List.of());
     }
 
+    /** 题型代码不认识时单独报错，避免把「题型错了」误报成「评分非法」。 */
+    public static VocabularyException studyModeInvalid() {
+        return new VocabularyException(HttpStatus.BAD_REQUEST,
+                VocabularyErrorCodes.STUDY_MODE_INVALID,
+                VocabularyErrorCodes.MESSAGE_STUDY_MODE_INVALID, List.of());
+    }
+
+    /** 学员切到一本不存在的词书：按资源不存在返回 404。 */
+    public static VocabularyException bookNotFound() {
+        return new VocabularyException(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.BOOK_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_BOOK_NOT_FOUND, List.of());
+    }
+
     /**
      * 生词本分类不存在，或不属于当前学员。两种情况共用 404，避免泄露别人有哪些分类。
      */

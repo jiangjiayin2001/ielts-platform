@@ -528,7 +528,8 @@
             w.example_translation,
             'FAVORITE' AS source,
             COALESCE(p.stage, 0) AS stage,
-            f.created_at AS touched_at,
+            rv.last_review_at AS touched_at,
+            f.created_at AS favorited_at,
             rv.state AS state,
             rv.stability AS stability,
             f.folder_id AS folder_id
@@ -578,7 +579,7 @@
         LEFT JOIN vocab_folders fd ON fd.id = t.folder_id
         <include refid="Notebook_Filter"/>
         GROUP BY t.word_id, t.word, t.phonetic, t.meaning_zh
-        ORDER BY last_reviewed_at DESC, t.word ASC, t.word_id ASC
+        ORDER BY COALESCE(MAX(t.touched_at), MAX(t.favorited_at)) DESC, t.word ASC, t.word_id ASC
         LIMIT #{limit, jdbcType=INTEGER}
     </select>
 

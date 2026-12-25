@@ -32,7 +32,10 @@ interface ChoiceOption {
   label: string
 }
 
-const QUEUE_LIMIT = 20
+/** 一次拉多少张卡：至少 20，跟着每日新词目标走，单次请求上限与后端一致（100）。 */
+const MIN_QUEUE_LIMIT = 20
+const MAX_QUEUE_LIMIT = 100
+const REVIEW_QUEUE_LIMIT = 20
 const MODE_ORDER: VocabularyStudyMode[] = [
   'MEANING_CHOICE',
   'LISTEN_CHOICE',
@@ -345,16 +348,53 @@ function onBookChanged(): void {
   void loadQueue()
 }
 
+/** 队列容量：至少 20 张，随每日新词目标放大，单次不超过后端上限 100。 */
+function queueLimit(newPerDay: number): number {
+  return Math.min(MAX_QUEUE_LIMIT, Math.max(MIN_QUEUE_LIMIT, newPerDay))
+}
+
+/**
+ * 一批学完但今天还没达到目标（每日 50/100/200 词时一批拉不完）就自动补下一批，
+ * 这样「今日任务完成」只在真的学完当天目标后出现，而不是学到 20 个就结束。
+ */
+async function loadMoreIfNeeded(): Promise<void> {
+  if (isReviewMode.value) return
+  const seen = new Set(items.value.map((item) => item.wordId))
+  try {
+    const queue = await getVocabularyStudyQueue(queueLimit(settings.value.newPerDay))
+    const fresh = (queue.items ?? []).filter((item) => !seen.has(item.wordId))
+    if (fresh.length === 0) return
+    const offset = Math.floor(Math.random() * MODE_ORDER.length)
+    fresh.forEach((item, index) => {
+      items.value.push(item)
+      const modes = modesFor(item)
+      cardModes.value.push(modes[(index + offset) % modes.length] ?? 'FLASHCARD')
+    })
+    const added = fresh.filter((item) => item.favorited).map((item) => item.wordId)
+    if (added.length > 0) {
+      favoritedIds.value = [...new Set([...favoritedIds.value, ...added])]
+    }
+  } catch {
+    // 补批失败不打断本轮：用户还能点「再复习一轮」重新拉取。
+  }
+}
+
 async function loadQueue(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
   actionError.value = ''
   try {
     const reviewMode = isReviewMode.value
-    const [queue, statsData, settingsData] = await Promise.all([
-      reviewMode ? getVocabularyReviewQueue(QUEUE_LIMIT) : getVocabularyStudyQueue(QUEUE_LIMIT),
+    const settingsData = await getVocabularySettings()
+    settings.value = settingsData
+    settingsForm.value = {
+      newPerDay: settingsData.newPerDay,
+      targetRetention: settingsData.targetRetention,
+    }
+    const limit = reviewMode ? REVIEW_QUEUE_LIMIT : queueLimit(settingsData.newPerDay)
+    const [queue, statsData] = await Promise.all([
+      reviewMode ? getVocabularyReviewQueue(limit) : getVocabularyStudyQueue(limit),
       getVocabularyStats(),
-      getVocabularySettings(),
     ])
     items.value = queue.items ?? []
     reviewMeta.value =
@@ -365,11 +405,6 @@ async function loadQueue(): Promise<void> {
       .filter((item) => item.favorited)
       .map((item) => item.wordId)
     stats.value = statsData
-    settings.value = settingsData
-    settingsForm.value = {
-      newPerDay: settingsData.newPerDay,
-      targetRetention: settingsData.targetRetention,
-    }
     currentIndex.value = 0
     answeredCount.value = 0
     correctCount.value = 0
@@ -464,6 +499,9 @@ async function advance(): Promise<void> {
     currentIndex.value += 1
     resetCardState()
     await refreshStats()
+    if (currentIndex.value >= items.value.length) {
+      await loadMoreIfNeeded()
+    }
   } catch (error) {
     actionError.value = toErrorMessage(error)
   } finally {

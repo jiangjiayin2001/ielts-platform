@@ -834,7 +834,8 @@ export interface VocabularyNotebookItem {
   exampleTranslation?: string | null
   source: VocabularyNotebookSource
   stage: number
-  lastReviewedAt: string
+  /** 最近一次复习时间；只收藏还没学过时为 null。 */
+  lastReviewedAt?: string | null
   mastery?: VocabularyMastery
   /** 所属生词分类；未分类时为 null。 */
   folderId?: string | null
