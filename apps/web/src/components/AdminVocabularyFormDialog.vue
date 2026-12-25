@@ -8,7 +8,7 @@ import {
   ADMIN_VOCAB_MEANING_EN_MAX_LENGTH,
   ADMIN_VOCAB_PHONETIC_MAX_LENGTH,
   ADMIN_VOCAB_POS_MAX_LENGTH,
-  ADMIN_VOCAB_TAGS_MAX_LENGTH,
+  ADMIN_VOCAB_TAG_NAME_MAX_LENGTH,
   ADMIN_VOCAB_TEXT,
   ADMIN_VOCAB_WORD_MAX_LENGTH,
   VOCAB_LEVELS,
@@ -24,6 +24,8 @@ const props = withDefaults(
     loading?: boolean
     error?: string
     fieldErrors?: Record<string, string>
+    /** 管理员已维护的标签名，点一下即可加到单词上。 */
+    availableTags?: string[]
   }>(),
   {
     mode: 'create',
@@ -31,6 +33,7 @@ const props = withDefaults(
     loading: false,
     error: '',
     fieldErrors: () => ({}),
+    availableTags: () => [],
   },
 )
 
@@ -56,9 +59,16 @@ const meaningCn = ref('')
 const meaningEn = ref('')
 const exampleSentence = ref('')
 const exampleTranslation = ref('')
-const tags = ref('')
+/** 已选标签名；新建标签直接加到这里，保存时后端会自动创建。 */
+const selectedTagNames = ref<string[]>([])
+const newTagName = ref('')
 const level = ref<VocabularyLevel | ''>('')
 const localErrors = reactive<Record<string, string>>({})
+
+/** 没被选中的已有标签，避免在「已有标签」里重复出现。 */
+const unselectedTags = computed(() =>
+  props.availableTags.filter((name) => !selectedTagNames.value.includes(name)),
+)
 
 const dialogTitle = computed(() =>
   props.mode === 'edit' ? ADMIN_VOCAB_TEXT.editDialogTitle : ADMIN_VOCAB_TEXT.createDialogTitle,
@@ -82,7 +92,7 @@ const meaningCnError = computed(() => fieldError('meaningCn'))
 const meaningEnError = computed(() => fieldError('meaningEn'))
 const exampleError = computed(() => fieldError('exampleSentence'))
 const exampleTranslationError = computed(() => fieldError('exampleTranslation'))
-const tagsError = computed(() => fieldError('tags'))
+const tagsError = computed(() => fieldError('tagNames'))
 
 watch(
   () => props.open,
@@ -96,11 +106,34 @@ watch(
     meaningEn.value = initial?.meaningEn ?? ''
     exampleSentence.value = initial?.exampleSentence ?? ''
     exampleTranslation.value = initial?.exampleTranslation ?? ''
-    tags.value = initial?.tags ?? ''
+    selectedTagNames.value = [...(initial?.tagNames ?? [])]
+    newTagName.value = ''
     level.value = initial?.level ?? ''
     for (const key of Object.keys(localErrors)) delete localErrors[key]
   },
+  { immediate: true },
 )
+
+function addExistingTag(name: string): void {
+  if (!selectedTagNames.value.includes(name)) selectedTagNames.value.push(name)
+  clearError('tagNames')
+}
+
+function removeTag(name: string): void {
+  selectedTagNames.value = selectedTagNames.value.filter((entry) => entry !== name)
+}
+
+function addNewTag(): void {
+  const name = newTagName.value.trim()
+  if (!name) return
+  if (name.length > ADMIN_VOCAB_TAG_NAME_MAX_LENGTH) {
+    localErrors.tagNames = ADMIN_VOCAB_TEXT.tagNameTooLong
+    return
+  }
+  if (!selectedTagNames.value.includes(name)) selectedTagNames.value.push(name)
+  newTagName.value = ''
+  clearError('tagNames')
+}
 
 function clearError(field: string): void {
   delete localErrors[field]
@@ -140,9 +173,9 @@ function onSubmit(): void {
   if (trimmedExampleTranslation.length > ADMIN_VOCAB_EXAMPLE_MAX_LENGTH) {
     localErrors.exampleTranslation = ADMIN_VOCAB_TEXT.exampleTranslationTooLong
   }
-  const trimmedTags = tags.value.trim()
-  if (trimmedTags.length > ADMIN_VOCAB_TAGS_MAX_LENGTH) {
-    localErrors.tags = ADMIN_VOCAB_TEXT.tagsTooLong
+  const trimmedTags = newTagName.value.trim()
+  if (trimmedTags.length > ADMIN_VOCAB_TAG_NAME_MAX_LENGTH) {
+    localErrors.tagNames = ADMIN_VOCAB_TEXT.tagNameTooLong
   }
   if (
     localErrors.word ||
@@ -152,7 +185,7 @@ function onSubmit(): void {
     localErrors.meaningEn ||
     localErrors.exampleSentence ||
     localErrors.exampleTranslation ||
-    localErrors.tags
+    localErrors.tagNames
   ) {
     return
   }
@@ -166,7 +199,7 @@ function onSubmit(): void {
     meaningEn: trimmedMeaningEn,
     exampleSentence: trimmedExample,
     exampleTranslation: trimmedExampleTranslation,
-    tags: trimmedTags,
+    tagNames: [...selectedTagNames.value],
     level: level.value,
   })
 }
@@ -318,23 +351,67 @@ function onSubmit(): void {
             <option v-for="item in VOCAB_LEVELS" :key="item" :value="item">{{ item }}</option>
           </select>
         </div>
+      </div>
 
-        <div class="dialog-field" :class="{ 'app-field--invalid': Boolean(tagsError) }">
-          <label class="app-field__label" :for="tagsId">
-            {{ ADMIN_VOCAB_TEXT.formTags }}
-          </label>
-          <input
-            :id="tagsId"
-            v-model="tags"
-            class="app-field__input"
-            type="text"
-            name="tags"
-            :maxlength="ADMIN_VOCAB_TAGS_MAX_LENGTH"
-            :aria-invalid="Boolean(tagsError)"
-            :placeholder="ADMIN_VOCAB_TEXT.formTagsPlaceholder"
-            data-testid="vocab-tags-input"
-            @input="clearError('tags')"
-          />
+      <div class="dialog-field" :class="{ 'app-field--invalid': Boolean(tagsError) }">
+        <label class="app-field__label" :for="tagsId">{{ ADMIN_VOCAB_TEXT.formTags }}</label>
+        <div class="tag-editor">
+          <div class="tag-editor__row">
+            <input
+              :id="tagsId"
+              v-model="newTagName"
+              class="app-field__input"
+              type="text"
+              name="newTag"
+              :maxlength="ADMIN_VOCAB_TAG_NAME_MAX_LENGTH"
+              :placeholder="ADMIN_VOCAB_TEXT.formTagsPlaceholder"
+              data-testid="vocab-new-tag-input"
+              @input="clearError('tagNames')"
+              @keyup.enter.prevent="addNewTag"
+            />
+            <AppButton
+              type="button"
+              variant="secondary"
+              class="tag-editor__add"
+              data-testid="vocab-new-tag-add"
+              @click="addNewTag"
+            >
+              {{ ADMIN_VOCAB_TEXT.formTagsAdd }}
+            </AppButton>
+          </div>
+
+          <div v-if="selectedTagNames.length > 0" class="tag-editor__group">
+            <span class="tag-editor__group-label">{{ ADMIN_VOCAB_TEXT.formTagsSelected }}</span>
+            <div class="tag-editor__chips">
+              <button
+                v-for="name in selectedTagNames"
+                :key="name"
+                type="button"
+                class="tag-chip tag-chip--selected"
+                :aria-label="`${ADMIN_VOCAB_TEXT.formTagsRemove} ${name}`"
+                :data-testid="`vocab-selected-tag-${name}`"
+                @click="removeTag(name)"
+              >
+                {{ name }} <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="unselectedTags.length > 0" class="tag-editor__group">
+            <span class="tag-editor__group-label">{{ ADMIN_VOCAB_TEXT.formTagsAvailable }}</span>
+            <div class="tag-editor__chips">
+              <button
+                v-for="name in unselectedTags"
+                :key="name"
+                type="button"
+                class="tag-chip"
+                :data-testid="`vocab-available-tag-${name}`"
+                @click="addExistingTag(name)"
+              >
+                {{ name }}
+              </button>
+            </div>
+          </div>
           <p v-if="tagsError" class="app-field__error" role="alert" data-testid="vocab-tags-error">
             {{ tagsError }}
           </p>
@@ -479,6 +556,60 @@ function onSubmit(): void {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
   margin-top: 0.35rem;
+}
+
+.tag-editor {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.tag-editor__row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tag-editor__add {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.5rem 1rem;
+}
+
+.tag-editor__group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.tag-editor__group-label {
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
+}
+
+.tag-editor__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tag-chip {
+  padding: 0.25rem 0.7rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tag-chip:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.tag-chip--selected {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
 }
 
 @media (max-width: 560px) {

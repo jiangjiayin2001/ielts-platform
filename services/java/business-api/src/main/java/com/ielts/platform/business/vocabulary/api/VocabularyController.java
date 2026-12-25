@@ -2,6 +2,7 @@ package com.ielts.platform.business.vocabulary.api;
 
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyBookListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderRequest;
@@ -20,7 +21,9 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyTagListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyTodayDataDto;
+import com.ielts.platform.business.vocabulary.service.VocabularyCatalogService;
 import com.ielts.platform.business.vocabulary.service.VocabularyService;
 import com.ielts.platform.business.vocabulary.service.VocabularyStudyService;
 import com.ielts.platform.business.web.ApiResponse;
@@ -49,13 +52,16 @@ public class VocabularyController {
 
     private final VocabularyService vocabularyService;
     private final VocabularyStudyService vocabularyStudyService;
+    private final VocabularyCatalogService vocabularyCatalogService;
 
     public VocabularyController(
             VocabularyService vocabularyService,
-            VocabularyStudyService vocabularyStudyService
+            VocabularyStudyService vocabularyStudyService,
+            VocabularyCatalogService vocabularyCatalogService
     ) {
         this.vocabularyService = vocabularyService;
         this.vocabularyStudyService = vocabularyStudyService;
+        this.vocabularyCatalogService = vocabularyCatalogService;
     }
 
     @GetMapping("/today")
@@ -218,7 +224,7 @@ public class VocabularyController {
 
     @GetMapping("/library")
     public ResponseEntity<ApiResponse<VocabularyLibraryDataDto>> getLibrary(
-            @RequestParam(name = "topic", required = false) String topic,
+            @RequestParam(name = "tag", required = false) String tag,
             @RequestParam(name = "cefr", required = false) String cefr,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "page", required = false) Integer page,
@@ -227,6 +233,32 @@ public class VocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(
-                        vocabularyStudyService.getLibrary(topic, cefr, keyword, page, size)));
+                        vocabularyStudyService.getLibrary(tag, cefr, keyword, page, size)));
+    }
+
+    /** 标签字典：管理员可增删改，学员端用来渲染卡片标签和词库筛选。 */
+    @GetMapping("/tags")
+    public ResponseEntity<ApiResponse<VocabularyTagListDataDto>> listTags() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.getTags()));
+    }
+
+    /** 词书列表：带 wordCount 与当前选中的一本。 */
+    @GetMapping("/books")
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> listBooks() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.getBooks()));
+    }
+
+    /** 切换当前学习的词书。 */
+    @PutMapping("/books/{bookId}")
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> selectBook(
+            @PathVariable("bookId") String bookId
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.selectBook(bookId)));
     }
 }

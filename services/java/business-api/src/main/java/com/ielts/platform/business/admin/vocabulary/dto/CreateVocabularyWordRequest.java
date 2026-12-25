@@ -14,7 +14,8 @@ public record CreateVocabularyWordRequest(
         String exampleSentence,
         String exampleTranslation,
         String tags,
-        String level
+        String level,
+        java.util.List<String> tagNames
 ) {
 
     @JsonAnySetter

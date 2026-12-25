@@ -240,6 +240,40 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="VocabularyTagResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyTagRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="tag_id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyWordTagResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyWordTagRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyBookResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyBookRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="book_id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="description" javaType="java.lang.String" jdbcType="VARCHAR" name="description"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
+        </constructor>
+    </resultMap>
+
     <sql id="StudyWord_Columns">
         w.id AS word_id,
         w.word,
@@ -722,6 +756,11 @@
             NULL AS stability,
             NULL AS due_at
         FROM vocab_words w
+        <if test="bookId != null">
+            INNER JOIN vocab_book_words bw
+                ON bw.word_id = w.id
+               AND bw.book_id = #{bookId, jdbcType=CHAR}
+        </if>
         WHERE NOT EXISTS (
             SELECT 1 FROM vocab_reviews r
             WHERE r.user_id = #{userId, jdbcType=CHAR}
@@ -785,17 +824,18 @@
 
     <select id="countTopicStats" resultMap="VocabularyTopicStatResultMap">
         SELECT
-            w.topic AS topic,
+            t.name AS topic,
             COUNT(*) AS total,
             CAST(COALESCE(SUM(CASE
                 WHEN r.state = 'REVIEW' AND r.stability &gt;= 21 THEN 1 ELSE 0
             END), 0) AS SIGNED) AS mastered
-        FROM vocab_words w
+        FROM vocab_tags t
+        INNER JOIN vocab_word_tags wt ON wt.tag_id = t.id
         LEFT JOIN vocab_reviews r
-            ON r.word_id = w.id
+            ON r.word_id = wt.word_id
            AND r.user_id = #{userId, jdbcType=CHAR}
-        WHERE w.topic IS NOT NULL
-        GROUP BY w.topic
+        GROUP BY t.id, t.name, t.sort_order
+        ORDER BY t.sort_order ASC, t.name ASC
     </select>
 
     <select id="selectLastReviewTimes" resultType="java.time.Instant">
@@ -819,11 +859,24 @@
                     OR LOWER(w.meaning_cn) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
                 )
             </if>
-            <if test="topic != null">
-                AND w.topic = #{topic, jdbcType=VARCHAR}
+            <if test="tag != null">
+                AND EXISTS (
+                    SELECT 1
+                    FROM vocab_word_tags wt
+                    INNER JOIN vocab_tags t ON t.id = wt.tag_id
+                    WHERE wt.word_id = w.id
+                      AND t.name = #{tag, jdbcType=VARCHAR}
+                )
             </if>
             <if test="cefr != null">
                 AND w.cefr = #{cefr, jdbcType=VARCHAR}
+            </if>
+            <if test="bookId != null">
+                AND EXISTS (
+                    SELECT 1 FROM vocab_book_words bw
+                    WHERE bw.word_id = w.id
+                      AND bw.book_id = #{bookId, jdbcType=CHAR}
+                )
             </if>
         </where>
     </sql>
@@ -848,5 +901,111 @@
         FROM vocab_words w
         <include refid="Library_Filters"/>
     </select>
+
+    <!-- V31 动态标签 -->
+
+    <select id="selectTags" resultMap="VocabularyTagResultMap">
+        SELECT
+            t.id AS tag_id,
+            t.name,
+            COUNT(wt.word_id) AS word_count
+        FROM vocab_tags t
+        LEFT JOIN vocab_word_tags wt ON wt.tag_id = t.id
+        GROUP BY t.id, t.name, t.sort_order
+        ORDER BY t.sort_order ASC, t.name ASC
+    </select>
+
+    <select id="selectTag" resultMap="VocabularyTagResultMap">
+        SELECT
+            t.id AS tag_id,
+            t.name,
+            COUNT(wt.word_id) AS word_count
+        FROM vocab_tags t
+        LEFT JOIN vocab_word_tags wt ON wt.tag_id = t.id
+        WHERE t.id = #{tagId, jdbcType=CHAR}
+        GROUP BY t.id, t.name
+    </select>
+
+    <select id="selectTagIdByName" resultType="java.lang.String">
+        SELECT t.id FROM vocab_tags t WHERE t.name = #{name, jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectNextTagSortOrder" resultType="int">
+        SELECT COALESCE(MAX(t.sort_order), 0) + 10 FROM vocab_tags t
+    </select>
+
+    <insert id="insertTag">
+        INSERT INTO vocab_tags (id, name, sort_order, built_in, created_at, updated_at)
+        VALUES (#{id, jdbcType=CHAR}, #{name, jdbcType=VARCHAR}, #{sortOrder, jdbcType=INTEGER},
+                0, #{createdAt, jdbcType=TIMESTAMP}, #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updateTagName">
+        UPDATE vocab_tags
+        SET name = #{name, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{tagId, jdbcType=CHAR}
+    </update>
+
+    <delete id="deleteTag">
+        DELETE FROM vocab_tags WHERE id = #{tagId, jdbcType=CHAR}
+    </delete>
+
+    <select id="selectWordTags" resultMap="VocabularyWordTagResultMap">
+        SELECT wt.word_id AS word_id, t.name AS name
+        FROM vocab_word_tags wt
+        INNER JOIN vocab_tags t ON t.id = wt.tag_id
+        WHERE wt.word_id IN
+        <foreach collection="wordIds" item="wordId" open="(" separator="," close=")">
+            #{wordId, jdbcType=CHAR}
+        </foreach>
+        ORDER BY t.sort_order ASC, t.name ASC
+    </select>
+
+    <delete id="deleteWordTags">
+        DELETE FROM vocab_word_tags WHERE word_id = #{wordId, jdbcType=CHAR}
+    </delete>
+
+    <insert id="insertWordTag">
+        INSERT INTO vocab_word_tags (word_id, tag_id, created_at)
+        VALUES (#{wordId, jdbcType=CHAR}, #{tagId, jdbcType=CHAR}, CURRENT_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE word_id = vocab_word_tags.word_id
+    </insert>
+
+    <!-- V31 词书 -->
+
+    <select id="selectBooks" resultMap="VocabularyBookResultMap">
+        SELECT
+            b.id AS book_id,
+            b.name,
+            b.description,
+            b.level,
+            COUNT(bw.word_id) AS word_count
+        FROM vocab_books b
+        LEFT JOIN vocab_book_words bw ON bw.book_id = b.id
+        GROUP BY b.id, b.name, b.description, b.level, b.sort_order
+        ORDER BY b.sort_order ASC, b.name ASC
+    </select>
+
+    <select id="selectBookId" resultType="java.lang.String">
+        SELECT b.id FROM vocab_books b WHERE b.id = #{bookId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectSelectedBookId" resultType="java.lang.String">
+        SELECT s.book_id FROM vocab_settings s WHERE s.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectDefaultBookId" resultType="java.lang.String">
+        SELECT b.id FROM vocab_books b ORDER BY b.sort_order ASC, b.name ASC LIMIT 1
+    </select>
+
+    <insert id="updateSelectedBook">
+        INSERT INTO vocab_settings (user_id, new_per_day, target_retention, book_id, created_at, updated_at)
+        VALUES (#{userId, jdbcType=CHAR}, 15, 0.9, #{bookId, jdbcType=CHAR},
+                #{createdAt, jdbcType=TIMESTAMP}, #{updatedAt, jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+            book_id = VALUES(book_id),
+            updated_at = VALUES(updated_at)
+    </insert>
 
 </mapper>

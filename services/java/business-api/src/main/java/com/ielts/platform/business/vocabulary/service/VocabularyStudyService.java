@@ -53,7 +53,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 /**
  * FSRS vocabulary study slice (T57): daily queue, active-recall answer, statistics, settings and
  * library browsing.
@@ -108,7 +107,8 @@ public class VocabularyStudyService {
             int availableNew = Math.max(0, settings.newPerDay() - newToday);
             int newLimit = Math.min(remaining, availableNew);
             if (newLimit > 0) {
-                newRows = repository.findNewStudyWords(userId, newLimit);
+                UUID bookId = repository.findEffectiveBookId(userId).orElse(null);
+                newRows = repository.findNewStudyWords(userId, newLimit, bookId);
             }
         }
 
@@ -117,13 +117,22 @@ public class VocabularyStudyService {
         dueRows.forEach(row -> queueWordIds.add(row.wordId()));
         newRows.forEach(row -> queueWordIds.add(row.wordId()));
         Set<UUID> favoritedIds = repository.findFavoritedWordIds(userId, queueWordIds);
+        Map<UUID, List<String>> tagNames = repository.findTagNamesByWordIds(queueWordIds);
 
         List<VocabularyStudyItemDto> items = new ArrayList<>(dueRows.size() + newRows.size());
         for (VocabularyStudyWordRow row : dueRows) {
-            items.add(toStudyItem(row, false, favoritedIds.contains(row.wordId())));
+            items.add(toStudyItem(
+                    row,
+                    false,
+                    favoritedIds.contains(row.wordId()),
+                    tagNames.getOrDefault(row.wordId(), List.of())));
         }
         for (VocabularyStudyWordRow row : newRows) {
-            items.add(toStudyItem(row, true, favoritedIds.contains(row.wordId())));
+            items.add(toStudyItem(
+                    row,
+                    true,
+                    favoritedIds.contains(row.wordId()),
+                    tagNames.getOrDefault(row.wordId(), List.of())));
         }
         return new VocabularyQueueDataDto(
                 repository.countDueReviews(userId, now),
@@ -149,10 +158,15 @@ public class VocabularyStudyService {
         Set<UUID> favoritedIds = wordIds.isEmpty()
                 ? Set.of()
                 : repository.findFavoritedWordIds(userId, wordIds);
+        Map<UUID, List<String>> tagNames = repository.findTagNamesByWordIds(wordIds);
 
         List<VocabularyStudyItemDto> items = new ArrayList<>(rows.size());
         for (VocabularyStudyWordRow row : rows) {
-            items.add(toStudyItem(row, false, favoritedIds.contains(row.wordId())));
+            items.add(toStudyItem(
+                    row,
+                    false,
+                    favoritedIds.contains(row.wordId()),
+                    tagNames.getOrDefault(row.wordId(), List.of())));
         }
         return new VocabularyReviewQueueDataDto(
                 repository.countReviews(userId),
@@ -253,21 +267,14 @@ public class VocabularyStudyService {
         VocabularyStateCountsDto byState = new VocabularyStateCountsDto(
                 notStarted, learning, review, relearning);
 
-        Map<String, VocabularyTopicStatRow> topicRows = new HashMap<>();
-        for (VocabularyTopicStatRow row : repository.countTopicStats(userId)) {
-            VocabularyTopic topic = VocabularyTopic.fromCode(row.topic());
-            if (topic != null) {
-                topicRows.put(topic.name(), row);
-            }
-        }
+        // 话题掌握度改成按管理员可维护的标签聚合，顺序由标签的排序字段决定。
         List<VocabularyTopicStatDto> byTopic = new ArrayList<>();
-        for (VocabularyTopic topic : VocabularyTopic.values()) {
-            VocabularyTopicStatRow row = topicRows.get(topic.name());
+        for (VocabularyTopicStatRow row : repository.countTopicStats(userId)) {
             byTopic.add(new VocabularyTopicStatDto(
-                    topic.name(),
-                    topic.label(),
-                    row == null ? 0 : row.total(),
-                    row == null ? 0 : row.mastered()));
+                    row.topic(),
+                    row.topic(),
+                    row.total(),
+                    row.mastered()));
         }
 
         List<Instant> reviewTimes = repository.findLastReviewTimes(userId);
@@ -342,17 +349,17 @@ public class VocabularyStudyService {
         return new VocabularySettingsDto(row.newPerDay(), row.targetRetention());
     }
 
-    /** Paginated word-bank browser with the current learner's mastery state. */
+    /** Paginated word-bank browser of the selected book with the learner's mastery state. */
     @PreAuthorize("hasRole('STUDENT')")
     public VocabularyLibraryDataDto getLibrary(
-            String rawTopic,
+            String rawTag,
             String rawCefr,
             String rawKeyword,
             Integer rawPage,
             Integer rawSize
     ) {
         UUID userId = requireStudentId();
-        String topic = normalizeTopic(rawTopic);
+        String tag = normalizeTag(rawTag);
         String cefr = normalizeCefr(rawCefr);
         String keyword = trimToNull(rawKeyword);
         if (keyword != null && keyword.length() > MAX_KEYWORD_LENGTH) {
@@ -361,14 +368,18 @@ public class VocabularyStudyService {
         String pattern = keyword == null ? null : LikePattern.containsPattern(keyword);
         int page = normalizePage(rawPage);
         int size = normalizePageSize(rawSize);
+        UUID bookId = repository.findEffectiveBookId(userId).orElse(null);
 
-        long totalElements = repository.countLibraryWords(pattern, topic, cefr);
+        long totalElements = repository.countLibraryWords(pattern, tag, cefr, bookId);
         long offset = (long) page * size;
         List<VocabularyStudyWordRow> rows = totalElements == 0 || offset >= totalElements
                 ? List.of()
-                : repository.findLibraryWords(pattern, topic, cefr, userId, size, offset);
+                : repository.findLibraryWords(pattern, tag, cefr, userId, bookId, size, offset);
+        List<UUID> wordIds = rows.stream().map(VocabularyStudyWordRow::wordId).toList();
+        Map<UUID, List<String>> tagNames = repository.findTagNamesByWordIds(wordIds);
         List<VocabularyLibraryItemDto> items = rows.stream()
-                .map(VocabularyStudyService::toLibraryItem)
+                .map(row -> toLibraryItem(
+                        row, tagNames.getOrDefault(row.wordId(), List.of())))
                 .toList();
         int totalPages = totalElements == 0
                 ? 0
@@ -378,7 +389,12 @@ public class VocabularyStudyService {
                 new PageMetaDto(page, size, totalElements, totalPages));
     }
 
-    private VocabularyStudyItemDto toStudyItem(VocabularyStudyWordRow row, boolean isNew, boolean favorited) {
+    private VocabularyStudyItemDto toStudyItem(
+            VocabularyStudyWordRow row,
+            boolean isNew,
+            boolean favorited,
+            List<String> tags
+    ) {
         List<VocabularyDistractorRow> distractorRows = repository.findDistractors(
                 row.wordId(), row.topic(), List.of(row.wordId()), DISTRACTOR_COUNT);
         List<VocabularyDistractorDto> distractors = distractorRows.stream()
@@ -396,7 +412,7 @@ public class VocabularyStudyService {
                 row.exampleSentence(),
                 row.exampleTranslation(),
                 row.topic(),
-                VocabularyTopic.labelOf(row.topic()),
+                tags.isEmpty() ? VocabularyTopic.UNCLASSIFIED_LABEL : tags.get(0),
                 row.cefr(),
                 row.collocation(),
                 row.illustrationUrl(),
@@ -405,10 +421,12 @@ public class VocabularyStudyService {
                 isNew || row.state() == null || FsrsState.NEW.equals(row.state()),
                 formatUtc(row.dueAt()),
                 distractors,
-                favorited);
+                favorited,
+                tags);
     }
 
-    private static VocabularyLibraryItemDto toLibraryItem(VocabularyStudyWordRow row) {
+    private static VocabularyLibraryItemDto toLibraryItem(
+            VocabularyStudyWordRow row, List<String> tags) {
         String state = row.state() == null ? FsrsState.NEW : row.state();
         double stability = row.stability() == null ? 0.0 : row.stability();
         boolean mastered = FsrsState.REVIEW.equals(state)
@@ -424,7 +442,7 @@ public class VocabularyStudyService {
                 row.exampleSentence(),
                 row.exampleTranslation(),
                 row.topic(),
-                VocabularyTopic.labelOf(row.topic()),
+                tags.isEmpty() ? VocabularyTopic.UNCLASSIFIED_LABEL : tags.get(0),
                 row.cefr(),
                 row.collocation(),
                 row.illustrationUrl(),
@@ -432,7 +450,8 @@ public class VocabularyStudyService {
                 row.audioUsUrl(),
                 state,
                 stability,
-                mastered);
+                mastered,
+                tags);
     }
 
     private VocabularySettingsRow settingsOf(UUID userId) {
@@ -504,16 +523,15 @@ public class VocabularyStudyService {
         return false;
     }
 
-    private static String normalizeTopic(String raw) {
+    private static String normalizeTag(String raw) {
         String value = trimToNull(raw);
         if (value == null) {
             return null;
         }
-        VocabularyTopic topic = VocabularyTopic.fromCode(value);
-        if (topic == null) {
-            throw AuthException.validation("topic", "Must be a known topic code.");
+        if (value.length() > 40) {
+            throw AuthException.validation("tag", "Must be at most 40 characters.");
         }
-        return topic.name();
+        return value;
     }
 
     private static String normalizeCefr(String raw) {

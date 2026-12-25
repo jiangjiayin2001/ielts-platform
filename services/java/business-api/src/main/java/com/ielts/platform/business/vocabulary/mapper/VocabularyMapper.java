@@ -1,5 +1,6 @@
 package com.ielts.platform.business.vocabulary.mapper;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -11,9 +12,11 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordTagRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -205,7 +208,8 @@ public interface VocabularyMapper {
 
     List<VocabularyStudyWordRow> selectNewStudyWords(
             @Param("userId") String userId,
-            @Param("limit") int limit
+            @Param("limit") int limit,
+            @Param("bookId") String bookId
     );
 
     /** 每日复习抽词：学了有复习记录的词里，先取今天到期的，其余按当天种子打散。 */
@@ -248,16 +252,65 @@ public interface VocabularyMapper {
 
     List<VocabularyStudyWordRow> selectLibraryWords(
             @Param("pattern") String pattern,
-            @Param("topic") String topic,
+            @Param("tag") String tag,
             @Param("cefr") String cefr,
             @Param("userId") String userId,
+            @Param("bookId") String bookId,
             @Param("limit") int limit,
             @Param("offset") long offset
     );
 
     long countLibraryWords(
             @Param("pattern") String pattern,
-            @Param("topic") String topic,
-            @Param("cefr") String cefr
+            @Param("tag") String tag,
+            @Param("cefr") String cefr,
+            @Param("bookId") String bookId
     );
+
+    // --- V31 动态标签与词书 ---
+
+    List<VocabularyTagRow> selectTags();
+
+    VocabularyTagRow selectTag(@Param("tagId") String tagId);
+
+    String selectTagIdByName(@Param("name") String name);
+
+    int insertTag(
+            @Param("id") String id,
+            @Param("name") String name,
+            @Param("sortOrder") int sortOrder,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    int updateTagName(
+            @Param("tagId") String tagId,
+            @Param("name") String name,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    int deleteTag(@Param("tagId") String tagId);
+
+    List<VocabularyWordTagRow> selectWordTags(@Param("wordIds") List<String> wordIds);
+
+    int deleteWordTags(@Param("wordId") String wordId);
+
+    int insertWordTag(@Param("wordId") String wordId, @Param("tagId") String tagId);
+
+    List<VocabularyBookRow> selectBooks();
+
+    String selectBookId(@Param("bookId") String bookId);
+
+    String selectSelectedBookId(@Param("userId") String userId);
+
+    String selectDefaultBookId();
+
+    int updateSelectedBook(
+            @Param("userId") String userId,
+            @Param("bookId") String bookId,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    int selectNextTagSortOrder();
 }

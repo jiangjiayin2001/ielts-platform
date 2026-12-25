@@ -66,3 +66,6 @@ $RECYCLE.BIN/
 .codebuddy/
 
 check-out.txt
+
+# 词书导入临时下载目录
+.tmp-dict/

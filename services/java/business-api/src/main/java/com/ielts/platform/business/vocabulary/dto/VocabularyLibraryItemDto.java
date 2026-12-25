@@ -1,5 +1,7 @@
 package com.ielts.platform.business.vocabulary.dto;
 
+import java.util.List;
+
 /** One word card of the vocabulary library browser. */
 public record VocabularyLibraryItemDto(
         String wordId,
@@ -20,6 +22,7 @@ public record VocabularyLibraryItemDto(
         String audioUsUrl,
         String state,
         double stability,
-        boolean mastered
+        boolean mastered,
+        List<String> tags
 ) {
 }

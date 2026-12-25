@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 
 import { ApiClientError } from '../../api/http'
 import type {
+  AdminVocabularyBook,
+  AdminVocabularyTag,
   AdminVocabularyWord,
   CreateAdminVocabularyWordRequest,
   PageMeta,
@@ -14,10 +16,13 @@ import {
   deleteAdminVocabularyWord,
   importAdminVocabularyWords,
   listAdminVocabulary,
+  listAdminVocabularyBooks,
+  listAdminVocabularyTags,
   updateAdminVocabularyWord,
 } from '../../api/vocabulary'
 import AdminVocabularyFormDialog from '../../components/AdminVocabularyFormDialog.vue'
 import AdminVocabularyImportDialog from '../../components/AdminVocabularyImportDialog.vue'
+import AdminVocabularyTagDialog from '../../components/AdminVocabularyTagDialog.vue'
 import AppButton from '../../components/AppButton.vue'
 import AppConfirmDialog from '../../components/AppConfirmDialog.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../../constants/errorCodes'
@@ -74,8 +79,15 @@ const importOpen = ref(false)
 const importLoading = ref(false)
 const importError = ref('')
 
+/** 标签字典与词书清单：标签给单词编辑和筛选用，词书只读展示。 */
+const tags = ref<AdminVocabularyTag[]>([])
+const books = ref<AdminVocabularyBook[]>([])
+const tagDialogOpen = ref(false)
+
 let latestRequestId = 0
 let filterTimer: ReturnType<typeof setTimeout> | null = null
+
+const tagNames = computed(() => tags.value.map((tag) => tag.name))
 
 const hasNextPage = computed(() => page.value + 1 < pageMeta.value.totalPages)
 
@@ -127,6 +139,28 @@ async function loadWords(): Promise<void> {
   } finally {
     if (requestId === latestRequestId) isLoading.value = false
   }
+}
+
+async function loadCatalog(): Promise<void> {
+  try {
+    const [tagData, bookData] = await Promise.all([
+      listAdminVocabularyTags(),
+      listAdminVocabularyBooks(),
+    ])
+    tags.value = tagData.items ?? []
+    books.value = bookData.items ?? []
+  } catch {
+    // 标签/词书加载失败不影响单词列表，下次操作会重试。
+  }
+}
+
+function openTagDialog(): void {
+  tagDialogOpen.value = true
+}
+
+async function onTagsChanged(): Promise<void> {
+  await loadCatalog()
+  await loadWords()
 }
 
 function clearFilterTimer(): void {
@@ -207,7 +241,7 @@ function buildPayload(value: VocabularyFormValue): CreateAdminVocabularyWordRequ
     meaningEn: value.meaningEn,
     exampleSentence: value.exampleSentence,
     exampleTranslation: value.exampleTranslation,
-    tags: value.tags,
+    tagNames: value.tagNames,
     level: value.level === '' ? null : value.level,
   }
 }
@@ -221,7 +255,7 @@ function buildUpdatePayload(value: VocabularyFormValue): UpdateAdminVocabularyWo
     meaningEn: value.meaningEn,
     exampleSentence: value.exampleSentence,
     exampleTranslation: value.exampleTranslation,
-    tags: value.tags,
+    tagNames: value.tagNames,
     // 空等级以空串提交，后端据此清空等级列；省略或 null 会保留原值。
     level: value.level,
   }
@@ -297,6 +331,24 @@ function readOptionalText(record: Record<string, unknown>, field: string): strin
   return typeof value === 'string' ? value.trim() : null
 }
 
+/** 导入的 tags 既接受 ["环境","写作"] 也接受 "环境,写作"。 */
+function readTagNames(record: Record<string, unknown>): string[] {
+  const value = record.tagNames ?? record.tags
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(/[,，]/)
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+  }
+  return []
+}
+
 function parseWords(raw: string): ParsedWordsResult {
   const trimmed = raw.trim()
   if (!trimmed) {
@@ -362,7 +414,7 @@ function parseWords(raw: string): ParsedWordsResult {
       meaningEn: readOptionalText(record, 'meaningEn'),
       exampleSentence,
       exampleTranslation,
-      tags: readOptionalText(record, 'tags'),
+      tagNames: readTagNames(record),
       level,
     })
   }
@@ -391,6 +443,7 @@ async function submitImport(raw: string): Promise<void> {
 }
 
 onBeforeUnmount(clearFilterTimer)
+void loadCatalog()
 void loadWords()
 </script>
 
@@ -461,6 +514,15 @@ void loadWords()
         </label>
 
         <div class="toolbar-actions">
+          <AppButton
+            type="button"
+            variant="secondary"
+            class="toolbar-button"
+            data-testid="manage-tags-button"
+            @click="openTagDialog"
+          >
+            {{ ADMIN_VOCAB_TEXT.tagsManageButton }}
+          </AppButton>
           <AppButton
             type="button"
             variant="secondary"
@@ -551,7 +613,11 @@ void loadWords()
                 </td>
                 <td data-testid="cell-meaning-cn">{{ item.meaningCn }}</td>
                 <td data-testid="cell-level">{{ vocabularyLevelLabel(item.level) }}</td>
-                <td data-testid="cell-tags">{{ item.tags || ADMIN_VOCAB_TEXT.emptyCell }}</td>
+                <td data-testid="cell-tags">
+                  {{
+                    item.tagNames?.length ? item.tagNames.join('、') : ADMIN_VOCAB_TEXT.emptyCell
+                  }}
+                </td>
                 <td class="col-actions">
                   <div class="row-actions">
                     <button
@@ -605,6 +671,26 @@ void loadWords()
       </div>
     </section>
 
+    <section v-if="books.length > 0" class="admin-card" aria-label="词书">
+      <div class="books-head">
+        <div>
+          <h2 class="books-title">{{ ADMIN_VOCAB_TEXT.booksTitle }}</h2>
+          <p class="books-subtitle">{{ ADMIN_VOCAB_TEXT.booksSubtitle }}</p>
+        </div>
+      </div>
+      <ul class="book-list" data-testid="book-list">
+        <li v-for="book in books" :key="book.bookId" class="book-row">
+          <span class="book-row__name">
+            {{ book.name }}
+            <span v-if="book.builtIn" class="book-row__badge">
+              {{ ADMIN_VOCAB_TEXT.booksBuiltIn }}
+            </span>
+          </span>
+          <span class="book-row__meta">{{ ADMIN_VOCAB_TEXT.booksWordCount(book.wordCount) }}</span>
+        </li>
+      </ul>
+    </section>
+
     <AdminVocabularyFormDialog
       :open="formOpen"
       :mode="formMode"
@@ -612,8 +698,15 @@ void loadWords()
       :loading="formLoading"
       :error="formError"
       :field-errors="formFieldErrors"
+      :available-tags="tagNames"
       @close="closeFormDialog"
       @submit="submitForm"
+    />
+
+    <AdminVocabularyTagDialog
+      :open="tagDialogOpen"
+      @close="tagDialogOpen = false"
+      @changed="onTagsChanged"
     />
 
     <AdminVocabularyImportDialog
@@ -823,5 +916,57 @@ void loadWords()
 .pager__label {
   color: var(--color-text-subtle);
   font-size: 0.86rem;
+}
+
+.books-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.books-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.book-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.book-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.75rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+}
+
+.book-row__name {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-weight: 600;
+}
+
+.book-row__badge {
+  padding: 0.05rem 0.4rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.book-row__meta {
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  white-space: nowrap;
 }
 </style>

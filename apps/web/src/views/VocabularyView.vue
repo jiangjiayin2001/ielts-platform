@@ -22,6 +22,7 @@ import {
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
 import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
+import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
@@ -339,6 +340,11 @@ async function refreshStats(): Promise<void> {
   }
 }
 
+/** 换词书后重拉队列：新词改为从新词书里出，统计也跟着刷新。 */
+function onBookChanged(): void {
+  void loadQueue()
+}
+
 async function loadQueue(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
@@ -601,6 +607,8 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <VocabularyBookSelect v-if="!isReviewMode" @changed="onBookChanged" />
+
     <section class="study-progress-card" aria-label="今日进度">
       <div class="study-progress-card__row">
         <span v-if="isReviewMode" data-testid="study-progress-text">
@@ -691,8 +699,12 @@ onBeforeUnmount(() => {
         >
           <div class="study-card__meta">
             <span class="study-card__badge">{{ currentModeLabel }}</span>
-            <span v-if="currentItem.topicLabel" class="study-card__badge study-card__badge--soft">
-              {{ currentItem.topicLabel }}
+            <span
+              v-for="name in currentItem.tags ?? []"
+              :key="name"
+              class="study-card__badge study-card__badge--soft"
+            >
+              {{ name }}
             </span>
             <span v-if="currentItem.cefr" class="study-card__badge study-card__badge--soft">
               难度 {{ currentItem.cefr }}

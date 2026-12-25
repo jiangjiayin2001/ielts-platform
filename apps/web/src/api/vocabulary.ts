@@ -1,7 +1,10 @@
 import { request } from './http'
 import type {
+  AdminVocabularyBookListData,
   AdminVocabularyDeleted,
   AdminVocabularyListData,
+  AdminVocabularyTag,
+  AdminVocabularyTagListData,
   AdminVocabularyWord,
   CreateAdminVocabularyWordRequest,
   FsrsRating,
@@ -9,6 +12,7 @@ import type {
   ReviewResult,
   UpdateAdminVocabularyWordRequest,
   VocabularyAnswerData,
+  VocabularyBookListData,
   VocabularyFavorite,
   VocabularyFavoriteListData,
   VocabularyFolder,
@@ -23,8 +27,8 @@ import type {
   VocabularySettings,
   VocabularyStatsData,
   VocabularyStudyMode,
+  VocabularyTagListData,
   VocabularyTodayData,
-  VocabularyTopic,
 } from './types'
 
 const VOCABULARY_PATH = '/v1/vocabulary'
@@ -213,8 +217,32 @@ export async function updateVocabularySettings(
   return envelope.data
 }
 
+/** 标签字典：话题/分类不再写死在前端，全部从这里取。 */
+export async function getVocabularyTags(): Promise<VocabularyTagListData> {
+  const envelope = await request<VocabularyTagListData>(`${VOCABULARY_PATH}/tags`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+/** 可选词书列表，附带当前正在学的那本。 */
+export async function getVocabularyBooks(): Promise<VocabularyBookListData> {
+  const envelope = await request<VocabularyBookListData>(`${VOCABULARY_PATH}/books`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export async function selectVocabularyBook(bookId: string): Promise<VocabularyBookListData> {
+  const envelope = await request<VocabularyBookListData>(
+    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
+    { method: 'PUT' },
+  )
+  return envelope.data
+}
+
 export interface VocabularyLibraryParams {
-  topic?: VocabularyTopic | ''
+  tag?: string
   cefr?: VocabularyLevel | ''
   keyword?: string
   page?: number
@@ -225,7 +253,7 @@ export async function getVocabularyLibrary(
   params: VocabularyLibraryParams = {},
 ): Promise<VocabularyLibraryData> {
   const search = new URLSearchParams()
-  if (params.topic) search.set('topic', params.topic)
+  if (params.tag) search.set('tag', params.tag)
   if (params.cefr) search.set('cefr', params.cefr)
   const keyword = params.keyword?.trim()
   if (keyword) search.set('keyword', keyword)
@@ -302,6 +330,48 @@ export async function importAdminVocabularyWords(
   return envelope.data
 }
 
+/** 管理端：标签字典（话题/分类）与词书清单。 */
+export async function listAdminVocabularyTags(): Promise<AdminVocabularyTagListData> {
+  const envelope = await request<AdminVocabularyTagListData>(`${ADMIN_VOCABULARY_PATH}/tags`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export async function createAdminVocabularyTag(name: string): Promise<AdminVocabularyTag> {
+  const envelope = await request<AdminVocabularyTag>(`${ADMIN_VOCABULARY_PATH}/tags`, {
+    method: 'POST',
+    body: { name },
+  })
+  return envelope.data
+}
+
+export async function renameAdminVocabularyTag(
+  tagId: string,
+  name: string,
+): Promise<AdminVocabularyTag> {
+  const envelope = await request<AdminVocabularyTag>(
+    `${ADMIN_VOCABULARY_PATH}/tags/${encodeURIComponent(tagId)}`,
+    { method: 'PATCH', body: { name } },
+  )
+  return envelope.data
+}
+
+export async function deleteAdminVocabularyTag(tagId: string): Promise<AdminVocabularyDeleted> {
+  const envelope = await request<AdminVocabularyDeleted>(
+    `${ADMIN_VOCABULARY_PATH}/tags/${encodeURIComponent(tagId)}`,
+    { method: 'DELETE' },
+  )
+  return envelope.data
+}
+
+export async function listAdminVocabularyBooks(): Promise<AdminVocabularyBookListData> {
+  const envelope = await request<AdminVocabularyBookListData>(`${ADMIN_VOCABULARY_PATH}/books`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
 export const vocabularyApi = {
   getTodayVocabulary,
   reviewVocabularyWord,
@@ -321,10 +391,18 @@ export const vocabularyApi = {
   getVocabularyStats,
   getVocabularySettings,
   updateVocabularySettings,
+  getVocabularyTags,
+  getVocabularyBooks,
+  selectVocabularyBook,
   getVocabularyLibrary,
   listAdminVocabulary,
   createAdminVocabularyWord,
   updateAdminVocabularyWord,
   deleteAdminVocabularyWord,
   importAdminVocabularyWords,
+  listAdminVocabularyTags,
+  createAdminVocabularyTag,
+  renameAdminVocabularyTag,
+  deleteAdminVocabularyTag,
+  listAdminVocabularyBooks,
 }

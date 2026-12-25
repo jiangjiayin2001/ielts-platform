@@ -27,6 +27,7 @@ public record VocabularyStudyItemDto(
         boolean isNew,
         String dueAt,
         List<VocabularyDistractorDto> distractors,
-        boolean favorited
+        boolean favorited,
+        List<String> tags
 ) {
 }

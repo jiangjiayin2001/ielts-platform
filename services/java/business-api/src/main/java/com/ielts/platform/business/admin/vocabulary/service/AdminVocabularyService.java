@@ -4,6 +4,11 @@ import com.ielts.platform.business.admin.domain.AdminException;
 import com.ielts.platform.business.admin.domain.LikePattern;
 import com.ielts.platform.business.admin.dto.PageMetaDto;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetLevel;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyWordDto;
@@ -18,7 +23,9 @@ import com.ielts.platform.business.identity.repository.AuditLogRepository;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.repository.VocabularyRepository;
 import org.slf4j.MDC;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -34,6 +41,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -52,6 +60,9 @@ public class AdminVocabularyService {
     public static final String ACTION_WORD_UPDATE = "ADMIN_VOCAB_UPDATE";
     public static final String ACTION_WORD_DELETE = "ADMIN_VOCAB_DELETE";
     public static final String ACTION_WORD_IMPORT = "ADMIN_VOCAB_IMPORT";
+    public static final String ACTION_TAG_CREATE = "ADMIN_VOCAB_TAG_CREATE";
+    public static final String ACTION_TAG_UPDATE = "ADMIN_VOCAB_TAG_UPDATE";
+    public static final String ACTION_TAG_DELETE = "ADMIN_VOCAB_TAG_DELETE";
 
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
@@ -63,6 +74,7 @@ public class AdminVocabularyService {
     private static final int MAX_MEANING_EN_LENGTH = 255;
     private static final int MAX_EXAMPLE_LENGTH = 500;
     private static final int MAX_TAGS_LENGTH = 255;
+    private static final int MAX_TAG_NAME_LENGTH = 40;
     private static final int MAX_ID_LENGTH = 36;
     private static final int MAX_TRACE_ID_LENGTH = 32;
     private static final int MAX_IMPORT_WORDS = 500;
@@ -70,13 +82,16 @@ public class AdminVocabularyService {
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 
     private final AdminVocabularyRepository repository;
+    private final VocabularyRepository vocabularyRepository;
     private final AuditLogRepository auditLogRepository;
 
     public AdminVocabularyService(
             AdminVocabularyRepository repository,
+            VocabularyRepository vocabularyRepository,
             AuditLogRepository auditLogRepository
     ) {
         this.repository = repository;
+        this.vocabularyRepository = vocabularyRepository;
         this.auditLogRepository = auditLogRepository;
     }
 
@@ -99,8 +114,10 @@ public class AdminVocabularyService {
         List<VocabularyWordRow> rows = totalElements == 0 || offset >= totalElements
                 ? List.of()
                 : repository.findWords(pattern, level, pageSize, offset);
+        Map<UUID, List<String>> tagNames = vocabularyRepository.findTagNamesByWordIds(
+                rows.stream().map(VocabularyWordRow::id).toList());
         List<AdminVocabularyWordDto> items = rows.stream()
-                .map(AdminVocabularyService::toDto)
+                .map(row -> toDto(row, tagNames.getOrDefault(row.id(), List.of())))
                 .toList();
         return new AdminVocabularyListDataDto(
                 items,
@@ -135,8 +152,9 @@ public class AdminVocabularyService {
             // Defensive translation: uk_vocab_words_word races must surface as 409, never 500.
             throw wordExists();
         }
+        List<String> tagNames = applyTags(row.id(), request.tagNames());
         recordAudit(ACTION_WORD_CREATE, actorUserId, clientIp, "wordId=" + row.id());
-        return toDto(row);
+        return toDto(row, tagNames);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -204,8 +222,12 @@ public class AdminVocabularyService {
         } catch (DuplicateKeyException ex) {
             throw wordExists();
         }
+        List<String> tagNames = request != null && request.tagNames() != null
+                ? applyTags(wordId, request.tagNames())
+                : vocabularyRepository.findTagNamesByWordIds(List.of(wordId))
+                        .getOrDefault(wordId, List.of());
         recordAudit(ACTION_WORD_UPDATE, actorUserId, clientIp, "wordId=" + wordId);
-        return toDto(updated);
+        return toDto(updated, tagNames);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -296,7 +318,7 @@ public class AdminVocabularyService {
                 optionalLevelValue(request.level()));
     }
 
-    private static AdminVocabularyWordDto toDto(VocabularyWordRow row) {
+    private static AdminVocabularyWordDto toDto(VocabularyWordRow row, List<String> tagNames) {
         return new AdminVocabularyWordDto(
                 row.id().toString(),
                 row.word(),
@@ -309,7 +331,130 @@ public class AdminVocabularyService {
                 row.tags(),
                 row.level(),
                 formatUtc(row.createdAt()),
-                formatUtc(row.updatedAt()));
+                formatUtc(row.updatedAt()),
+                tagNames);
+    }
+
+    /** Normalises administrator-entered tag names and replaces the word's tag links. */
+    private List<String> applyTags(UUID wordId, List<String> rawTagNames) {
+        List<String> names = new ArrayList<>();
+        if (rawTagNames != null) {
+            for (String raw : rawTagNames) {
+                String name = raw == null ? null : raw.strip();
+                if (name == null || name.isEmpty() || name.length() > MAX_TAG_NAME_LENGTH) {
+                    throw AuthException.validation(
+                            "tagNames", "标签名需要 1–40 个字符。");
+                }
+                if (!names.contains(name)) {
+                    names.add(name);
+                }
+            }
+        }
+        vocabularyRepository.replaceWordTags(wordId, names);
+        return names;
+    }
+
+    // --- 标签字典 ---
+
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminTagListDataDto listTags() {
+        requireAdmin();
+        return new AdminTagListDataDto(tagsOf());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminTagDto createTag(AdminTagRequest request, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        String name = requireTagName(request == null ? null : request.name());
+        if (vocabularyRepository.findTagIdByName(name).isPresent()) {
+            throw tagExists();
+        }
+        UUID tagId = UUID.randomUUID();
+        try {
+            vocabularyRepository.insertTag(tagId, name, vocabularyRepository.nextTagSortOrder());
+        } catch (DuplicateKeyException ex) {
+            throw tagExists();
+        }
+        recordAudit(ACTION_TAG_CREATE, actorUserId, clientIp, "tagId=" + tagId);
+        return new AdminTagDto(tagId.toString(), name, 0, false);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminTagDto renameTag(String rawTagId, AdminTagRequest request, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        UUID tagId = requireUuid(rawTagId, "tagId");
+        String name = requireTagName(request == null ? null : request.name());
+        VocabularyTagRow current = vocabularyRepository.findTag(tagId)
+                .orElseThrow(AdminVocabularyService::tagNotFound);
+        vocabularyRepository.findTagIdByName(name).ifPresent(other -> {
+            if (!other.equals(tagId)) {
+                throw tagExists();
+            }
+        });
+        vocabularyRepository.updateTagName(tagId, name);
+        recordAudit(ACTION_TAG_UPDATE, actorUserId, clientIp, "tagId=" + tagId);
+        return new AdminTagDto(tagId.toString(), name, current.wordCount(), false);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminVocabularyDeletedDto deleteTag(String rawTagId, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        UUID tagId = requireUuid(rawTagId, "tagId");
+        vocabularyRepository.findTag(tagId).orElseThrow(AdminVocabularyService::tagNotFound);
+        if (vocabularyRepository.deleteTag(tagId) == 0) {
+            throw tagNotFound();
+        }
+        recordAudit(ACTION_TAG_DELETE, actorUserId, clientIp, "tagId=" + tagId);
+        return new AdminVocabularyDeletedDto(tagId.toString());
+    }
+
+    // --- 词书 ---
+
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminBookListDataDto listBooks() {
+        requireAdmin();
+        List<AdminBookDto> items = vocabularyRepository.findBooks().stream()
+                .map(row -> new AdminBookDto(
+                        row.id().toString(),
+                        row.name(),
+                        row.description(),
+                        row.level(),
+                        row.wordCount(),
+                        null,
+                        false))
+                .toList();
+        return new AdminBookListDataDto(items);
+    }
+
+    private List<AdminTagDto> tagsOf() {
+        List<AdminTagDto> items = new ArrayList<>();
+        for (VocabularyTagRow row : vocabularyRepository.findTags()) {
+            items.add(new AdminTagDto(row.id().toString(), row.name(), row.wordCount(), false));
+        }
+        return items;
+    }
+
+    private static String requireTagName(String raw) {
+        String name = trimToNull(raw);
+        if (name == null || name.length() > MAX_TAG_NAME_LENGTH) {
+            throw AuthException.validation("name", "标签名需要 1–40 个字符。");
+        }
+        return name;
+    }
+
+    private static AdminException tagNotFound() {
+        return AdminException.of(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.ADMIN_TAG_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_ADMIN_TAG_NOT_FOUND);
+    }
+
+    private static AdminException tagExists() {
+        return AdminException.of(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.ADMIN_TAG_EXISTS,
+                VocabularyErrorCodes.MESSAGE_ADMIN_TAG_EXISTS);
     }
 
     private void recordAudit(String action, UUID actorUserId, String clientIp, String note) {

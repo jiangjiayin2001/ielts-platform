@@ -27,9 +27,25 @@ function makeItem(overrides: Partial<VocabularyLibraryItem> = {}): VocabularyLib
     state: 'NEW',
     stability: 0,
     mastered: false,
+    tags: ['健康'],
     ...overrides,
   }
 }
+
+const TAGS = [
+  '教育',
+  '环境',
+  '健康',
+  '科技',
+  '社会',
+  '工作',
+  '旅游',
+  '媒体',
+  '文化',
+  '政府',
+  '经济',
+  '生活',
+]
 
 interface LibraryScenario {
   requests: string[]
@@ -43,6 +59,34 @@ function setupFetch(
   stubFetch(async (input, init) => {
     const raw = String(input)
     const url = new URL(raw, 'http://localhost')
+    if (url.pathname.includes('/api/v1/vocabulary/tags')) {
+      return mockResponse({
+        body: successEnvelope({
+          items: TAGS.map((name, index) => ({
+            tagId: `tag-${index}`,
+            name,
+            wordCount: 1,
+          })),
+        }),
+      })
+    }
+    if (url.pathname.includes('/api/v1/vocabulary/books')) {
+      return mockResponse({
+        body: successEnvelope({
+          items: [
+            {
+              bookId: 'book-ielts',
+              name: '雅思核心词 · 精讲 60 词',
+              description: null,
+              level: 'B2',
+              wordCount: 3,
+              selected: true,
+            },
+          ],
+          selectedBookId: 'book-ielts',
+        }),
+      })
+    }
     if (url.pathname.includes('/api/v1/vocabulary/library')) {
       scenario.requests.push(raw)
       const result = responder(url)
@@ -115,7 +159,7 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('展示话题标签、词卡与掌握状态，点话题按 topic 重新请求', async () => {
+  it('展示动态标签、词卡与掌握状态，点标签按 tag 重新请求', async () => {
     const scenario = setupFetch(() => ({
       items: [
         makeItem(),
@@ -152,31 +196,31 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     expect(wrapper.get('[data-testid="library-card-word-2"]').text()).toContain('学习中')
     expect(wrapper.get('[data-testid="library-card-word-3"]').text()).toContain('已掌握')
 
-    await wrapper.get('[data-testid="library-topic-SOCIETY"]').trigger('click')
+    await wrapper.get('[data-testid="library-tag-社会"]').trigger('click')
     await flushPromises()
 
-    expect(scenario.requests[scenario.requests.length - 1]).toContain('topic=SOCIETY')
-    expect(wrapper.get('[data-testid="library-topic-SOCIETY"]').attributes('aria-pressed')).toBe(
-      'true',
+    expect(decodeURIComponent(scenario.requests[scenario.requests.length - 1] ?? '')).toContain(
+      'tag=社会',
     )
+    expect(wrapper.get('[data-testid="library-tag-社会"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('没有匹配单词时显示空态，点清除筛选重新请求全部', async () => {
     const scenario = setupFetch((url) => {
-      if (url.searchParams.get('topic') === 'MEDIA') return { items: [] }
+      if (url.searchParams.get('tag') === '媒体') return { items: [] }
       return { items: [makeItem()] }
     })
     const wrapper = mountLibrary()
     await flushPromises()
 
-    await wrapper.get('[data-testid="library-topic-MEDIA"]').trigger('click')
+    await wrapper.get('[data-testid="library-tag-媒体"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="library-empty"]').text()).toContain('没有找到符合条件的单词')
 
     await wrapper.get('[data-testid="library-reset"]').trigger('click')
     await flushPromises()
     const lastRequest = scenario.requests[scenario.requests.length - 1] ?? ''
-    expect(lastRequest).not.toContain('topic=')
+    expect(lastRequest).not.toContain('tag=')
     expect(wrapper.findAll('.library-card')).toHaveLength(1)
   })
 

@@ -6,6 +6,7 @@ import com.ielts.platform.business.identity.api.InMemoryIdentityRepositories;
 import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
@@ -18,6 +19,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
@@ -702,6 +704,8 @@ class VocabularyAuthorizationTest {
      */
     static final class InMemoryVocabularyStore implements VocabularyRepository, AdminVocabularyRepository {
 
+        static final UUID BOOK_ID = UUID.fromString("c1000000-0000-4000-8000-000000000001");
+
         private final ConcurrentHashMap<UUID, VocabularyWordRow> words = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyProgressRow> progress = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyFavoriteRow> favorites = new ConcurrentHashMap<>();
@@ -1137,7 +1141,7 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit) {
+        public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit, UUID bookId) {
             return words.values().stream()
                     .filter(word -> findReview(userId, word.id()).isEmpty())
                     .sorted(Comparator.comparing(VocabularyWordRow::word)
@@ -1245,9 +1249,10 @@ class VocabularyAuthorizationTest {
         @Override
         public List<VocabularyStudyWordRow> findLibraryWords(
                 String pattern,
-                String topic,
+                String tag,
                 String cefr,
                 UUID userId,
+                UUID bookId,
                 int limit,
                 long offset
         ) {
@@ -1261,8 +1266,85 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public long countLibraryWords(String pattern, String topic, String cefr) {
+        public long countLibraryWords(String pattern, String tag, String cefr, UUID bookId) {
             return words.size();
+        }
+
+        // --- V31 动态标签与词书（内存替身：标签字典为空，词书固定一本） ---
+
+        @Override
+        public List<VocabularyTagRow> findTags() {
+            return List.of();
+        }
+
+        @Override
+        public java.util.Optional<VocabularyTagRow> findTag(UUID tagId) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public java.util.Optional<UUID> findTagIdByName(String name) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public void insertTag(UUID tagId, String name, int sortOrder) {
+        }
+
+        @Override
+        public int nextTagSortOrder() {
+            return 10;
+        }
+
+        @Override
+        public int updateTagName(UUID tagId, String name) {
+            return 0;
+        }
+
+        @Override
+        public int deleteTag(UUID tagId) {
+            return 0;
+        }
+
+        @Override
+        public java.util.Map<UUID, List<String>> findTagNamesByWordIds(
+                java.util.Collection<UUID> wordIds) {
+            return java.util.Map.of();
+        }
+
+        @Override
+        public void replaceWordTags(UUID wordId, List<String> tagNames) {
+        }
+
+        @Override
+        public List<VocabularyBookRow> findBooks() {
+            return List.of(new VocabularyBookRow(
+                    BOOK_ID, "测试词书", "内存词书", "B1", words.size()));
+        }
+
+        @Override
+        public java.util.Optional<UUID> findBookId(UUID bookId) {
+            return BOOK_ID.equals(bookId) ? java.util.Optional.of(BOOK_ID) : java.util.Optional.empty();
+        }
+
+        @Override
+        public java.util.Optional<UUID> findSelectedBookId(UUID userId) {
+            return java.util.Optional.of(BOOK_ID);
+        }
+
+        @Override
+        public java.util.Optional<UUID> findDefaultBookId() {
+            return java.util.Optional.of(BOOK_ID);
+        }
+
+        @Override
+        public java.util.Optional<UUID> findEffectiveBookId(UUID userId) {
+            return java.util.Optional.of(BOOK_ID);
+        }
+
+        @Override
+        public int updateSelectedBook(UUID userId, UUID bookId) {
+            return 1;
         }
 
         private static VocabularyStudyWordRow toStudyWord(

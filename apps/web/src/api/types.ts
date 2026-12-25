@@ -853,6 +853,57 @@ export interface VocabularyFolderListData {
   total: number
 }
 
+/** 标签字典：由管理员维护，前端不再硬编码话题列表。 */
+export interface VocabularyTag {
+  tagId: string
+  name: string
+  wordCount: number
+}
+
+export interface VocabularyTagListData {
+  items: VocabularyTag[]
+}
+
+/** 词书：同一批单词可分属多本词书，学员选一本作为新词来源。 */
+export interface VocabularyBook {
+  bookId: string
+  name: string
+  description: string | null
+  level: string | null
+  wordCount: number
+  selected: boolean
+}
+
+export interface VocabularyBookListData {
+  items: VocabularyBook[]
+  selectedBookId: string | null
+}
+
+export interface AdminVocabularyTag {
+  tagId: string
+  name: string
+  wordCount: number
+  builtIn: boolean
+}
+
+export interface AdminVocabularyTagListData {
+  items: AdminVocabularyTag[]
+}
+
+export interface AdminVocabularyBook {
+  bookId: string
+  name: string
+  description: string | null
+  level: string | null
+  wordCount: number
+  source: string | null
+  builtIn: boolean
+}
+
+export interface AdminVocabularyBookListData {
+  items: AdminVocabularyBook[]
+}
+
 export type VocabularyTopic =
   | 'EDUCATION'
   | 'ENVIRONMENT'
@@ -903,6 +954,8 @@ export interface VocabularyStudyItem {
   distractors: VocabularyDistractor[]
   /** 该词是否已在当前学员的生词本里（收藏）。 */
   favorited?: boolean
+  /** 该词挂的标签名，管理员维护，可能为空。 */
+  tags?: string[]
 }
 
 export interface VocabularyQueueData {
@@ -937,7 +990,8 @@ export interface VocabularyStateCounts {
 }
 
 export interface VocabularyTopicStat {
-  topic: VocabularyTopic
+  /** 标签名（话题改成管理员可维护的标签后，这里是标签原文）。 */
+  topic: string
   label: string
   total: number
   mastered: number
@@ -987,6 +1041,8 @@ export interface VocabularyLibraryItem {
   state: VocabularyStudyState
   stability: number
   mastered: boolean
+  /** 该词挂的标签名，管理员维护，可能为空。 */
+  tags?: string[]
 }
 
 export interface VocabularyLibraryData {
@@ -1009,6 +1065,8 @@ export interface AdminVocabularyWord {
   exampleSentence: string | null
   exampleTranslation: string | null
   tags: string | null
+  /** 该词挂的标签（可在管理端自由新增、改名）。 */
+  tagNames: string[]
   level: VocabularyLevel | null
   createdAt: string
   updatedAt: string
@@ -1028,6 +1086,8 @@ export interface CreateAdminVocabularyWordRequest {
   exampleSentence?: string | null
   exampleTranslation?: string | null
   tags?: string | null
+  /** 标签名列表；未知标签会自动新建。 */
+  tagNames?: string[] | null
   level?: VocabularyLevel | null
 }
 
@@ -1040,6 +1100,8 @@ export interface UpdateAdminVocabularyWordRequest {
   exampleSentence?: string | null
   exampleTranslation?: string | null
   tags?: string | null
+  /** 标签名列表；省略表示不改，传空数组表示清空标签。 */
+  tagNames?: string[] | null
   /** 省略或 null 保留原等级，空串清空等级，其余必须为有效 CEFR 等级。 */
   level?: VocabularyLevel | '' | null
 }

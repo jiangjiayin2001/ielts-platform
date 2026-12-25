@@ -14,6 +14,8 @@ import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpe
 
 /** 收藏面板里出现的分类。 */
 const FOLDER: VocabularyFolder = { id: 'folder-writing', name: '写作高频', wordCount: 3 }
+/** 词书选择器默认选中的词书。 */
+const BOOK_ID = 'c1000000-0000-4000-8000-000000000001'
 
 function makeItem(overrides: Partial<VocabularyStudyItem> = {}): VocabularyStudyItem {
   return {
@@ -35,6 +37,7 @@ function makeItem(overrides: Partial<VocabularyStudyItem> = {}): VocabularyStudy
     audioUsUrl: null,
     isNew: true,
     dueAt: null,
+    tags: ['健康'],
     distractors: [
       { wordId: 'd-1', word: 'climate', meaningCn: '气候' },
       { wordId: 'd-2', word: 'society', meaningCn: '社会' },
@@ -92,6 +95,7 @@ function makeLibraryItem(overrides: Partial<VocabularyLibraryItem> = {}): Vocabu
     state: 'NEW',
     stability: 0,
     mastered: false,
+    tags: ['健康'],
     ...overrides,
   }
 }
@@ -184,6 +188,40 @@ function setupFetch(
         return mockResponse({ body: successEnvelope(scenario.settings) })
       }
       return mockResponse({ body: successEnvelope(scenario.settings) })
+    }
+    if (url.includes('/api/v1/vocabulary/books') && method === 'GET') {
+      return mockResponse({
+        body: successEnvelope({
+          items: [
+            {
+              bookId: BOOK_ID,
+              name: '雅思核心词 · 精讲 60 词',
+              description: null,
+              level: 'B2',
+              wordCount: scenario.items.length,
+              selected: true,
+            },
+          ],
+          selectedBookId: BOOK_ID,
+        }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/books/') && method === 'PUT') {
+      return mockResponse({
+        body: successEnvelope({
+          items: [
+            {
+              bookId: BOOK_ID,
+              name: '雅思核心词 · 精讲 60 词',
+              description: null,
+              level: 'B2',
+              wordCount: scenario.items.length,
+              selected: true,
+            },
+          ],
+          selectedBookId: BOOK_ID,
+        }),
+      })
     }
     if (url.includes('/api/v1/vocabulary/library')) {
       const items = options.libraryItems ?? [makeLibraryItem()]

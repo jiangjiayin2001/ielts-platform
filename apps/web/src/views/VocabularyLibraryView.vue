@@ -3,33 +3,15 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
-import type {
-  PageMeta,
-  VocabularyLevel,
-  VocabularyLibraryItem,
-  VocabularyTopic,
-} from '../api/types'
-import { getVocabularyLibrary } from '../api/vocabulary'
+import type { PageMeta, VocabularyLevel, VocabularyLibraryItem, VocabularyTag } from '../api/types'
+import { getVocabularyLibrary, getVocabularyTags } from '../api/vocabulary'
 import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
+import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
 
 const PAGE_SIZE = 20
-const TOPICS: { code: VocabularyTopic; label: string }[] = [
-  { code: 'EDUCATION', label: '教育' },
-  { code: 'ENVIRONMENT', label: '环境' },
-  { code: 'HEALTH', label: '健康' },
-  { code: 'TECHNOLOGY', label: '科技' },
-  { code: 'SOCIETY', label: '社会' },
-  { code: 'WORK', label: '工作' },
-  { code: 'TRAVEL', label: '旅游' },
-  { code: 'MEDIA', label: '媒体' },
-  { code: 'CULTURE', label: '文化' },
-  { code: 'GOVERNMENT', label: '政府' },
-  { code: 'ECONOMY', label: '经济' },
-  { code: 'DAILY_LIFE', label: '生活' },
-]
 const CEFR_LEVELS: VocabularyLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
 function emptyPage(): PageMeta {
@@ -38,7 +20,8 @@ function emptyPage(): PageMeta {
 
 const items = ref<VocabularyLibraryItem[]>([])
 const pageMeta = ref<PageMeta>(emptyPage())
-const topic = ref<VocabularyTopic | ''>('')
+const tags = ref<VocabularyTag[]>([])
+const tag = ref('')
 const cefr = ref<VocabularyLevel | ''>('')
 const keywordInput = ref('')
 const keyword = ref('')
@@ -71,12 +54,18 @@ function masteryClass(item: VocabularyLibraryItem): string {
   return 'library-card__status--learning'
 }
 
+function itemTags(item: VocabularyLibraryItem): string[] {
+  const list = item.tags ?? []
+  if (list.length > 0) return list
+  return item.topicLabel ? [item.topicLabel] : []
+}
+
 async function loadLibrary(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
   try {
     const data = await getVocabularyLibrary({
-      topic: topic.value,
+      tag: tag.value,
       cefr: cefr.value,
       keyword: keyword.value,
       page: pageMeta.value.page,
@@ -91,14 +80,23 @@ async function loadLibrary(): Promise<void> {
   }
 }
 
+async function loadTags(): Promise<void> {
+  try {
+    const data = await getVocabularyTags()
+    tags.value = data.items ?? []
+  } catch {
+    tags.value = []
+  }
+}
+
 function applyFilters(): void {
   keyword.value = keywordInput.value.trim()
   pageMeta.value = { ...pageMeta.value, page: 0 }
   void loadLibrary()
 }
 
-function selectTopic(code: VocabularyTopic | ''): void {
-  topic.value = code
+function selectTag(name: string): void {
+  tag.value = name
   pageMeta.value = { ...pageMeta.value, page: 0 }
   void loadLibrary()
 }
@@ -108,8 +106,13 @@ function onCefrChange(): void {
   void loadLibrary()
 }
 
+function onBookChanged(): void {
+  pageMeta.value = { ...pageMeta.value, page: 0 }
+  void loadLibrary()
+}
+
 function resetFilters(): void {
-  topic.value = ''
+  tag.value = ''
   cefr.value = ''
   keywordInput.value = ''
   keyword.value = ''
@@ -151,6 +154,7 @@ function onFavoritePicked(folderName: string | null): void {
 }
 
 onMounted(() => {
+  void loadTags()
   void loadLibrary()
 })
 </script>
@@ -173,6 +177,8 @@ onMounted(() => {
     </header>
 
     <section class="library-filters" aria-label="词库筛选">
+      <VocabularyBookSelect @changed="onBookChanged" />
+
       <form class="library-search" @submit.prevent="applyFilters">
         <input
           v-model="keywordInput"
@@ -187,28 +193,28 @@ onMounted(() => {
         </button>
       </form>
 
-      <div class="library-topics" role="group" aria-label="按话题筛选">
+      <div class="library-topics" role="group" aria-label="按标签筛选">
         <button
           type="button"
           class="library-chip"
-          :class="{ 'library-chip--active': topic === '' }"
-          :aria-pressed="topic === '' ? 'true' : 'false'"
-          data-testid="library-topic-ALL"
-          @click="selectTopic('')"
+          :class="{ 'library-chip--active': tag === '' }"
+          :aria-pressed="tag === '' ? 'true' : 'false'"
+          data-testid="library-tag-ALL"
+          @click="selectTag('')"
         >
           全部
         </button>
         <button
-          v-for="entry in TOPICS"
-          :key="entry.code"
+          v-for="entry in tags"
+          :key="entry.tagId"
           type="button"
           class="library-chip"
-          :class="{ 'library-chip--active': topic === entry.code }"
-          :aria-pressed="topic === entry.code ? 'true' : 'false'"
-          :data-testid="`library-topic-${entry.code}`"
-          @click="selectTopic(entry.code)"
+          :class="{ 'library-chip--active': tag === entry.name }"
+          :aria-pressed="tag === entry.name ? 'true' : 'false'"
+          :data-testid="`library-tag-${entry.name}`"
+          @click="selectTag(entry.name)"
         >
-          {{ entry.label }}
+          {{ entry.name }}
         </button>
       </div>
 
@@ -296,7 +302,9 @@ onMounted(() => {
             </p>
             <p class="library-card__meaning">{{ item.meaningCn }}</p>
             <div class="library-card__tags">
-              <span class="library-card__tag">{{ item.topicLabel }}</span>
+              <span v-for="name in itemTags(item)" :key="name" class="library-card__tag">
+                {{ name }}
+              </span>
               <span v-if="item.cefr" class="library-card__tag">{{ item.cefr }}</span>
             </div>
             <p class="library-card__mastery-text">{{ masteryLabel(item) }}</p>
@@ -342,7 +350,7 @@ onMounted(() => {
         <header class="library-drawer__header">
           <div>
             <p class="library-drawer__topic">
-              {{ selectedWord.topicLabel }}
+              {{ itemTags(selectedWord).join(' · ') }}
               <span v-if="selectedWord.cefr"> · 难度 {{ selectedWord.cefr }}</span>
             </p>
             <h2 class="library-drawer__word">{{ selectedWord.word }}</h2>

@@ -1,5 +1,9 @@
 package com.ielts.platform.business.admin.vocabulary.api;
 
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyWordDto;
@@ -104,5 +108,56 @@ public class AdminVocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));
+    }
+
+    /** 标签字典：管理员可新建，学员端标签与词库筛选都读这里。 */
+    @GetMapping("/tags")
+    public ResponseEntity<ApiResponse<AdminTagListDataDto>> listTags() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.listTags()));
+    }
+
+    @PostMapping("/tags")
+    public ResponseEntity<ApiResponse<AdminTagDto>> createTag(
+            @Valid @RequestBody AdminTagRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminTagDto data = adminVocabularyService.createTag(
+                request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PatchMapping("/tags/{tagId}")
+    public ResponseEntity<ApiResponse<AdminTagDto>> renameTag(
+            @PathVariable("tagId") String tagId,
+            @Valid @RequestBody AdminTagRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.renameTag(
+                        tagId, request, ClientAddress.resolve(httpRequest))));
+    }
+
+    @DeleteMapping("/tags/{tagId}")
+    public ResponseEntity<ApiResponse<AdminVocabularyDeletedDto>> deleteTag(
+            @PathVariable("tagId") String tagId,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.deleteTag(
+                        tagId, ClientAddress.resolve(httpRequest))));
+    }
+
+    /** 词书列表（含每本词数）。 */
+    @GetMapping("/books")
+    public ResponseEntity<ApiResponse<AdminBookListDataDto>> listBooks() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.listBooks()));
     }
 }

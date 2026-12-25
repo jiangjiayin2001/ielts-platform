@@ -38,6 +38,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -84,13 +85,15 @@ class VocabularyStudyServiceTest {
         when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(2);
         when(repository.findDueReviewWords(eq(STUDENT_ID), any(), eq(3))).thenReturn(List.of(
                 studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0, Instant.now().minusSeconds(60))));
-        when(repository.findNewStudyWords(STUDENT_ID, 2)).thenReturn(List.of(
+        when(repository.findNewStudyWords(STUDENT_ID, 2, null)).thenReturn(List.of(
                 studyRow(NEW_WORD_ID, "benefit", null, null, null)));
         when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(5);
         when(repository.findDistractors(eq(DUE_WORD_ID), any(), any(), eq(3)))
                 .thenReturn(distractors());
         when(repository.findDistractors(eq(NEW_WORD_ID), any(), any(), eq(3)))
                 .thenReturn(distractors());
+        when(repository.findTagNamesByWordIds(any()))
+                .thenReturn(Map.of(DUE_WORD_ID, List.of("社会")));
 
         VocabularyQueueDataDto data = service.getQueue("3");
 
@@ -104,7 +107,7 @@ class VocabularyStudyServiceTest {
         assertThat(data.items().get(0).distractors()).hasSize(3);
         assertThat(data.items().get(1).word()).isEqualTo("benefit");
         assertThat(data.items().get(1).isNew()).isTrue();
-        verify(repository).findNewStudyWords(STUDENT_ID, 2);
+        verify(repository).findNewStudyWords(STUDENT_ID, 2, null);
     }
 
     @Test
@@ -120,7 +123,7 @@ class VocabularyStudyServiceTest {
 
         assertThat(data.items()).isEmpty();
         assertThat(data.newCount()).isZero();
-        verify(repository, never()).findNewStudyWords(any(), anyInt());
+        verify(repository, never()).findNewStudyWords(any(), anyInt(), any());
     }
 
     @Test
@@ -292,7 +295,8 @@ class VocabularyStudyServiceTest {
                 new VocabularyStateCountRow("LEARNING", 2),
                 new VocabularyStateCountRow("REVIEW", 8)));
         when(repository.countTopicStats(STUDENT_ID)).thenReturn(List.of(
-                new VocabularyTopicStatRow("SOCIETY", 20, 5)));
+                new VocabularyTopicStatRow("社会", 20, 5),
+                new VocabularyTopicStatRow("环境", 12, 3)));
         when(repository.findLastReviewTimes(STUDENT_ID)).thenReturn(List.of(
                 todayNoon,
                 todayNoon.minus(Duration.ofDays(1)),
@@ -312,14 +316,11 @@ class VocabularyStudyServiceTest {
         assertThat(data.byState().learning()).isEqualTo(2);
         assertThat(data.byState().review()).isEqualTo(8);
         assertThat(data.byState().relearning()).isZero();
-        assertThat(data.byTopic()).hasSize(12);
-        assertThat(data.byTopic()).anySatisfy(topic -> {
-            if ("SOCIETY".equals(topic.topic())) {
-                assertThat(topic.label()).isEqualTo("社会");
-                assertThat(topic.total()).isEqualTo(20);
-                assertThat(topic.mastered()).isEqualTo(5);
-            }
-        });
+        assertThat(data.byTopic()).hasSize(2);
+        assertThat(data.byTopic().get(0).topic()).isEqualTo("社会");
+        assertThat(data.byTopic().get(0).label()).isEqualTo("社会");
+        assertThat(data.byTopic().get(0).total()).isEqualTo(20);
+        assertThat(data.byTopic().get(0).mastered()).isEqualTo(5);
         assertThat(data.heatmap()).hasSize(30);
         assertThat(data.heatmap().get(29).date()).isEqualTo(today.toString());
         assertThat(data.heatmap().get(29).count()).isEqualTo(1);
@@ -368,27 +369,30 @@ class VocabularyStudyServiceTest {
     @Test
     @DisplayName("library returns paginated items with mastery state and validates filters")
     void libraryReturnsPagedItems() {
-        when(repository.countLibraryWords(null, "SOCIETY", "B2")).thenReturn(1L);
-        when(repository.findLibraryWords(null, "SOCIETY", "B2", STUDENT_ID, 20, 0L))
+        when(repository.countLibraryWords(null, "社会", "B2", null)).thenReturn(1L);
+        when(repository.findLibraryWords(null, "社会", "B2", STUDENT_ID, null, 20, 0L))
                 .thenReturn(List.of(studyRow(
                         DUE_WORD_ID, "sustainable", "REVIEW", 25.0,
                         Instant.parse("2026-12-25T00:00:00Z"))));
+        when(repository.findTagNamesByWordIds(any()))
+                .thenReturn(Map.of(DUE_WORD_ID, List.of("社会", "写作")));
 
-        VocabularyLibraryDataDto data = service.getLibrary("society", "B2", null, null, null);
+        VocabularyLibraryDataDto data = service.getLibrary("社会", "B2", null, null, null);
 
         assertThat(data.items()).hasSize(1);
         assertThat(data.items().get(0).state()).isEqualTo("REVIEW");
         assertThat(data.items().get(0).mastered()).isTrue();
         assertThat(data.items().get(0).topicLabel()).isEqualTo("社会");
+        assertThat(data.items().get(0).tags()).containsExactly("社会", "写作");
         assertThat(data.page().page()).isZero();
         assertThat(data.page().size()).isEqualTo(20);
         assertThat(data.page().totalElements()).isEqualTo(1);
         assertThat(data.page().totalPages()).isEqualTo(1);
 
-        assertThatThrownBy(() -> service.getLibrary("UNKNOWN", null, null, null, null))
+        assertThatThrownBy(() -> service.getLibrary("标签".repeat(21), null, null, null, null))
                 .isInstanceOf(AuthException.class)
                 .satisfies(ex -> assertThat(((AuthException) ex).details())
-                        .extracting("field").contains("topic"));
+                        .extracting("field").contains("tag"));
         assertThatThrownBy(() -> service.getLibrary(null, "Z9", null, null, null))
                 .isInstanceOf(AuthException.class);
     }

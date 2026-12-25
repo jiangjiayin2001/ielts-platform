@@ -8,7 +8,8 @@ export interface VocabularyFormValue {
   meaningEn: string
   exampleSentence: string
   exampleTranslation: string
-  tags: string
+  /** 标签名列表；后端遇到不存在的标签会自动创建。 */
+  tagNames: string[]
   level: VocabularyLevel | ''
 }
 
@@ -24,6 +25,8 @@ export const ADMIN_VOCAB_MEANING_CN_MAX_LENGTH = 255
 export const ADMIN_VOCAB_MEANING_EN_MAX_LENGTH = 255
 export const ADMIN_VOCAB_EXAMPLE_MAX_LENGTH = 500
 export const ADMIN_VOCAB_TAGS_MAX_LENGTH = 255
+/** 与后端一致：单个标签最多 40 个字。 */
+export const ADMIN_VOCAB_TAG_NAME_MAX_LENGTH = 40
 
 export const VOCAB_LEVELS: readonly VocabularyLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
@@ -78,8 +81,13 @@ export const ADMIN_VOCAB_TEXT = {
   formExamplePlaceholder: '例如 Regular exercise has many benefits.',
   formExampleTranslation: '例句译文（可选）',
   formExampleTranslationPlaceholder: '例如 规律运动有很多益处。',
-  formTags: '标签（可选）',
-  formTagsPlaceholder: '逗号分隔，例如 environment,writing',
+  formTags: '标签',
+  formTagsPlaceholder: '输入新标签名后按「添加」',
+  formTagsEmpty: '还没有标签，先在上面添加一个',
+  formTagsAdd: '添加',
+  formTagsSelected: '已选标签',
+  formTagsAvailable: '已有标签（点一下即可加上）',
+  formTagsRemove: '移除',
   formLevel: '等级（可选）',
   formLevelUnset: '不设置',
   formSubmitCreate: '确认新建',
@@ -95,6 +103,29 @@ export const ADMIN_VOCAB_TEXT = {
   exampleTooLong: '例句不能超过 500 个字符',
   exampleTranslationTooLong: '例句译文不能超过 500 个字符',
   tagsTooLong: '标签不能超过 255 个字符',
+  tagNameTooLong: '单个标签不能超过 40 个字',
+  tagNameDuplicate: '这个标签已经加上了',
+  tagsManageButton: '标签管理',
+  tagsDialogTitle: '标签管理',
+  tagsDialogDescription: '标签会用在学员端的词库筛选与卡片上，词书里的单词都靠标签归类。',
+  tagsDialogEmpty: '还没有标签，先新建一个',
+  tagsDialogCreatePlaceholder: '新标签名，例如 学术写作',
+  tagsDialogCreate: '新建',
+  tagsDialogRename: '改名',
+  tagsDialogDelete: '删除',
+  tagsDialogSave: '保存',
+  tagsDialogCancel: '取消',
+  tagsDialogClose: '关闭',
+  tagsDialogWordCount: (count: number) => `${count} 个单词`,
+  tagsDialogCreated: '已新建标签',
+  tagsDialogRenamed: '已改名',
+  tagsDialogDeleted: '已删除标签',
+  tagsDialogBuiltInHint: '内置标签',
+  booksTitle: '词书',
+  booksSubtitle: '学员可自行选择要背的词书，新词只从选中的词书里出。',
+  booksEmpty: '还没有词书，导入词书数据后这里会显示',
+  booksWordCount: (count: number) => `${count} 词`,
+  booksBuiltIn: '内置',
   confirmDeleteTitle: '确定删除这个单词？',
   confirmDeleteDescription: '删除后学员端将不再出现该单词，已学记录也会一并清除。',
   confirmDeleteOk: '确认删除',

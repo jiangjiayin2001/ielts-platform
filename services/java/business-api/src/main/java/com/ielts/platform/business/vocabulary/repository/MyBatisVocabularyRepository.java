@@ -1,5 +1,6 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -11,14 +12,22 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordTagRow;
 import com.ielts.platform.business.vocabulary.mapper.VocabularyMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -259,8 +268,9 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit) {
-        return mapper.selectNewStudyWords(userId.toString(), limit);
+    public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit, UUID bookId) {
+        return mapper.selectNewStudyWords(
+                userId.toString(), limit, bookId == null ? null : bookId.toString());
     }
 
     @Override
@@ -325,17 +335,127 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     @Override
     public List<VocabularyStudyWordRow> findLibraryWords(
             String pattern,
-            String topic,
+            String tag,
             String cefr,
             UUID userId,
+            UUID bookId,
             int limit,
             long offset
     ) {
-        return mapper.selectLibraryWords(pattern, topic, cefr, userId.toString(), limit, offset);
+        return mapper.selectLibraryWords(
+                pattern,
+                tag,
+                cefr,
+                userId.toString(),
+                bookId == null ? null : bookId.toString(),
+                limit,
+                offset);
     }
 
     @Override
-    public long countLibraryWords(String pattern, String topic, String cefr) {
-        return mapper.countLibraryWords(pattern, topic, cefr);
+    public long countLibraryWords(String pattern, String tag, String cefr, UUID bookId) {
+        return mapper.countLibraryWords(
+                pattern, tag, cefr, bookId == null ? null : bookId.toString());
+    }
+
+    // --- V31 动态标签与词书 ---
+
+    @Override
+    public List<VocabularyTagRow> findTags() {
+        return mapper.selectTags();
+    }
+
+    @Override
+    public Optional<VocabularyTagRow> findTag(UUID tagId) {
+        return Optional.ofNullable(mapper.selectTag(tagId.toString()));
+    }
+
+    @Override
+    public Optional<UUID> findTagIdByName(String name) {
+        return Optional.ofNullable(mapper.selectTagIdByName(name)).map(UUID::fromString);
+    }
+
+    @Override
+    public void insertTag(UUID tagId, String name, int sortOrder) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        mapper.insertTag(tagId.toString(), name, sortOrder, now, now);
+    }
+
+    @Override
+    public int nextTagSortOrder() {
+        return mapper.selectNextTagSortOrder();
+    }
+
+    @Override
+    public int updateTagName(UUID tagId, String name) {
+        return mapper.updateTagName(
+                tagId.toString(), name, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    @Override
+    public int deleteTag(UUID tagId) {
+        return mapper.deleteTag(tagId.toString());
+    }
+
+    @Override
+    public Map<UUID, List<String>> findTagNamesByWordIds(Collection<UUID> wordIds) {
+        if (wordIds == null || wordIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = wordIds.stream().distinct().map(UUID::toString).toList();
+        Map<UUID, List<String>> result = new LinkedHashMap<>();
+        for (VocabularyWordTagRow row : mapper.selectWordTags(ids)) {
+            result.computeIfAbsent(row.wordId(), key -> new ArrayList<>()).add(row.name());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional
+    public void replaceWordTags(UUID wordId, List<String> tagNames) {
+        mapper.deleteWordTags(wordId.toString());
+        if (tagNames == null || tagNames.isEmpty()) {
+            return;
+        }
+        for (String name : tagNames) {
+            UUID tagId = findTagIdByName(name).orElseGet(() -> {
+                UUID created = UUID.randomUUID();
+                insertTag(created, name, mapper.selectNextTagSortOrder());
+                return created;
+            });
+            mapper.insertWordTag(wordId.toString(), tagId.toString());
+        }
+    }
+
+    @Override
+    public List<VocabularyBookRow> findBooks() {
+        return mapper.selectBooks();
+    }
+
+    @Override
+    public Optional<UUID> findBookId(UUID bookId) {
+        return Optional.ofNullable(mapper.selectBookId(bookId.toString())).map(UUID::fromString);
+    }
+
+    @Override
+    public Optional<UUID> findSelectedBookId(UUID userId) {
+        return Optional.ofNullable(mapper.selectSelectedBookId(userId.toString()))
+                .map(UUID::fromString);
+    }
+
+    @Override
+    public Optional<UUID> findDefaultBookId() {
+        return Optional.ofNullable(mapper.selectDefaultBookId()).map(UUID::fromString);
+    }
+
+    @Override
+    public Optional<UUID> findEffectiveBookId(UUID userId) {
+        return findSelectedBookId(userId).or(this::findDefaultBookId);
+    }
+
+    @Override
+    public int updateSelectedBook(UUID userId, UUID bookId) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        return mapper.updateSelectedBook(userId.toString(), bookId.toString(), now, now);
     }
 }
