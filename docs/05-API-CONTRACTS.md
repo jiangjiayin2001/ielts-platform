@@ -151,6 +151,15 @@
 - `DELETE /api/v1/vocabulary/{id}/favorite`
 - `GET /api/v1/vocabulary/review-due`
 - `POST /api/v1/vocabulary/reviews`
+- 词汇学习（已实现接口，见 OpenAPI 与 `VocabularyController` / `VocabularyStudyController`）：
+  - 学习队列、复习队列、生词本、收藏夹、词书、标签、设置、统计等 `/api/v1/vocabulary/**` 端点
+  - 学习题型枚举 `VocabularyStudyMode`：`MEANING_CHOICE`（看义选词）、`LISTEN_CHOICE`（听音辨词）、`CLOZE`（语境填词，例句挖空）、`SPELLING`（拼写）、`FLASHCARD`（单词卡）
+  - 每次作答写入答题日志（`vocab_answer_logs`），用于错词本与学习报告统计
+- 错词本与学习洞察（学员本人数据，需 STUDENT 角色）：
+  - `GET /api/v1/vocabulary/notebook/mistakes?limit=200`：错词列表（答错且未连续答对 2 次的词，按错次从多到少）；返回 `items`、`total`、`clearedCount`
+  - `GET /api/v1/vocabulary/notebook/mistakes/queue?limit=20`：错词重练队列（复用学习卡结构，`isNew=false`）
+  - `GET /api/v1/vocabulary/notebook/diagnosis`：薄弱词诊断（活跃错词数、已移出错词数、近 30 天作答与正确率、薄弱话题列表、最易错词）
+  - `GET /api/v1/vocabulary/report?period=week|month&offset=0..24`：学习周报 / 月报（新旧单词、答题次数、正确率、学习天数、连续学习天数、每日明细、本期薄弱话题、本期最易错单词，以及与上一期对比）
 
 #### Practice
 - `GET /api/v1/practice/question-sets`

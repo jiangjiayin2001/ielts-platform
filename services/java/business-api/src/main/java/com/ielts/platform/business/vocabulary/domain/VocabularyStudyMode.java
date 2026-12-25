@@ -7,7 +7,9 @@ public enum VocabularyStudyMode {
     MEANING_CHOICE,
     LISTEN_CHOICE,
     SPELLING,
-    FLASHCARD;
+    FLASHCARD,
+    /** 语境填词：给例句挖空，让学员根据语境和中文释义把单词拼出来（P1）。 */
+    CLOZE;
 
     public static VocabularyStudyMode fromCode(String code) {
         if (code == null || code.isBlank()) {

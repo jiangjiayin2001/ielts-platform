@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  V33 vocabulary insight queries: mistake book, weak-tag diagnosis and weekly / monthly reports.
+  Every statement is scoped by user_id (always the authenticated learner, never request input).
+-->
+<mapper namespace="com.ielts.platform.business.vocabulary.mapper.VocabularyInsightMapper">
+
+    <resultMap id="VocabularyMistakeResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyMistakeRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="phonetic_uk" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUk"/>
+            <arg column="phonetic_us" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUs"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="topic" javaType="java.lang.String" jdbcType="VARCHAR" name="topic"/>
+            <arg column="cefr" javaType="java.lang.String" jdbcType="VARCHAR" name="cefr"/>
+            <arg column="collocation" javaType="java.lang.String" jdbcType="VARCHAR" name="collocation"/>
+            <arg column="illustration_url" javaType="java.lang.String" jdbcType="VARCHAR" name="illustrationUrl"/>
+            <arg column="audio_uk_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUkUrl"/>
+            <arg column="audio_us_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUsUrl"/>
+            <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
+            <arg column="stability" javaType="java.lang.Double" jdbcType="DOUBLE" name="stability"/>
+            <arg column="due_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="dueAt"/>
+            <arg column="wrong_count" javaType="_int" jdbcType="INTEGER" name="wrongCount"/>
+            <arg column="correct_streak" javaType="_int" jdbcType="INTEGER" name="correctStreak"/>
+            <arg column="last_wrong_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastWrongAt"/>
+            <arg column="last_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyWeakTagResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyWeakTagRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="tag_id" javaType="java.util.UUID" jdbcType="CHAR" name="tagId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="tag" javaType="java.lang.String" jdbcType="VARCHAR" name="tag"/>
+            <arg column="total_words" javaType="_int" jdbcType="INTEGER" name="totalWords"/>
+            <arg column="learned" javaType="_int" jdbcType="INTEGER" name="learned"/>
+            <arg column="mastered" javaType="_int" jdbcType="INTEGER" name="mastered"/>
+            <arg column="wrong_words" javaType="_int" jdbcType="INTEGER" name="wrongWords"/>
+            <arg column="attempts" javaType="_int" jdbcType="INTEGER" name="attempts"/>
+            <arg column="wrong_answers" javaType="_int" jdbcType="INTEGER" name="wrongAnswers"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyAnswerStatsResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyAnswerStatsRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="attempts" javaType="_int" jdbcType="INTEGER" name="attempts"/>
+            <arg column="correct_answers" javaType="_int" jdbcType="INTEGER" name="correctAnswers"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyAnswerLogResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="mode" javaType="java.lang.String" jdbcType="VARCHAR" name="mode"/>
+            <arg column="rating" javaType="java.lang.String" jdbcType="VARCHAR" name="rating"/>
+            <arg column="correct" javaType="_boolean" jdbcType="BOOLEAN" name="correct"/>
+            <arg column="elapsed_ms" javaType="java.lang.Integer" jdbcType="INTEGER" name="elapsedMs"/>
+            <arg column="answered_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="answeredAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyMistakeBriefResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyMistakeBriefRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="meaning_zh" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningZh"/>
+            <arg column="wrong_count" javaType="_int" jdbcType="INTEGER" name="wrongCount"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyPeriodTagResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyPeriodTagRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="tag" javaType="java.lang.String" jdbcType="VARCHAR" name="tag"/>
+            <arg column="attempts" javaType="_int" jdbcType="INTEGER" name="attempts"/>
+            <arg column="wrong_answers" javaType="_int" jdbcType="INTEGER" name="wrongAnswers"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 错词本 / 错词重练：错过且还没连续答对 2 次的词，错得越多越靠前，同样次数最近错的靠前。 -->
+    <sql id="Mistake_Columns">
+        w.id AS word_id,
+        w.word,
+        COALESCE(w.phonetic_uk, w.phonetic) AS phonetic_uk,
+        COALESCE(w.phonetic_us, w.phonetic) AS phonetic_us,
+        w.part_of_speech,
+        w.meaning_cn,
+        w.meaning_en,
+        w.example_sentence,
+        w.example_translation,
+        w.topic,
+        w.cefr,
+        w.collocation,
+        w.illustration_url,
+        w.audio_uk_url,
+        w.audio_us_url,
+        r.state,
+        r.stability,
+        r.due_at,
+        r.wrong_count,
+        r.correct_streak,
+        r.last_wrong_at,
+        r.last_review_at
+    </sql>
+
+    <select id="selectMistakeWords" resultMap="VocabularyMistakeResultMap">
+        SELECT
+            <include refid="Mistake_Columns"/>
+        FROM vocab_reviews r
+        INNER JOIN vocab_words w ON w.id = r.word_id
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.wrong_count &gt; 0
+          AND r.correct_streak &lt; 2
+        ORDER BY r.wrong_count DESC, r.last_wrong_at DESC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="countMistakeWords" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.wrong_count &gt; 0
+          AND r.correct_streak &lt; 2
+    </select>
+
+    <select id="countClearedMistakeWords" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.wrong_count &gt; 0
+          AND r.correct_streak &gt;= 2
+    </select>
+
+    <!-- 薄弱话题：每个标签的总词数 / 已学 / 已掌握 / 当前错词，以及窗口内作答与答错次数。 -->
+    <select id="selectTagAccuracy" resultMap="VocabularyWeakTagResultMap">
+        SELECT
+            t.id AS tag_id,
+            t.name AS tag,
+            (SELECT COUNT(*) FROM vocab_word_tags wt WHERE wt.tag_id = t.id) AS total_words,
+            (SELECT COUNT(*)
+               FROM vocab_word_tags wt
+               INNER JOIN vocab_reviews r
+                       ON r.word_id = wt.word_id
+                      AND r.user_id = #{userId, jdbcType=CHAR}
+              WHERE wt.tag_id = t.id) AS learned,
+            (SELECT COUNT(*)
+               FROM vocab_word_tags wt
+               INNER JOIN vocab_reviews r
+                       ON r.word_id = wt.word_id
+                      AND r.user_id = #{userId, jdbcType=CHAR}
+              WHERE wt.tag_id = t.id
+                AND r.state = 'REVIEW'
+                AND r.stability &gt;= 21) AS mastered,
+            (SELECT COUNT(*)
+               FROM vocab_word_tags wt
+               INNER JOIN vocab_reviews r
+                       ON r.word_id = wt.word_id
+                      AND r.user_id = #{userId, jdbcType=CHAR}
+              WHERE wt.tag_id = t.id
+                AND r.wrong_count &gt; 0
+                AND r.correct_streak &lt; 2) AS wrong_words,
+            (SELECT COUNT(*)
+               FROM vocab_answer_logs l
+               INNER JOIN vocab_word_tags wt ON wt.word_id = l.word_id
+              WHERE wt.tag_id = t.id
+                AND l.user_id = #{userId, jdbcType=CHAR}
+                AND l.answered_at &gt;= #{since, jdbcType=TIMESTAMP}) AS attempts,
+            (SELECT COUNT(*)
+               FROM vocab_answer_logs l
+               INNER JOIN vocab_word_tags wt ON wt.word_id = l.word_id
+              WHERE wt.tag_id = t.id
+                AND l.user_id = #{userId, jdbcType=CHAR}
+                AND l.answered_at &gt;= #{since, jdbcType=TIMESTAMP}
+                AND l.correct = 0) AS wrong_answers
+        FROM vocab_tags t
+        ORDER BY t.sort_order ASC, t.name ASC
+    </select>
+
+    <select id="selectAnswerStats" resultMap="VocabularyAnswerStatsResultMap">
+        SELECT
+            COUNT(*) AS attempts,
+            CAST(COALESCE(SUM(CASE WHEN l.correct = 1 THEN 1 ELSE 0 END), 0) AS SIGNED) AS correct_answers
+        FROM vocab_answer_logs l
+        WHERE l.user_id = #{userId, jdbcType=CHAR}
+          AND l.answered_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND l.answered_at &lt; #{end, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="selectAnswerLogs" resultMap="VocabularyAnswerLogResultMap">
+        SELECT l.id, l.user_id, l.word_id, l.mode, l.rating, l.correct, l.elapsed_ms, l.answered_at
+        FROM vocab_answer_logs l
+        WHERE l.user_id = #{userId, jdbcType=CHAR}
+          AND l.answered_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND l.answered_at &lt; #{end, jdbcType=TIMESTAMP}
+        ORDER BY l.answered_at ASC, l.id ASC
+    </select>
+
+    <select id="selectNewReviewTimes" resultType="java.time.Instant">
+        SELECT r.created_at
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.created_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND r.created_at &lt; #{end, jdbcType=TIMESTAMP}
+        ORDER BY r.created_at ASC
+    </select>
+
+    <!-- 报告期内的易错词 Top N：窗口内答错次数最多的词。 -->
+    <select id="selectTopWrongWords" resultMap="VocabularyMistakeBriefResultMap">
+        SELECT
+            w.id AS word_id,
+            w.word,
+            w.meaning_cn AS meaning_zh,
+            COUNT(*) AS wrong_count
+        FROM vocab_answer_logs l
+        INNER JOIN vocab_words w ON w.id = l.word_id
+        WHERE l.user_id = #{userId, jdbcType=CHAR}
+          AND l.correct = 0
+          AND l.answered_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND l.answered_at &lt; #{end, jdbcType=TIMESTAMP}
+        GROUP BY w.id, w.word, w.meaning_cn
+        ORDER BY wrong_count DESC, w.word ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <!-- 报告期内按标签聚合的作答次数与答错次数（前端只展示前几个答错最多的话题）。 -->
+    <select id="selectPeriodWeakTags" resultMap="VocabularyPeriodTagResultMap">
+        SELECT
+            t.name AS tag,
+            COUNT(*) AS attempts,
+            CAST(COALESCE(SUM(CASE WHEN l.correct = 0 THEN 1 ELSE 0 END), 0) AS SIGNED) AS wrong_answers
+        FROM vocab_answer_logs l
+        INNER JOIN vocab_word_tags wt ON wt.word_id = l.word_id
+        INNER JOIN vocab_tags t ON t.id = wt.tag_id
+        WHERE l.user_id = #{userId, jdbcType=CHAR}
+          AND l.answered_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND l.answered_at &lt; #{end, jdbcType=TIMESTAMP}
+        GROUP BY t.id, t.name, t.sort_order
+        ORDER BY wrong_answers DESC, attempts DESC, t.sort_order ASC, t.name ASC
+    </select>
+</mapper>

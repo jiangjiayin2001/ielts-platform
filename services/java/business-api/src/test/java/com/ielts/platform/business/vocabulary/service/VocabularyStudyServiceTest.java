@@ -243,6 +243,8 @@ class VocabularyStudyServiceTest {
                         4,
                         0,
                         1,
+                        1,
+                        Instant.parse("2026-12-05T00:00:00Z"),
                         Instant.now().minus(Duration.ofDays(2)),
                         Instant.now().minus(Duration.ofHours(1)),
                         Instant.parse("2026-12-01T00:00:00Z"),
@@ -259,6 +261,8 @@ class VocabularyStudyServiceTest {
         assertThat(saved.state()).isEqualTo(FsrsState.RELEARNING);
         assertThat(saved.lapses()).isEqualTo(1);
         assertThat(saved.wrongCount()).isEqualTo(2);
+        assertThat(saved.correctStreak()).isZero();
+        assertThat(saved.lastWrongAt()).isEqualTo(saved.updatedAt());
         assertThat(saved.reps()).isEqualTo(5);
         assertThat(saved.stability()).isLessThan(10.0);
         assertThat(saved.dueAt()).isEqualTo(saved.updatedAt());

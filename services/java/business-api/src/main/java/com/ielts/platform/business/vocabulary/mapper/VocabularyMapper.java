@@ -184,10 +184,24 @@ public interface VocabularyMapper {
             @Param("reps") int reps,
             @Param("lapses") int lapses,
             @Param("wrongCount") int wrongCount,
+            @Param("correctStreak") int correctStreak,
+            @Param("lastWrongAt") Instant lastWrongAt,
             @Param("lastReviewAt") Instant lastReviewAt,
             @Param("dueAt") Instant dueAt,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt
+    );
+
+    /** V33：记录一次作答流水（学习周报 / 月报按天聚合用）。 */
+    int insertAnswerLog(
+            @Param("id") String id,
+            @Param("userId") String userId,
+            @Param("wordId") String wordId,
+            @Param("mode") String mode,
+            @Param("rating") String rating,
+            @Param("correct") boolean correct,
+            @Param("elapsedMs") Integer elapsedMs,
+            @Param("answeredAt") Instant answeredAt
     );
 
     VocabularySettingsRow selectSettings(@Param("userId") String userId);

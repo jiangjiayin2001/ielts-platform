@@ -121,6 +121,25 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
+    path: ROUTES.STUDENT_VOCABULARY_MISTAKES,
+    name: 'student-vocabulary-mistakes',
+    component: () => import('../views/VocabularyMistakesView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_VOCABULARY_MISTAKES_PRACTICE,
+    name: 'student-vocabulary-mistakes-practice',
+    component: () => import('../views/VocabularyView.vue'),
+    props: { mode: 'mistakes' },
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
+    path: ROUTES.STUDENT_VOCABULARY_REPORT,
+    name: 'student-vocabulary-report',
+    component: () => import('../views/VocabularyReportView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
     path: ROUTES.STUDENT_WRITING_REVIEWS,
     name: 'student-writing-reviews',
     component: () => import('../views/WritingReviewsView.vue'),

@@ -422,7 +422,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('拼写模式：按字母显示格子，边输入边回显并显示已填数量', async () => {
-    stubRandom(0.5)
+    stubRandom(0.6)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -461,7 +461,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('拼写输入只收英文字母，中文和数字会被丢掉', async () => {
-    stubRandom(0.5)
+    stubRandom(0.6)
     setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -678,10 +678,12 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
-    // 第二次答错：再插回一张，题型换成单词卡。
+    // 第二次答错：再插回一张，题型换成语境填词。
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 3 张')
-    expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
-    await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-cloze"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="study-cloze-input"]').setValue('benefits')
+    await wrapper.get('[data-testid="study-cloze-form"]').trigger('submit')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
     await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
@@ -710,7 +712,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('单词卡模式：翻面前只有「翻面」按钮，翻面后展示释义、例句与搭配，再点「记住了」进下一张', async () => {
-    stubRandom(0.75)
+    stubRandom(0.85)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -762,7 +764,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('复习模式里单词卡同样一出现就自动读', async () => {
-    stubRandom(0.75)
+    stubRandom(0.85)
     setupFetch([makeItem({ isNew: false })])
     const wrapper = mountReview()
     await flushPromises()

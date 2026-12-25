@@ -13,6 +13,7 @@ import type {
 } from '../api/types'
 import {
   answerVocabularyStudy,
+  getVocabularyMistakeQueue,
   getVocabularySettings,
   getVocabularyStats,
   getVocabularyReviewQueue,
@@ -26,6 +27,7 @@ import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { canPronounce, playWordPronunciation, stopPronunciation } from '../utils/pronunciation'
+import { buildCloze, isClozeCorrect, type ClozeBlank } from '../utils/cloze'
 
 interface ChoiceOption {
   wordId: string
@@ -39,6 +41,7 @@ const REVIEW_QUEUE_LIMIT = 20
 const MODE_ORDER: VocabularyStudyMode[] = [
   'MEANING_CHOICE',
   'LISTEN_CHOICE',
+  'CLOZE',
   'SPELLING',
   'FLASHCARD',
 ]
@@ -47,6 +50,7 @@ const MODE_LABELS: Record<VocabularyStudyMode, string> = {
   LISTEN_CHOICE: '听音辨词',
   SPELLING: '拼写',
   FLASHCARD: '单词卡',
+  CLOZE: '语境填词',
 }
 /** 卡片只留一个「记住了」按钮：答对按记得记，答错按忘了记，具体档位交给 FSRS 自己算。 */
 const RETENTION_OPTIONS = [0.8, 0.85, 0.9, 0.95]
@@ -84,6 +88,11 @@ const selectedOption = ref<string | null>(null)
 const spellingInput = ref('')
 const spellingChecked = ref(false)
 const spellingCorrect = ref<boolean | null>(null)
+/** 语境填词（CLOZE）的输入与判题状态。 */
+const clozeInput = ref('')
+const clozeChecked = ref(false)
+const clozeCorrect = ref<boolean | null>(null)
+const clozeInputRef = ref<HTMLInputElement | null>(null)
 const revealed = ref(false)
 const cardStartedAt = ref(Date.now())
 /** 每张卡（按下标）对应的题型，加载队列时排好；答错插回来的重练卡会换一个题型。 */
@@ -109,18 +118,26 @@ const collectDeclined = ref(false)
 /** 当前这张卡的发音一个地址都播不出来（离线或网络受限）时置真，听音卡据此提示换题型。 */
 const audioUnavailable = ref(false)
 
-const props = withDefaults(defineProps<{ mode?: 'study' | 'review' }>(), { mode: 'study' })
-/** 同一套学习卡两种用途：`/app/vocabulary` 背新词，`/app/vocabulary/review` 只复习学过的词。 */
+const props = withDefaults(defineProps<{ mode?: 'study' | 'review' | 'mistakes' }>(), {
+  mode: 'study',
+})
+/** 同一套学习卡三种用途：背新词、每日复习、错词重练。 */
 const isReviewMode = computed(() => props.mode === 'review')
-const pageTitle = computed(() => (isReviewMode.value ? '每日复习' : '今日学习'))
-const pageHint = computed(() =>
-  isReviewMode.value ? '从学过的词里抽一批来复习：今天到期的、答错过的排前面' : '',
-)
+const isMistakesMode = computed(() => props.mode === 'mistakes')
+const pageTitle = computed(() => {
+  if (isMistakesMode.value) return '错词重练'
+  return isReviewMode.value ? '每日复习' : '今日学习'
+})
+const pageHint = computed(() => {
+  if (isMistakesMode.value) return '只练错词本里的词：错得越多越靠前，连续答对 2 次就移出错词本'
+  return isReviewMode.value ? '从学过的词里抽一批来复习：今天到期的、答错过的排前面' : ''
+})
 const reviewMeta = ref<{ learnedCount: number; dueCount: number } | null>(null)
 const dueReviewCount = computed(() => reviewMeta.value?.dueCount ?? stats.value.dueToday)
-const finishedTitle = computed(() =>
-  isReviewMode.value ? '这一轮复习完成，记得很稳' : '今日任务完成，明天再来',
-)
+const finishedTitle = computed(() => {
+  if (isMistakesMode.value) return '这一轮错词重练完成'
+  return isReviewMode.value ? '这一轮复习完成，记得很稳' : '今日任务完成，明天再来'
+})
 
 /** 复习模式的进度按「本轮已完成张数 / 本轮总张数」算，不跟每日新词目标混在一起。 */
 const reviewProgressPercent = computed(() => {
@@ -138,22 +155,33 @@ const reviewPoolHint = computed(() => {
 const currentItem = computed<VocabularyStudyItem | null>(
   () => items.value[currentIndex.value] ?? null,
 )
+/** 当前这张卡的语境挖空（例句里能找到目标词或它的变形时才有）。 */
+const currentCloze = computed<ClozeBlank | null>(() => {
+  const item = currentItem.value
+  if (!item) return null
+  return buildCloze(item.exampleSentence, item.word)
+})
 const isFinished = computed(
   () => !isLoading.value && !loadError.value && currentIndex.value >= items.value.length,
 )
 
-/** 这个词能出哪些题型：词库没自带音频也能用在线发音，所以每个词都有「听音辨词」。 */
+/**
+ * 这个词能出哪些题型：看义选词必有；能发音就加听音辨词；例句里能挖出目标词就加语境填词；
+ * 再加拼写和单词卡。
+ */
 function modesFor(item: VocabularyStudyItem): VocabularyStudyMode[] {
   const modes: VocabularyStudyMode[] = ['MEANING_CHOICE']
   if (canPronounce(item)) modes.push('LISTEN_CHOICE')
+  if (buildCloze(item.exampleSentence, item.word)) modes.push('CLOZE')
   modes.push('SPELLING', 'FLASHCARD')
   return modes
 }
 
-/** 换一个题型重练：刚错的词先换拼写、再换单词卡，听音放最后，别一上来就靠听音猜。 */
+/** 换一个题型重练：刚错的词先换拼写、语境填词，再换单词卡，听音放最后。 */
 const RETRY_MODE_ORDER: VocabularyStudyMode[] = [
   'MEANING_CHOICE',
   'SPELLING',
+  'CLOZE',
   'FLASHCARD',
   'LISTEN_CHOICE',
 ]
@@ -221,6 +249,42 @@ function onSpellingInput(event: Event): void {
   applySpellingInput(target.value, target)
 }
 
+/** 语境填词要填的是原句里那个词（可能是复数 / 过去式），格子数按原句里的词长算。 */
+const clozeAnswer = computed(() => currentCloze.value?.answer ?? '')
+
+const clozeSlots = computed<string[]>(() => {
+  const answer = clozeAnswer.value
+  const typed = clozeInput.value
+  return Array.from({ length: answer.length }, (_, index) => typed[index] ?? '')
+})
+
+const clozeCaretIndex = computed(() => {
+  if (clozeChecked.value) return -1
+  const total = clozeSlots.value.length
+  return Math.min(clozeInput.value.length, Math.max(0, total - 1))
+})
+
+const clozeHint = computed(() => {
+  const answer = clozeAnswer.value
+  if (!answer) return ''
+  const typed = Math.min(clozeInput.value.length, answer.length)
+  return `共 ${answer.length} 个字母，首字母 ${answer.slice(0, 1)}，已填 ${typed} 个`
+})
+
+function onClozeInput(event: Event): void {
+  const target = event.target as HTMLInputElement
+  const maxLength = Math.max(1, clozeAnswer.value.length)
+  const cleaned = target.value.replace(SPELLING_DISALLOWED, '').slice(0, maxLength)
+  clozeInput.value = cleaned
+  if (target.value !== cleaned) {
+    target.value = cleaned
+  }
+}
+
+function focusClozeInput(): void {
+  clozeInputRef.value?.focus()
+}
+
 const spellingHint = computed(() => {
   const word = currentItem.value?.word ?? ''
   if (!word) return ''
@@ -246,6 +310,7 @@ const showCollectPrompt = computed(
 const hasAnswered = computed(() => {
   if (currentMode.value === 'FLASHCARD') return revealed.value
   if (currentMode.value === 'SPELLING') return spellingChecked.value
+  if (currentMode.value === 'CLOZE') return clozeChecked.value
   return selectedOption.value !== null
 })
 
@@ -253,6 +318,7 @@ const selectedCorrect = computed(() => {
   const item = currentItem.value
   if (!item) return false
   if (currentMode.value === 'SPELLING') return spellingCorrect.value === true
+  if (currentMode.value === 'CLOZE') return clozeCorrect.value === true
   if (currentMode.value === 'FLASHCARD') return true
   return selectedOption.value === item.wordId
 })
@@ -277,6 +343,9 @@ function resetCardState(): void {
   spellingInput.value = ''
   spellingChecked.value = false
   spellingCorrect.value = null
+  clozeInput.value = ''
+  clozeChecked.value = false
+  clozeCorrect.value = null
   revealed.value = false
   favoriteNotice.value = ''
   favoritePickerOpen.value = false
@@ -285,6 +354,9 @@ function resetCardState(): void {
   cardStartedAt.value = Date.now()
   if (currentMode.value === 'SPELLING') {
     void nextTick(() => spellingInputRef.value?.focus())
+  }
+  if (currentMode.value === 'CLOZE') {
+    void nextTick(() => clozeInputRef.value?.focus())
   }
 }
 
@@ -358,7 +430,7 @@ function queueLimit(newPerDay: number): number {
  * 这样「今日任务完成」只在真的学完当天目标后出现，而不是学到 20 个就结束。
  */
 async function loadMoreIfNeeded(): Promise<void> {
-  if (isReviewMode.value) return
+  if (isReviewMode.value || isMistakesMode.value) return
   const seen = new Set(items.value.map((item) => item.wordId))
   try {
     const queue = await getVocabularyStudyQueue(queueLimit(settings.value.newPerDay))
@@ -385,17 +457,21 @@ async function loadQueue(): Promise<void> {
   actionError.value = ''
   try {
     const reviewMode = isReviewMode.value
+    const mistakesMode = isMistakesMode.value
     const settingsData = await getVocabularySettings()
     settings.value = settingsData
     settingsForm.value = {
       newPerDay: settingsData.newPerDay,
       targetRetention: settingsData.targetRetention,
     }
-    const limit = reviewMode ? REVIEW_QUEUE_LIMIT : queueLimit(settingsData.newPerDay)
-    const [queue, statsData] = await Promise.all([
-      reviewMode ? getVocabularyReviewQueue(limit) : getVocabularyStudyQueue(limit),
-      getVocabularyStats(),
-    ])
+    const limit =
+      reviewMode || mistakesMode ? REVIEW_QUEUE_LIMIT : queueLimit(settingsData.newPerDay)
+    const queueRequest = mistakesMode
+      ? getVocabularyMistakeQueue(limit)
+      : reviewMode
+        ? getVocabularyReviewQueue(limit)
+        : getVocabularyStudyQueue(limit)
+    const [queue, statsData] = await Promise.all([queueRequest, getVocabularyStats()])
     items.value = queue.items ?? []
     reviewMeta.value =
       'learnedCount' in queue
@@ -434,6 +510,15 @@ function checkSpelling(): void {
   spellingCorrect.value =
     spellingInput.value.trim().toLowerCase() === item.word.trim().toLowerCase()
   spellingChecked.value = true
+}
+
+/** 语境填词：填的是原句里那个词（可能是复数 / 过去式），不区分大小写。 */
+function checkCloze(): void {
+  const cloze = currentCloze.value
+  if (!cloze || clozeChecked.value) return
+  const typed = clozeInput.value
+  clozeCorrect.value = isClozeCorrect(typed, cloze.answer)
+  clozeChecked.value = true
 }
 
 function revealCard(): void {
@@ -584,7 +669,7 @@ async function saveSettings(): Promise<void> {
     syncNewPerDayChoice(saved.newPerDay)
     settingsOpen.value = false
     // 调高每日新词目标（比如从 20 调到 50）要立刻把多出来的词拉进来，不然还停在「今日任务完成」。
-    if (targetChanged && !isReviewMode.value) {
+    if (targetChanged && !isReviewMode.value && !isMistakesMode.value) {
       await loadQueue()
     } else {
       await refreshStats()
@@ -662,6 +747,23 @@ onBeforeUnmount(() => {
           复习{{ dueReviewCount > 0 ? ` · ${dueReviewCount}` : '' }}
         </RouterLink>
         <RouterLink
+          v-if="!isMistakesMode"
+          class="study-header__link"
+          :to="ROUTES.STUDENT_VOCABULARY_MISTAKES"
+          data-testid="study-mistakes-link"
+        >
+          错词本
+        </RouterLink>
+        <RouterLink
+          v-if="!isMistakesMode"
+          class="study-header__link"
+          :to="ROUTES.STUDENT_VOCABULARY_REPORT"
+          data-testid="study-report-link"
+        >
+          学习报告
+        </RouterLink>
+        <RouterLink
+          v-if="!isMistakesMode"
           class="study-header__link"
           :to="ROUTES.STUDENT_VOCABULARY_LIBRARY"
           data-testid="study-library-link"
@@ -669,6 +771,7 @@ onBeforeUnmount(() => {
           词库
         </RouterLink>
         <button
+          v-if="!isMistakesMode"
           type="button"
           class="study-header__button"
           data-testid="study-settings-open"
@@ -679,11 +782,17 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <VocabularyBookSelect v-if="!isReviewMode" @changed="onBookChanged" />
+    <VocabularyBookSelect v-if="!isReviewMode && !isMistakesMode" @changed="onBookChanged" />
 
     <section class="study-progress-card" aria-label="今日进度">
       <div class="study-progress-card__row">
-        <span v-if="isReviewMode" data-testid="study-progress-text">
+        <span v-if="isMistakesMode" data-testid="study-progress-text">
+          <template v-if="items.length"
+            >本轮已练 {{ answeredCount }} / {{ items.length }} 张</template
+          >
+          <template v-else>错词重练准备中…</template>
+        </span>
+        <span v-else-if="isReviewMode" data-testid="study-progress-text">
           <template v-if="items.length"
             >本轮已复习 {{ answeredCount }} / {{ items.length }} 张</template
           >
@@ -692,20 +801,25 @@ onBeforeUnmount(() => {
         <span v-else data-testid="study-progress-text">
           今日已学 {{ stats.newToday }} / 目标 {{ settings.newPerDay }}
         </span>
-        <span v-if="!isReviewMode || items.length" class="study-progress-card__percent">
-          {{ isReviewMode ? reviewProgressPercent : progressPercent }}%
+        <span
+          v-if="(!isReviewMode && !isMistakesMode) || items.length"
+          class="study-progress-card__percent"
+        >
+          {{ isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent }}%
         </span>
       </div>
       <div
         class="study-progress-bar"
         role="progressbar"
-        :aria-valuenow="isReviewMode ? reviewProgressPercent : progressPercent"
+        :aria-valuenow="isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent"
         aria-valuemin="0"
         aria-valuemax="100"
       >
         <span
           class="study-progress-bar__fill"
-          :style="{ width: `${isReviewMode ? reviewProgressPercent : progressPercent}%` }"
+          :style="{
+            width: `${isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent}%`,
+          }"
         ></span>
       </div>
       <p
@@ -747,13 +861,32 @@ onBeforeUnmount(() => {
         </p>
         <div class="study-finished__actions">
           <RouterLink
+            v-if="isMistakesMode"
+            class="study-link-button"
+            :to="ROUTES.STUDENT_VOCABULARY_MISTAKES"
+            data-testid="study-finished-mistakes-link"
+          >
+            回错词本
+          </RouterLink>
+          <RouterLink
+            v-else
             class="study-link-button"
             :to="ROUTES.STUDENT_VOCABULARY_NOTEBOOK"
             data-testid="study-notebook-link"
           >
             去生词本
           </RouterLink>
+          <button
+            v-if="isMistakesMode"
+            type="button"
+            class="study-link-button study-link-button--primary"
+            data-testid="study-practice-again"
+            @click="loadQueue"
+          >
+            再练一轮
+          </button>
           <RouterLink
+            v-else
             class="study-link-button study-link-button--primary"
             :to="isReviewMode ? ROUTES.STUDENT_VOCABULARY : ROUTES.STUDENT_VOCABULARY_REVIEW"
             data-testid="study-finished-library-link"
@@ -911,6 +1044,85 @@ onBeforeUnmount(() => {
                 {{ option.label }}
               </button>
             </div>
+          </section>
+
+          <section
+            v-else-if="currentMode === 'CLOZE'"
+            class="study-prompt"
+            data-testid="study-cloze"
+          >
+            <p class="study-prompt__label">读句子，结合中文释义把句子里缺的词填出来</p>
+            <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
+            <p class="study-cloze-sentence" data-testid="study-cloze-sentence">
+              <template v-if="currentCloze">
+                {{ currentCloze.before
+                }}<span
+                  class="study-cloze-blank"
+                  :class="{
+                    'study-cloze-blank--correct': clozeChecked && selectedCorrect,
+                    'study-cloze-blank--wrong': clozeChecked && !selectedCorrect,
+                  }"
+                  data-testid="study-cloze-blank"
+                  >{{ clozeChecked ? currentCloze.answer : '____' }}</span
+                >{{ currentCloze.after }}
+              </template>
+            </p>
+            <p class="study-prompt__hint" data-testid="study-cloze-hint">{{ clozeHint }}</p>
+            <form
+              class="study-spelling-form"
+              data-testid="study-cloze-form"
+              @submit.prevent="checkCloze"
+            >
+              <div
+                class="study-spelling-field"
+                :class="{ 'study-spelling-field--checked': clozeChecked }"
+                data-testid="study-cloze-field"
+                @click="focusClozeInput"
+              >
+                <div
+                  class="study-spelling-slots"
+                  data-testid="study-cloze-slots"
+                  aria-hidden="true"
+                >
+                  <span
+                    v-for="(letter, index) in clozeSlots"
+                    :key="index"
+                    class="study-spelling-slot"
+                    :class="{
+                      'study-spelling-slot--filled': Boolean(letter),
+                      'study-spelling-slot--hint': index === 0 && !letter,
+                      'study-spelling-slot--caret': index === clozeCaretIndex,
+                    }"
+                  >
+                    {{ letter || (index === 0 ? clozeAnswer.slice(0, 1) : '') }}
+                  </span>
+                </div>
+                <input
+                  ref="clozeInputRef"
+                  :value="clozeInput"
+                  type="text"
+                  class="study-spelling-capture"
+                  :disabled="clozeChecked"
+                  placeholder="在这里填入句子里缺的词"
+                  aria-label="填入句子里缺的词"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  lang="en"
+                  data-testid="study-cloze-input"
+                  @input="onClozeInput"
+                />
+              </div>
+              <AppButton
+                v-if="!clozeChecked"
+                type="submit"
+                class="study-inline-button"
+                :disabled="!clozeInput.trim()"
+                data-testid="study-check-cloze"
+              >
+                检查
+              </AppButton>
+            </form>
           </section>
 
           <section
@@ -1367,9 +1579,11 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  font-family: inherit;
   font-size: 0.92rem;
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .study-link-button--primary {
@@ -1532,6 +1746,38 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
   font-weight: 600;
   letter-spacing: 0;
+}
+
+/* 语境填词：把例句里的目标词挖空，答完把正确形式填回去并标色。 */
+.study-cloze-sentence {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-sm);
+  font-size: 1.02rem;
+  line-height: 1.8;
+}
+
+.study-cloze-blank {
+  display: inline-block;
+  min-width: 3.5rem;
+  padding: 0 0.35rem;
+  color: var(--color-primary);
+  border-bottom: 2px solid var(--color-primary);
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.study-cloze-blank--correct {
+  color: var(--color-success);
+  border-bottom-color: var(--color-success);
+}
+
+.study-cloze-blank--wrong {
+  color: var(--color-danger);
+  border-bottom-color: var(--color-danger);
 }
 
 .study-options {

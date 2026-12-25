@@ -314,6 +314,20 @@ onMounted(() => {
         >
           去每日复习
         </RouterLink>
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_MISTAKES"
+          data-testid="notebook-mistakes-link"
+        >
+          错词本
+        </RouterLink>
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_REPORT"
+          data-testid="notebook-report-link"
+        >
+          学习报告
+        </RouterLink>
       </div>
     </div>
 

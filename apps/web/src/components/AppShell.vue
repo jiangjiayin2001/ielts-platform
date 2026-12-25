@@ -83,7 +83,13 @@ const menuItems = computed<MenuItem[]>(() => {
       {
         label: '背单词',
         path: ROUTES.STUDENT_VOCABULARY,
-        routeNames: ['student-vocabulary-library'],
+        routeNames: [
+          'student-vocabulary-library',
+          'student-vocabulary-review',
+          'student-vocabulary-mistakes',
+          'student-vocabulary-mistakes-practice',
+          'student-vocabulary-report',
+        ],
       },
       { label: '生词本', path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK },
       { label: '写作批改', path: ROUTES.STUDENT_WRITING_REVIEWS, matchSubpath: true },

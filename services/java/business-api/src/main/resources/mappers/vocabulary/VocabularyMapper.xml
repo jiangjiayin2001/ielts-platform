@@ -164,6 +164,8 @@
             <arg column="reps" javaType="_int" jdbcType="INTEGER" name="reps"/>
             <arg column="lapses" javaType="_int" jdbcType="INTEGER" name="lapses"/>
             <arg column="wrong_count" javaType="_int" jdbcType="INTEGER" name="wrongCount"/>
+            <arg column="correct_streak" javaType="_int" jdbcType="INTEGER" name="correctStreak"/>
+            <arg column="last_wrong_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastWrongAt"/>
             <arg column="last_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewAt"/>
             <arg column="due_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="dueAt"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
@@ -679,7 +681,8 @@
     <select id="selectReview" resultMap="VocabularyReviewResultMap">
         SELECT
             r.id, r.user_id, r.word_id, r.state, r.stability, r.difficulty, r.reps, r.lapses,
-            r.wrong_count, r.last_review_at, r.due_at, r.created_at, r.updated_at
+            r.wrong_count, r.correct_streak, r.last_wrong_at,
+            r.last_review_at, r.due_at, r.created_at, r.updated_at
         FROM vocab_reviews r
         WHERE r.user_id = #{userId, jdbcType=CHAR}
           AND r.word_id = #{wordId, jdbcType=CHAR}
@@ -688,7 +691,7 @@
     <insert id="upsertReview">
         INSERT INTO vocab_reviews
             (id, user_id, word_id, state, stability, difficulty, reps, lapses, wrong_count,
-             last_review_at, due_at, created_at, updated_at)
+             correct_streak, last_wrong_at, last_review_at, due_at, created_at, updated_at)
         VALUES
             (#{id, jdbcType=CHAR},
              #{userId, jdbcType=CHAR},
@@ -699,6 +702,8 @@
              #{reps, jdbcType=INTEGER},
              #{lapses, jdbcType=INTEGER},
              #{wrongCount, jdbcType=INTEGER},
+             #{correctStreak, jdbcType=INTEGER},
+             #{lastWrongAt, jdbcType=TIMESTAMP},
              #{lastReviewAt, jdbcType=TIMESTAMP},
              #{dueAt, jdbcType=TIMESTAMP},
              #{createdAt, jdbcType=TIMESTAMP},
@@ -710,9 +715,26 @@
             reps = #{reps, jdbcType=INTEGER},
             lapses = #{lapses, jdbcType=INTEGER},
             wrong_count = #{wrongCount, jdbcType=INTEGER},
+            correct_streak = #{correctStreak, jdbcType=INTEGER},
+            last_wrong_at = #{lastWrongAt, jdbcType=TIMESTAMP},
             last_review_at = #{lastReviewAt, jdbcType=TIMESTAMP},
             due_at = #{dueAt, jdbcType=TIMESTAMP},
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+    </insert>
+
+    <!-- V33: 每次作答都记一条流水，学习周报 / 月报按天聚合用 -->
+    <insert id="insertAnswerLog">
+        INSERT INTO vocab_answer_logs
+            (id, user_id, word_id, mode, rating, correct, elapsed_ms, answered_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{userId, jdbcType=CHAR},
+             #{wordId, jdbcType=CHAR},
+             #{mode, jdbcType=VARCHAR},
+             #{rating, jdbcType=VARCHAR},
+             #{correct, jdbcType=BOOLEAN},
+             #{elapsedMs, jdbcType=INTEGER},
+             #{answeredAt, jdbcType=TIMESTAMP})
     </insert>
 
     <select id="selectSettings" resultMap="VocabularySettingsResultMap">

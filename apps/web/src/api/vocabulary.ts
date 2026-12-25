@@ -15,15 +15,20 @@ import type {
   UpdateAdminVocabularyWordRequest,
   VocabularyAnswerData,
   VocabularyBookListData,
+  VocabularyDiagnosisData,
   VocabularyFavorite,
   VocabularyFavoriteListData,
   VocabularyFolder,
   VocabularyFolderListData,
   VocabularyLevel,
   VocabularyLibraryData,
+  VocabularyMistakeListData,
+  VocabularyMistakeQueueData,
   VocabularyNotebookData,
   VocabularyProgressData,
   VocabularyQueueData,
+  VocabularyReportData,
+  VocabularyReportPeriod,
   VocabularyReviewData,
   VocabularyReviewQueueData,
   VocabularySettings,
@@ -192,6 +197,49 @@ export async function answerVocabularyStudy(
     method: 'POST',
     body,
   })
+  return envelope.data
+}
+
+/** V33：错词本列表（答错过且还没连续答对 2 次的词）。 */
+export async function getVocabularyMistakes(limit?: number): Promise<VocabularyMistakeListData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyMistakeListData>(
+    `${VOCABULARY_PATH}/notebook/mistakes${query}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
+/** V33：错词重练队列，只从错词本里取词。 */
+export async function getVocabularyMistakeQueue(
+  limit?: number,
+): Promise<VocabularyMistakeQueueData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyMistakeQueueData>(
+    `${VOCABULARY_PATH}/notebook/mistakes/queue${query}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
+/** V33：薄弱词诊断（近 30 天正确率 + 按话题聚合的薄弱项）。 */
+export async function getVocabularyDiagnosis(): Promise<VocabularyDiagnosisData> {
+  const envelope = await request<VocabularyDiagnosisData>(`${VOCABULARY_PATH}/notebook/diagnosis`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+/** V33：学习周报 / 月报；offset 为往前翻的期数（0 = 本期）。 */
+export async function getVocabularyReport(
+  period: VocabularyReportPeriod,
+  offset = 0,
+): Promise<VocabularyReportData> {
+  const search = new URLSearchParams({ period, offset: String(offset) })
+  const envelope = await request<VocabularyReportData>(
+    `${VOCABULARY_PATH}/report?${search.toString()}`,
+    { method: 'GET' },
+  )
   return envelope.data
 }
 
@@ -423,6 +471,10 @@ export const vocabularyApi = {
   setVocabularyFavoriteFolder,
   getVocabularyStudyQueue,
   getVocabularyReviewQueue,
+  getVocabularyMistakes,
+  getVocabularyMistakeQueue,
+  getVocabularyDiagnosis,
+  getVocabularyReport,
   answerVocabularyStudy,
   getVocabularyStats,
   getVocabularySettings,

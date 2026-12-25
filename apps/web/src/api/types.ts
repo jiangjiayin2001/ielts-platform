@@ -935,7 +935,13 @@ export type VocabularyTopic =
 
 export type FsrsRating = 'AGAIN' | 'HARD' | 'GOOD' | 'EASY'
 
-export type VocabularyStudyMode = 'MEANING_CHOICE' | 'LISTEN_CHOICE' | 'SPELLING' | 'FLASHCARD'
+export type VocabularyStudyMode =
+  | 'MEANING_CHOICE'
+  | 'LISTEN_CHOICE'
+  | 'SPELLING'
+  | 'FLASHCARD'
+  /** 语境填词：给例句挖空，根据语境和中文释义把单词拼出来。 */
+  | 'CLOZE'
 
 export type VocabularyStudyState = 'NEW' | 'LEARNING' | 'REVIEW' | 'RELEARNING'
 
@@ -1068,6 +1074,128 @@ export interface VocabularyLibraryData {
 export interface VocabularyNotebookData {
   items: VocabularyNotebookItem[]
   total: number
+}
+
+/** 错词本里的一个词：答错过且还没连续答对 2 次。 */
+export interface VocabularyMistakeItem {
+  wordId: string
+  word: string
+  phonetic: string | null
+  meaningZh: string
+  meaningEn: string | null
+  collocation: string | null
+  exampleSentence: string | null
+  exampleTranslation: string | null
+  cefr: VocabularyLevel | null
+  audioUkUrl: string | null
+  audioUsUrl: string | null
+  wrongCount: number
+  correctStreak: number
+  lastWrongAt: string | null
+  lastReviewedAt: string | null
+  mastered: boolean
+  favorited: boolean
+  tags: string[]
+}
+
+export interface VocabularyMistakeListData {
+  items: VocabularyMistakeItem[]
+  /** 当前错词本里还保留的词数。 */
+  total: number
+  /** 曾经答错、后来连续答对 2 次已移出错词本的词数。 */
+  clearedCount: number
+}
+
+export interface VocabularyMistakeQueueData {
+  total: number
+  clearedCount: number
+  items: VocabularyStudyItem[]
+}
+
+/** 薄弱话题：答错情况按标签（话题）聚合。 */
+export interface VocabularyWeakTag {
+  tag: string
+  totalWords: number
+  learned: number
+  mastered: number
+  wrongWords: number
+  attempts: number
+  wrongAnswers: number
+  /** 近 30 天该话题正确率；没有作答记录时为 null。 */
+  accuracyPercent: number | null
+}
+
+export interface VocabularyMistakeBrief {
+  wordId: string
+  word: string
+  meaningZh: string
+  wrongCount: number
+}
+
+export interface VocabularyDiagnosisData {
+  totalLearned: number
+  activeMistakes: number
+  clearedMistakes: number
+  /** 近 30 天作答次数与答对次数。 */
+  attempts: number
+  correctAnswers: number
+  accuracyPercent: number | null
+  weakTags: VocabularyWeakTag[]
+  weakWords: VocabularyMistakeBrief[]
+}
+
+export type VocabularyReportPeriod = 'week' | 'month'
+
+export interface VocabularyReportDaily {
+  /** 学员本地日期 yyyy-MM-dd。 */
+  date: string
+  newWords: number
+  answers: number
+  correctAnswers: number
+}
+
+export interface VocabularyReportTotals {
+  newWords: number
+  answers: number
+  correctAnswers: number
+  accuracyPercent: number | null
+  studyDays: number
+  learnedNow: number
+  masteredNow: number
+  streakDays: number
+}
+
+export interface VocabularyReportPrevious {
+  newWords: number
+  answers: number
+  correctAnswers: number
+  accuracyPercent: number | null
+}
+
+export interface VocabularyReportWeakTag {
+  tag: string
+  attempts: number
+  wrongAnswers: number
+  accuracyPercent: number | null
+}
+
+export interface VocabularyReportTopWord {
+  wordId: string
+  word: string
+  meaningZh: string
+  wrongCount: number
+}
+
+export interface VocabularyReportData {
+  period: VocabularyReportPeriod
+  offset: number
+  startDate: string
+  endDate: string
+  totals: VocabularyReportTotals
+  previous: VocabularyReportPrevious
+  daily: VocabularyReportDaily[]
+  weakTags: VocabularyReportWeakTag[]
+  topWords: VocabularyReportTopWord[]
 }
 
 export interface AdminVocabularyWord {

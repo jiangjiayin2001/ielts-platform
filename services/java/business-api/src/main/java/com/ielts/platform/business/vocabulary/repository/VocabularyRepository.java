@@ -1,5 +1,6 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
@@ -111,6 +112,9 @@ public interface VocabularyRepository {
 
     /** Inserts the review row or updates the FSRS fields for the existing (user, word) pair. */
     void upsertReview(VocabularyReviewRow review);
+
+    /** V33: appends one answered-card log row (weekly / monthly report aggregation). */
+    void insertAnswerLog(VocabularyAnswerLogRow log);
 
     Optional<VocabularySettingsRow> findSettings(UUID userId);
 

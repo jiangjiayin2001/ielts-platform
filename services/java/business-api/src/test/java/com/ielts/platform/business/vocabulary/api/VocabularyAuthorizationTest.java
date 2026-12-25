@@ -6,6 +6,7 @@ import com.ielts.platform.business.identity.api.InMemoryIdentityRepositories;
 import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
+import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
@@ -605,6 +606,19 @@ class VocabularyAuthorizationTest {
         mockMvc.perform(authenticatedGet(
                         "/api/v1/vocabulary/notebook", ADMIN_ID, UserRole.ADMIN))
                 .andExpect(status().isForbidden());
+        // V33 insight endpoints share the same student-only prefix
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/notebook/mistakes", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/notebook/mistakes/queue", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/notebook/diagnosis", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticatedGet(
+                        "/api/v1/vocabulary/report", ADMIN_ID, UserRole.ADMIN))
+                .andExpect(status().isForbidden());
     }
 
     // --- helpers ---
@@ -713,6 +727,7 @@ class VocabularyAuthorizationTest {
         private final ConcurrentHashMap<String, VocabularyProgressRow> progress = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyFavoriteRow> favorites = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyReviewRow> reviews = new ConcurrentHashMap<>();
+        private final List<VocabularyAnswerLogRow> answerLogs = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final ConcurrentHashMap<UUID, VocabularySettingsRow> settings = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<UUID, VocabularyFolderRow> folders = new ConcurrentHashMap<>();
         /** (userId|wordId) -> folderId，模拟 vocab_favorites.folder_id。 */
@@ -727,6 +742,7 @@ class VocabularyAuthorizationTest {
             progress.clear();
             favorites.clear();
             reviews.clear();
+            answerLogs.clear();
             settings.clear();
             folders.clear();
             favoriteFolders.clear();
@@ -1246,6 +1262,11 @@ class VocabularyAuthorizationTest {
         @Override
         public void upsertReview(VocabularyReviewRow review) {
             reviews.put(key(review.userId(), review.wordId()), review);
+        }
+
+        @Override
+        public void insertAnswerLog(VocabularyAnswerLogRow log) {
+            answerLogs.add(log);
         }
 
         @Override

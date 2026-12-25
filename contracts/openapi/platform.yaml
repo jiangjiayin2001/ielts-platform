@@ -5965,6 +5965,157 @@ paths:
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
 
+  /api/v1/vocabulary/notebook/mistakes:
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyMistakes
+      summary: List words in the student's mistake notebook
+      description: >-
+        Words answered wrongly at least once that have not yet been answered correctly twice in a
+        row, ordered by wrongCount descending then lastWrongAt descending. Optional limit (default
+        200, max 500). Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        '200':
+          description: Mistake list with items, total and clearedCount.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/notebook/mistakes/queue:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyMistakeQueue
+      summary: Build a mistake-only practice queue
+      description: >-
+        Returns study cards (same item shape as the daily study queue, isNew=false) drawn only from
+        the mistake notebook, most-missed words first. Optional limit (default 20, max 100).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Mistake practice queue (total, clearedCount, items).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/notebook/diagnosis:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyDiagnosis
+      summary: Weak-word diagnosis for the current student
+      description: >-
+        Active and cleared mistake counts, 30-day answer stats and accuracy, weak topic tags ordered
+        by wrong answers, and the top mistake words.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Diagnosis summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/report:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyReport
+      summary: Weekly or monthly vocabulary study report
+      description: >-
+        period=week (Monday to Sunday, student timezone) or month; offset=0 is the current period,
+        1..24 steps back. Returns totals with previous-period comparison, daily breakdown, weak tags
+        and top wrong words.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [week, month]
+            default: week
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 24
+            default: 0
+      responses:
+        '200':
+          description: Report data.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 security: []
 
 components:

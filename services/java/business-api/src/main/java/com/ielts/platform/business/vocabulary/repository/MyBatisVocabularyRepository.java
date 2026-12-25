@@ -1,5 +1,6 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
@@ -241,10 +242,25 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
                 review.reps(),
                 review.lapses(),
                 review.wrongCount(),
+                review.correctStreak(),
+                review.lastWrongAt(),
                 review.lastReviewAt(),
                 review.dueAt(),
                 review.createdAt(),
                 review.updatedAt());
+    }
+
+    @Override
+    public void insertAnswerLog(VocabularyAnswerLogRow log) {
+        mapper.insertAnswerLog(
+                log.id().toString(),
+                log.userId().toString(),
+                log.wordId().toString(),
+                log.mode(),
+                log.rating(),
+                log.correct(),
+                log.elapsedMs(),
+                log.answeredAt());
     }
 
     @Override

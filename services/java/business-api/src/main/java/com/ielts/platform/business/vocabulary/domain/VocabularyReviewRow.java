@@ -19,6 +19,13 @@ public record VocabularyReviewRow(
          * 所以复习队列的错词加权用这个字段，口径才对得上学员看到的「错过 N 次」。
          */
         int wrongCount,
+        /**
+         * 自最近一次答错以来连续答对的次数：答错清零，答对加一；错词本只保留
+         * {@code wrong_count > 0 && correct_streak < 2} 的词，连续答对 2 次即移出错词本。
+         */
+        int correctStreak,
+        /** 最近一次答错（rating = AGAIN）的时间，没答错过为 {@code null}。 */
+        Instant lastWrongAt,
         Instant lastReviewAt,
         Instant dueAt,
         Instant createdAt,

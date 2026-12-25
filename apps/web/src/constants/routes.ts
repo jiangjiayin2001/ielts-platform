@@ -19,6 +19,12 @@ export const ROUTES = {
   STUDENT_VOCABULARY_NOTEBOOK: '/app/vocabulary/notebook',
   /** 每日复习：从学过的词里抽一批，今天到期的优先。 */
   STUDENT_VOCABULARY_REVIEW: '/app/vocabulary/review',
+  /** 错词本：答错过且还没连续答对 2 次的词 + 薄弱词诊断。 */
+  STUDENT_VOCABULARY_MISTAKES: '/app/vocabulary/mistakes',
+  /** 错词重练：只从错词本里取词，复用学习卡。 */
+  STUDENT_VOCABULARY_MISTAKES_PRACTICE: '/app/vocabulary/mistakes/practice',
+  /** 学习报告：周报 / 月报。 */
+  STUDENT_VOCABULARY_REPORT: '/app/vocabulary/report',
   /** 写作批改列表与详情（T39），仅学员可见。 */
   STUDENT_WRITING_REVIEWS: '/app/writing/reviews',
   /** 全站共用改密页（学员 / 管理员 / 运维），登录后即可访问。 */

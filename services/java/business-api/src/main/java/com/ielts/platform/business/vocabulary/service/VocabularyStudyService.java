@@ -9,6 +9,7 @@ import com.ielts.platform.business.vocabulary.domain.FsrsRating;
 import com.ielts.platform.business.vocabulary.domain.FsrsResult;
 import com.ielts.platform.business.vocabulary.domain.FsrsScheduler;
 import com.ielts.platform.business.vocabulary.domain.FsrsState;
+import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyException;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -184,7 +185,7 @@ public class VocabularyStudyService {
         }
         UUID wordId = requireUuid(request.wordId(), "wordId");
         FsrsRating rating = parseRating(request.rating());
-        parseMode(request.mode());
+        VocabularyStudyMode mode = parseMode(request.mode());
         repository.findWord(wordId).orElseThrow(VocabularyException::studyWordNotFound);
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -213,6 +214,13 @@ public class VocabularyStudyService {
         // 但对学员来说就是错了一次，所以每次评 AGAIN 都记一次，供复习队列加权。
         int wrongCount = (existing == null ? 0 : existing.wrongCount())
                 + (rating == FsrsRating.AGAIN ? 1 : 0);
+        // 错词本「连续答对 2 次移出」：答错清零，答对加一（新词第一次答对从 1 起算）。
+        int correctStreak = rating == FsrsRating.AGAIN
+                ? 0
+                : (existing == null ? 1 : existing.correctStreak() + 1);
+        Instant lastWrongAt = rating == FsrsRating.AGAIN
+                ? now
+                : (existing == null ? null : existing.lastWrongAt());
         VocabularyReviewRow row = new VocabularyReviewRow(
                 existing == null ? UUID.randomUUID() : existing.id(),
                 userId,
@@ -223,11 +231,23 @@ public class VocabularyStudyService {
                 result.next().reps(),
                 result.next().lapses(),
                 wrongCount,
+                correctStreak,
+                lastWrongAt,
                 now,
                 dueAt,
                 existing == null ? now : existing.createdAt(),
                 now);
         repository.upsertReview(row);
+        // 每次作答都记流水（含答错后的重练卡），周报 / 月报按天聚合用。
+        repository.insertAnswerLog(new VocabularyAnswerLogRow(
+                UUID.randomUUID(),
+                userId,
+                wordId,
+                mode.name(),
+                rating.name(),
+                rating != FsrsRating.AGAIN,
+                normalizeElapsedMs(request.elapsedMs()),
+                now));
         return new VocabularyAnswerDataDto(
                 row.state(),
                 row.stability(),
@@ -515,6 +535,13 @@ public class VocabularyStudyService {
             throw VocabularyException.studyModeInvalid();
         }
         return mode;
+    }
+
+    private static Integer normalizeElapsedMs(Integer raw) {
+        if (raw == null || raw < 0) {
+            return null;
+        }
+        return Math.min(raw, 86_400_000);
     }
 
     private static boolean isAllowedRetention(double value) {
