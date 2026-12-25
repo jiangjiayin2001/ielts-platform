@@ -108,6 +108,10 @@
             <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
             <arg column="phonetic" javaType="java.lang.String" jdbcType="VARCHAR" name="phonetic"/>
             <arg column="meaning_zh" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningZh"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="collocation" javaType="java.lang.String" jdbcType="VARCHAR" name="collocation"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
             <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
             <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
             <arg column="last_reviewed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewedAt"/>
@@ -483,6 +487,10 @@
             w.word,
             w.phonetic,
             w.meaning_cn AS meaning_zh,
+            w.meaning_en,
+            w.collocation,
+            w.example_sentence,
+            w.example_translation,
             'FAVORITE' AS source,
             COALESCE(p.stage, 0) AS stage,
             f.created_at AS touched_at,
@@ -518,6 +526,10 @@
             t.word,
             t.phonetic,
             t.meaning_zh,
+            MAX(t.meaning_en) AS meaning_en,
+            MAX(t.collocation) AS collocation,
+            MAX(t.example_sentence) AS example_sentence,
+            MAX(t.example_translation) AS example_translation,
             'FAVORITE' AS source,
             MAX(t.stage) AS stage,
             MAX(t.touched_at) AS last_reviewed_at,

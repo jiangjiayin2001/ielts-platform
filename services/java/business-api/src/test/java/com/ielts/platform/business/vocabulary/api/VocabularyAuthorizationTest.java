@@ -413,6 +413,11 @@ class VocabularyAuthorizationTest {
             sourceByWordId.put((String) item.get("wordId"), (String) item.get("source"));
             assertThat((String) item.get("meaningZh")).isNotBlank();
             assertThat((String) item.get("lastReviewedAt")).endsWith("Z");
+            // 生词本要能直接看到「怎么用」：英文释义、搭配、例句与例句翻译都要带出来。
+            assertThat((String) item.get("meaningEn")).isNotBlank();
+            assertThat((String) item.get("collocation")).startsWith("collocation-");
+            assertThat((String) item.get("exampleSentence")).contains("benefits");
+            assertThat((String) item.get("exampleTranslation")).isNotBlank();
         }
         assertThat(sourceByWordId.get(WORD_ONE_ID.toString())).isEqualTo("FAVORITE");
         assertThat(sourceByWordId.get(WORD_TWO_ID.toString())).isEqualTo("FAVORITE");
@@ -860,6 +865,10 @@ class VocabularyAuthorizationTest {
                             entry.word(),
                             entry.phonetic(),
                             entry.meaningZh(),
+                            entry.meaningEn(),
+                            entry.collocation(),
+                            entry.exampleSentence(),
+                            entry.exampleTranslation(),
                             entry.source(),
                             entry.stage(),
                             entry.lastReviewedAt(),
@@ -1008,6 +1017,10 @@ class VocabularyAuthorizationTest {
                         word.word(),
                         word.phonetic(),
                         word.meaningCn(),
+                        word.meaningEn(),
+                        "collocation-" + word.word(),
+                        word.exampleSentence(),
+                        word.exampleTranslation(),
                         "FAVORITE",
                         stage,
                         row.createdAt()));
@@ -1297,6 +1310,10 @@ class VocabularyAuthorizationTest {
                 String word,
                 String phonetic,
                 String meaningZh,
+                String meaningEn,
+                String collocation,
+                String exampleSentence,
+                String exampleTranslation,
                 String source,
                 int stage,
                 Instant lastReviewedAt

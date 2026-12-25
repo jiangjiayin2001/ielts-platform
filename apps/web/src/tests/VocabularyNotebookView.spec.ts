@@ -14,6 +14,10 @@ function makeItem(overrides: Partial<VocabularyNotebookItem> = {}): VocabularyNo
     word: 'benefit',
     phonetic: '/ˈbenɪfɪt/',
     meaningZh: '益处；好处',
+    meaningEn: 'an advantage or profit gained from something',
+    collocation: 'benefit from',
+    exampleSentence: 'Regular exercise has many benefits.',
+    exampleTranslation: '规律运动有很多益处。',
     source: 'FAVORITE',
     stage: 2,
     lastReviewedAt: '2026-12-24T08:00:00Z',
@@ -154,6 +158,33 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(wrapper.get('[data-testid="notebook-review-link"]').attributes('href')).toBe(
       ROUTES.STUDENT_VOCABULARY_REVIEW,
     )
+  })
+
+  it('每条生词都带英文释义、搭配和例句，方便直接复习用法', async () => {
+    stubVocabularyApi({
+      notebookItems: [
+        makeItem(),
+        makeItem({
+          wordId: 'word-bare',
+          word: 'bare',
+          meaningEn: null,
+          collocation: null,
+          exampleSentence: null,
+          exampleTranslation: null,
+        }),
+      ],
+      folders: [],
+    })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    const usage = wrapper.get('[data-testid="notebook-usage-word-1"]')
+    expect(usage.text()).toContain('an advantage or profit gained from something')
+    expect(usage.text()).toContain('benefit from')
+    expect(usage.text()).toContain('Regular exercise has many benefits.')
+    expect(usage.text()).toContain('规律运动有很多益处。')
+    // 词库里没有例句的词条不渲染空壳，避免行内出现一块空白
+    expect(wrapper.findAll('[data-testid="notebook-usage-word-bare"]')).toHaveLength(0)
   })
 
   it('没有生词时显示空态文案和去背单词按钮', async () => {

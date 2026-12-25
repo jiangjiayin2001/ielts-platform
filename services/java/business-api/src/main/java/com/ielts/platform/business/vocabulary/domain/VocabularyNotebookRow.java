@@ -7,6 +7,9 @@ import java.util.UUID;
  * Projection of one notebook entry. 生词本只收收藏的词，{@code source} 目前恒为 {@code FAVORITE}
  * （保留字段是为了兼容老版本前端与历史数据）。
  *
+ * <p>{@code meaningEn} / {@code collocation} / {@code exampleSentence} /
+ * {@code exampleTranslation} 是词条自带的用法信息，可为 {@code null}（部分词没有例句或搭配）。
+ *
  * <p>{@code folderId} / {@code folderName} 只在已归类时才有值，未归类为 {@code null}。
  */
 public record VocabularyNotebookRow(
@@ -14,6 +17,10 @@ public record VocabularyNotebookRow(
         String word,
         String phonetic,
         String meaningZh,
+        String meaningEn,
+        String collocation,
+        String exampleSentence,
+        String exampleTranslation,
         String source,
         int stage,
         Instant lastReviewedAt,

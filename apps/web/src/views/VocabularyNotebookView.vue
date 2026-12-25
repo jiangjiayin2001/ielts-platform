@@ -382,6 +382,22 @@ onMounted(() => {
             </div>
             <p v-if="item.phonetic" class="notebook-item__phonetic">{{ item.phonetic }}</p>
             <p class="notebook-item__meaning">{{ item.meaningZh }}</p>
+            <div
+              v-if="item.meaningEn || item.collocation || item.exampleSentence"
+              class="notebook-item__usage"
+              :data-testid="`notebook-usage-${item.wordId}`"
+            >
+              <p v-if="item.meaningEn" class="notebook-item__definition">{{ item.meaningEn }}</p>
+              <p v-if="item.collocation" class="notebook-item__collocation">
+                <span class="notebook-item__usage-label">搭配</span>{{ item.collocation }}
+              </p>
+              <p v-if="item.exampleSentence" class="notebook-item__example">
+                {{ item.exampleSentence }}
+              </p>
+              <p v-if="item.exampleTranslation" class="notebook-item__example-cn">
+                {{ item.exampleTranslation }}
+              </p>
+            </div>
             <p class="notebook-item__meta">
               阶段 {{ item.stage }} / 5 · 最近学习 {{ formatDateTime(item.lastReviewedAt) }}
             </p>
@@ -754,6 +770,56 @@ onMounted(() => {
   margin: 0.25rem 0 0;
   color: var(--color-text-subtle);
   font-size: 0.82rem;
+}
+
+/* 例句区：左侧一道浅色竖线，和单词释义区分开，避免整块糊成一团。 */
+.notebook-item__usage {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.5rem 0 0;
+  padding-left: 0.7rem;
+  border-left: 2px solid var(--color-border);
+}
+
+.notebook-item__definition {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.notebook-item__collocation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: baseline;
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.notebook-item__usage-label {
+  padding: 0 0.35rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface-muted, rgba(15, 23, 42, 0.04));
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.notebook-item__example {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.notebook-item__example-cn {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+  line-height: 1.6;
 }
 
 .notebook-item__actions {

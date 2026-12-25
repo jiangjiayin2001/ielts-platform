@@ -9950,6 +9950,28 @@ components:
         meaningZh:
           type: string
           maxLength: 255
+        meaningEn:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+          description: English definition of the word, so the notebook shows how the word is explained.
+        collocation:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+          description: Common collocation, e.g. "make a decision".
+        exampleSentence:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
         source:
           $ref: '#/components/schemas/VocabularyNotebookSource'
         stage:

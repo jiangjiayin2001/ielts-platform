@@ -824,6 +824,14 @@ export interface VocabularyNotebookItem {
   word: string
   phonetic: string | null
   meaningZh: string
+  /** 英文释义，让生词本能直接看到「英文怎么解释这个词」。 */
+  meaningEn?: string | null
+  /** 常用搭配，例如 make a decision。 */
+  collocation?: string | null
+  /** 例句原文。 */
+  exampleSentence?: string | null
+  /** 例句中文翻译。 */
+  exampleTranslation?: string | null
   source: VocabularyNotebookSource
   stage: number
   lastReviewedAt: string
