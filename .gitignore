@@ -69,3 +69,6 @@ check-out.txt
 
 # 词书导入临时下载目录
 .tmp-dict/
+
+# 词库发音音频（上万个 mp3，体积大，不进仓库）
+data/vocab-audio/

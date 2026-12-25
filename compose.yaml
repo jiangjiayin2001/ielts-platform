@@ -9,6 +9,9 @@ x-logging: &default-logging
 services:
   web:
     image: ielts-web:m0-55
+    volumes:
+      # 词库单词发音音频（静态 mp3），只读挂进 nginx 的 /audio/ 目录
+      - ./data/vocab-audio:/usr/share/nginx/html/audio:ro
     logging: *default-logging
     ports:
       - "${WEB_PORT:-5173}:8080"
