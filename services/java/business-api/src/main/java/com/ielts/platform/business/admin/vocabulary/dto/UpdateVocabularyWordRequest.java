@@ -18,7 +18,9 @@ public record UpdateVocabularyWordRequest(
         String exampleTranslation,
         String tags,
         String level,
-        java.util.List<String> tagNames
+        java.util.List<String> tagNames,
+        /** 词书 id 列表；省略或 null 表示不改归属，传空数组表示移出全部词书。 */
+        java.util.List<String> bookIds
 ) {
 
     @JsonAnySetter

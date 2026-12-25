@@ -6,6 +6,7 @@ import com.ielts.platform.business.identity.api.InMemoryIdentityRepositories;
 import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
@@ -22,6 +23,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.repository.VocabularyRepository;
 import com.jayway.jsonpath.DocumentContext;
@@ -46,6 +48,7 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -714,6 +717,10 @@ class VocabularyAuthorizationTest {
         private final ConcurrentHashMap<UUID, VocabularyFolderRow> folders = new ConcurrentHashMap<>();
         /** (userId|wordId) -> folderId，模拟 vocab_favorites.folder_id。 */
         private final ConcurrentHashMap<String, UUID> favoriteFolders = new ConcurrentHashMap<>();
+        /** 词书（V33 管理端可增删改）；为空时 findBooks 退回默认的测试词书。 */
+        private final ConcurrentHashMap<UUID, VocabularyBookDetailRow> books = new ConcurrentHashMap<>();
+        /** bookId -> (wordId -> seq)，模拟 vocab_book_words。 */
+        private final ConcurrentHashMap<UUID, LinkedHashMap<UUID, Integer>> bookWords = new ConcurrentHashMap<>();
 
         void clear() {
             words.clear();
@@ -723,6 +730,8 @@ class VocabularyAuthorizationTest {
             settings.clear();
             folders.clear();
             favoriteFolders.clear();
+            books.clear();
+            bookWords.clear();
         }
 
         void seedWord(VocabularyWordRow word) {
@@ -1066,8 +1075,8 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public List<VocabularyWordRow> findWords(String pattern, String level, int limit, long offset) {
-            return filter(pattern, level).stream()
+        public List<VocabularyWordRow> findWords(String pattern, String level, UUID bookId, int limit, long offset) {
+            return filter(pattern, level, bookId).stream()
                     .sorted(Comparator.comparing(VocabularyWordRow::word).thenComparing(VocabularyWordRow::id))
                     .skip(offset)
                     .limit(limit)
@@ -1075,8 +1084,8 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public long countWords(String pattern, String level) {
-            return filter(pattern, level).size();
+        public long countWords(String pattern, String level, UUID bookId) {
+            return filter(pattern, level, bookId).size();
         }
 
         @Override
@@ -1104,6 +1113,129 @@ class VocabularyAuthorizationTest {
         @Override
         public int deleteWord(UUID wordId) {
             return words.remove(wordId) == null ? 0 : 1;
+        }
+
+        // --- 管理端词书（V33） ---
+
+        @Override
+        public List<VocabularyWordBookRow> findBooksByWordIds(List<UUID> wordIds) {
+            List<VocabularyWordBookRow> result = new ArrayList<>();
+            for (VocabularyBookDetailRow book : findBookDetails()) {
+                LinkedHashMap<UUID, Integer> members = bookWords.get(book.id());
+                if (members == null) {
+                    continue;
+                }
+                for (UUID wordId : wordIds) {
+                    if (members.containsKey(wordId)) {
+                        result.add(new VocabularyWordBookRow(wordId, book.id(), book.name()));
+                    }
+                }
+            }
+            return result;
+        }
+
+        @Override
+        public List<UUID> findBookIdsByWordId(UUID wordId) {
+            return bookWords.entrySet().stream()
+                    .filter(entry -> entry.getValue().containsKey(wordId))
+                    .map(Map.Entry::getKey)
+                    .toList();
+        }
+
+        @Override
+        public void replaceWordBooks(UUID wordId, List<UUID> bookIds, Instant now) {
+            for (LinkedHashMap<UUID, Integer> members : bookWords.values()) {
+                members.remove(wordId);
+            }
+            if (bookIds == null) {
+                return;
+            }
+            for (UUID bookId : bookIds) {
+                LinkedHashMap<UUID, Integer> members =
+                        bookWords.computeIfAbsent(bookId, key -> new LinkedHashMap<>());
+                members.putIfAbsent(wordId, members.size() + 1);
+            }
+        }
+
+        @Override
+        public List<VocabularyBookDetailRow> findAllBooks() {
+            return findBookDetails();
+        }
+
+        private List<VocabularyBookDetailRow> findBookDetails() {
+            if (books.isEmpty()) {
+                return List.of(new VocabularyBookDetailRow(
+                        BOOK_ID, "test-book", "测试词书", "内存词书", "B1", null, 10, true,
+                        words.size(), Instant.EPOCH, Instant.EPOCH));
+            }
+            return books.values().stream()
+                    .sorted(Comparator.comparingInt(VocabularyBookDetailRow::sortOrder)
+                            .thenComparing(VocabularyBookDetailRow::name))
+                    .map(this::withWordCount)
+                    .toList();
+        }
+
+        @Override
+        public Optional<VocabularyBookDetailRow> findBook(UUID bookId) {
+            VocabularyBookDetailRow book = books.get(bookId);
+            if (book != null) {
+                return Optional.of(withWordCount(book));
+            }
+            if (books.isEmpty() && BOOK_ID.equals(bookId)) {
+                return Optional.of(findBookDetails().get(0));
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean bookSlugExists(String slug) {
+            return books.values().stream().anyMatch(book -> book.slug().equals(slug));
+        }
+
+        @Override
+        public long countBooks() {
+            return books.isEmpty() ? 1 : books.size();
+        }
+
+        @Override
+        public Optional<Integer> findMaxSortOrder() {
+            return books.values().stream()
+                    .map(VocabularyBookDetailRow::sortOrder)
+                    .max(Integer::compareTo);
+        }
+
+        @Override
+        public void createBook(VocabularyBookDetailRow book) {
+            books.put(book.id(), book);
+        }
+
+        @Override
+        public int updateBook(VocabularyBookDetailRow book) {
+            if (!books.containsKey(book.id())) {
+                return 0;
+            }
+            books.put(book.id(), book);
+            return 1;
+        }
+
+        @Override
+        public int clearBookSelection(UUID bookId) {
+            return 0;
+        }
+
+        @Override
+        public int deleteBook(UUID bookId) {
+            bookWords.remove(bookId);
+            return books.remove(bookId) == null ? 0 : 1;
+        }
+
+        private VocabularyBookDetailRow withWordCount(VocabularyBookDetailRow book) {
+            LinkedHashMap<UUID, Integer> members = bookWords.get(book.id());
+            int count = members == null ? 0 : members.size();
+            return new VocabularyBookDetailRow(
+                    book.id(), book.slug(), book.name(), book.description(), book.level(),
+                    book.source(), book.sortOrder(), book.builtIn(), count,
+                    book.createdAt(), book.updatedAt());
         }
 
         @Override
@@ -1372,11 +1504,13 @@ class VocabularyAuthorizationTest {
                     review == null ? null : review.dueAt());
         }
 
-        private List<VocabularyWordRow> filter(String pattern, String level) {
+        private List<VocabularyWordRow> filter(String pattern, String level, UUID bookId) {
             String needle = pattern == null
                     ? null
                     : pattern.replace("!", "").replace("%", "").toLowerCase(Locale.ROOT);
+            LinkedHashMap<UUID, Integer> members = bookId == null ? null : bookWords.get(bookId);
             return words.values().stream()
+                    .filter(row -> members == null || members.containsKey(row.id()))
                     .filter(row -> level == null || level.equals(row.level()))
                     .filter(row -> needle == null
                             || row.word().toLowerCase(Locale.ROOT).contains(needle)

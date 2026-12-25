@@ -1,13 +1,20 @@
 package com.ielts.platform.business.admin.vocabulary.dto;
 
-/** Administrator view of one word book. */
+/**
+ * Administrator view of one word book. Every field is read from {@code vocab_books}; nothing
+ * (source, built-in flag, word count) is synthesised in code.
+ */
 public record AdminBookDto(
         String bookId,
+        String slug,
         String name,
         String description,
         String level,
-        int wordCount,
         String source,
-        boolean builtIn
+        int sortOrder,
+        int wordCount,
+        boolean builtIn,
+        String createdAt,
+        String updatedAt
 ) {
 }

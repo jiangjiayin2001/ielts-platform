@@ -10,7 +10,17 @@ export interface VocabularyFormValue {
   exampleTranslation: string
   /** 标签名列表；后端遇到不存在的标签会自动创建。 */
   tagNames: string[]
+  /** 所属词书 id 列表；空数组表示不放进任何词书。 */
+  bookIds: string[]
   level: VocabularyLevel | ''
+}
+
+/** 词书新建 / 编辑表单提交值。 */
+export interface VocabularyBookFormValue {
+  name: string
+  description: string
+  level: string
+  source: string
 }
 
 /** 管理端词库管理的中文文案、限额与默认值，组件中不散落魔法数。 */
@@ -27,6 +37,13 @@ export const ADMIN_VOCAB_EXAMPLE_MAX_LENGTH = 500
 export const ADMIN_VOCAB_TAGS_MAX_LENGTH = 255
 /** 与后端一致：单个标签最多 40 个字。 */
 export const ADMIN_VOCAB_TAG_NAME_MAX_LENGTH = 40
+/** 与后端一致：词书各字段的长度上限。 */
+export const ADMIN_BOOK_NAME_MAX_LENGTH = 80
+export const ADMIN_BOOK_DESCRIPTION_MAX_LENGTH = 300
+export const ADMIN_BOOK_LEVEL_MAX_LENGTH = 24
+export const ADMIN_BOOK_SOURCE_MAX_LENGTH = 200
+/** 词书难度的常用写法，管理员也可以自己输入。 */
+export const ADMIN_BOOK_LEVEL_SUGGESTIONS = ['A1-A2', 'B1-B2', 'C1-C2', 'IELTS'] as const
 
 export const VOCAB_LEVELS: readonly VocabularyLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
@@ -122,10 +139,48 @@ export const ADMIN_VOCAB_TEXT = {
   tagsDialogDeleted: '已删除标签',
   tagsDialogBuiltInHint: '内置标签',
   booksTitle: '词书',
-  booksSubtitle: '学员可自行选择要背的词书，新词只从选中的词书里出。',
-  booksEmpty: '还没有词书，导入词书数据后这里会显示',
+  booksSubtitle:
+    '学员从这里挑一本词书来背；词书可以新建、编辑和删除，单词归属哪几本词书也能随时调整。',
+  booksEmpty: '还没有词书，新建一本后就能往里加单词',
   booksWordCount: (count: number) => `${count} 词`,
-  booksBuiltIn: '内置',
+  booksBuiltIn: '预置',
+  booksCreateButton: '新建词书',
+  booksEditButton: '编辑',
+  booksDeleteButton: '删除',
+  booksLevelUnset: '未设置难度',
+  booksSourceLabel: (source: string) => `来源：${source}`,
+  booksCreatedNotice: '已新建词书',
+  booksUpdatedNotice: '已保存词书',
+  booksDeletedNotice: '已删除词书',
+  bookDialogCreateTitle: '新建词书',
+  bookDialogEditTitle: '编辑词书',
+  bookDialogDescription: '词书保存后学员端立即可见；带星号的内容为必填。',
+  formBookName: '词书名',
+  formBookNamePlaceholder: '例如 雅思听力场景词',
+  formBookLevel: '难度标签（可选）',
+  formBookLevelPlaceholder: '例如 A2-B2',
+  formBookSource: '来源（可选）',
+  formBookSourcePlaceholder: '例如 Ashore 自建',
+  formBookDescription: '简介（可选）',
+  formBookDescriptionPlaceholder: '一句话告诉学员这本书适合谁、学完能掌握什么',
+  formBookSubmitCreate: '确认新建',
+  formBookSubmitEdit: '保存修改',
+  bookNameRequired: '请填写词书名',
+  bookNameTooLong: '词书名不能超过 80 个字',
+  bookDescriptionTooLong: '简介不能超过 300 个字',
+  bookLevelTooLong: '难度标签不能超过 24 个字',
+  bookSourceTooLong: '来源不能超过 200 个字',
+  confirmDeleteBookTitle: (name: string) => `确定删除词书「${name}」？`,
+  confirmDeleteBookDescription:
+    '删除后这本书里的单词会从这本书中移除（单词本身和其他词书不受影响），正在学这本书的学员会回到默认词书。',
+  formBooks: '所属词书',
+  formBooksSelected: '已加入的词书',
+  formBooksAvailable: '可加入的词书（点一下即可加入）',
+  formBooksEmpty: '还没有词书，可以先在上方「词书」里新建一本',
+  formBooksRemove: '移出',
+  tableBooks: '所属词书',
+  bookFilterLabel: '词书',
+  bookFilterAll: '全部词书',
   confirmDeleteTitle: '确定删除这个单词？',
   confirmDeleteDescription: '删除后学员端将不再出现该单词，已学记录也会一并清除。',
   confirmDeleteOk: '确认删除',

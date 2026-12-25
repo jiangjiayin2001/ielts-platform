@@ -7,6 +7,7 @@ import java.util.List;
  * the contract can declare them required-and-nullable.
  *
  * <p>{@code tagNames} 是 V31 起的动态标签（可多选）；{@code tags} 是早期逗号分隔的字符串，仅保留兼容。
+ * {@code books} 是该词当前归属的词书（N:N，可在管理端编辑）。
  */
 public record AdminVocabularyWordDto(
         String wordId,
@@ -21,6 +22,7 @@ public record AdminVocabularyWordDto(
         String level,
         String createdAt,
         String updatedAt,
-        List<String> tagNames
+        List<String> tagNames,
+        List<AdminWordBookRefDto> books
 ) {
 }

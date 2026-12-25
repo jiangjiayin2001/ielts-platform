@@ -44,6 +44,13 @@
             <if test="level != null">
                 AND w.level = #{level, jdbcType=VARCHAR}
             </if>
+            <if test="bookId != null">
+                AND EXISTS (
+                    SELECT 1 FROM vocab_book_words bwf
+                    WHERE bwf.word_id = w.id
+                      AND bwf.book_id = #{bookId, jdbcType=CHAR}
+                )
+            </if>
         </where>
     </sql>
 
@@ -113,6 +120,151 @@
 
     <delete id="deleteWord">
         DELETE FROM vocab_words WHERE id = #{id, jdbcType=CHAR}
+    </delete>
+
+    <!-- ===================== word ↔ book membership ===================== -->
+
+    <resultMap id="AdminWordBookResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyWordBookRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="book_id" javaType="java.util.UUID" jdbcType="CHAR" name="bookId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectBooksByWordIds" resultMap="AdminWordBookResultMap">
+        SELECT bw.word_id AS word_id, b.id AS book_id, b.name AS name
+        FROM vocab_book_words bw
+        INNER JOIN vocab_books b ON b.id = bw.book_id
+        WHERE bw.word_id IN
+        <foreach collection="wordIds" item="wordId" open="(" separator="," close=")">
+            #{wordId, jdbcType=CHAR}
+        </foreach>
+        ORDER BY b.sort_order ASC, b.name ASC
+    </select>
+
+    <select id="selectBookIdsByWordId" resultType="java.lang.String">
+        SELECT bw.book_id
+        FROM vocab_book_words bw
+        WHERE bw.word_id = #{wordId, jdbcType=CHAR}
+    </select>
+
+    <insert id="insertWordBook">
+        INSERT INTO vocab_book_words (book_id, word_id, seq, created_at)
+        SELECT #{bookId, jdbcType=CHAR},
+               #{wordId, jdbcType=CHAR},
+               COALESCE((SELECT MAX(t.seq) FROM (SELECT seq FROM vocab_book_words
+                                                 WHERE book_id = #{bookId, jdbcType=CHAR}) t), 0) + 1,
+               #{createdAt, jdbcType=TIMESTAMP}
+        ON DUPLICATE KEY UPDATE word_id = vocab_book_words.word_id
+    </insert>
+
+    <delete id="deleteWordBooksNotIn">
+        DELETE FROM vocab_book_words
+        WHERE word_id = #{wordId, jdbcType=CHAR}
+          AND book_id NOT IN
+        <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+            #{bookId, jdbcType=CHAR}
+        </foreach>
+    </delete>
+
+    <delete id="deleteAllWordBooks">
+        DELETE FROM vocab_book_words WHERE word_id = #{wordId, jdbcType=CHAR}
+    </delete>
+
+    <!-- ===================== word books (词书) ===================== -->
+
+    <resultMap id="AdminBookResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="slug" javaType="java.lang.String" jdbcType="VARCHAR" name="slug"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="description" javaType="java.lang.String" jdbcType="VARCHAR" name="description"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
+            <arg column="sort_order" javaType="_int" jdbcType="INTEGER" name="sortOrder"/>
+            <arg column="built_in" javaType="_boolean" jdbcType="BOOLEAN" name="builtIn"/>
+            <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="AdminBook_Columns">
+        b.id, b.slug, b.name, b.description, b.level, b.source, b.sort_order, b.built_in,
+        b.created_at, b.updated_at,
+        (SELECT COUNT(*) FROM vocab_book_words bw WHERE bw.book_id = b.id) AS word_count
+    </sql>
+
+    <select id="selectBooks" resultMap="AdminBookResultMap">
+        SELECT
+        <include refid="AdminBook_Columns"/>
+        FROM vocab_books b
+        ORDER BY b.sort_order ASC, b.name ASC
+    </select>
+
+    <select id="selectBookById" resultMap="AdminBookResultMap">
+        SELECT
+        <include refid="AdminBook_Columns"/>
+        FROM vocab_books b
+        WHERE b.id = #{bookId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectBookIdBySlug" resultType="java.lang.String">
+        SELECT b.id FROM vocab_books b WHERE b.slug = #{slug, jdbcType=VARCHAR} LIMIT 1
+    </select>
+
+    <select id="countBooks" resultType="long">
+        SELECT COUNT(*) FROM vocab_books
+    </select>
+
+    <select id="selectMaxSortOrder" resultType="java.lang.Integer">
+        SELECT MAX(sort_order) FROM vocab_books
+    </select>
+
+    <insert id="insertBook">
+        INSERT INTO vocab_books
+            (id, slug, name, description, level, source, sort_order, built_in, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{slug, jdbcType=VARCHAR},
+             #{name, jdbcType=VARCHAR},
+             #{description, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{source, jdbcType=VARCHAR},
+             #{sortOrder, jdbcType=INTEGER},
+             #{builtIn, jdbcType=BOOLEAN},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updateBook">
+        UPDATE vocab_books
+        SET name = #{name, jdbcType=VARCHAR},
+            description = #{description, jdbcType=VARCHAR},
+            level = #{level, jdbcType=VARCHAR},
+            source = #{source, jdbcType=VARCHAR},
+            sort_order = #{sortOrder, jdbcType=INTEGER},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <update id="clearBookSelection">
+        UPDATE vocab_settings
+        SET book_id = NULL,
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE book_id = #{bookId, jdbcType=CHAR}
+    </update>
+
+    <delete id="deleteBook">
+        DELETE FROM vocab_books WHERE id = #{bookId, jdbcType=CHAR}
     </delete>
 
 </mapper>

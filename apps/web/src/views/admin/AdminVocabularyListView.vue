@@ -12,14 +12,18 @@ import type {
   VocabularyLevel,
 } from '../../api/types'
 import {
+  createAdminVocabularyBook,
   createAdminVocabularyWord,
+  deleteAdminVocabularyBook,
   deleteAdminVocabularyWord,
   importAdminVocabularyWords,
   listAdminVocabulary,
   listAdminVocabularyBooks,
   listAdminVocabularyTags,
+  updateAdminVocabularyBook,
   updateAdminVocabularyWord,
 } from '../../api/vocabulary'
+import AdminVocabularyBookFormDialog from '../../components/AdminVocabularyBookFormDialog.vue'
 import AdminVocabularyFormDialog from '../../components/AdminVocabularyFormDialog.vue'
 import AdminVocabularyImportDialog from '../../components/AdminVocabularyImportDialog.vue'
 import AdminVocabularyTagDialog from '../../components/AdminVocabularyTagDialog.vue'
@@ -37,6 +41,7 @@ import {
   DEFAULT_ADMIN_VOCAB_LIMIT,
   VOCAB_LEVELS,
   vocabularyLevelLabel,
+  type VocabularyBookFormValue,
   type VocabularyFormValue,
 } from '../../constants/vocabularyAdmin'
 
@@ -56,6 +61,7 @@ const page = ref(0)
 const limit = ref<number>(DEFAULT_ADMIN_VOCAB_LIMIT)
 
 const levelFilter = ref<VocabularyLevel | ''>('')
+const bookFilter = ref('')
 const keywordInput = ref('')
 const keyword = ref('')
 
@@ -79,15 +85,29 @@ const importOpen = ref(false)
 const importLoading = ref(false)
 const importError = ref('')
 
-/** 标签字典与词书清单：标签给单词编辑和筛选用，词书只读展示。 */
+/** 标签字典与词书：标签给单词编辑和筛选用，词书可在下方新建、编辑、删除。 */
 const tags = ref<AdminVocabularyTag[]>([])
 const books = ref<AdminVocabularyBook[]>([])
 const tagDialogOpen = ref(false)
+
+/** 词书新建 / 编辑弹窗状态。 */
+const bookFormOpen = ref(false)
+const bookFormMode = ref<'create' | 'edit'>('create')
+const editingBook = ref<AdminVocabularyBook | null>(null)
+const bookFormLoading = ref(false)
+const bookFormError = ref('')
+const bookFormFieldErrors = ref<Record<string, string>>({})
+const bookDeleteTarget = ref<AdminVocabularyBook | null>(null)
+const bookDeleting = ref(false)
 
 let latestRequestId = 0
 let filterTimer: ReturnType<typeof setTimeout> | null = null
 
 const tagNames = computed(() => tags.value.map((tag) => tag.name))
+
+const bookRefs = computed(() =>
+  books.value.map((book) => ({ bookId: book.bookId, name: book.name })),
+)
 
 const hasNextPage = computed(() => page.value + 1 < pageMeta.value.totalPages)
 
@@ -121,6 +141,7 @@ async function loadWords(): Promise<void> {
     const data = await listAdminVocabulary({
       keyword: keyword.value || undefined,
       level: levelFilter.value || undefined,
+      bookId: bookFilter.value || undefined,
       page: page.value,
       pageSize: limit.value,
     })
@@ -161,6 +182,110 @@ function openTagDialog(): void {
 async function onTagsChanged(): Promise<void> {
   await loadCatalog()
   await loadWords()
+}
+
+function onBookFilterChange(): void {
+  page.value = 0
+  void loadWords()
+}
+
+// --- 词书管理 ---
+
+function openCreateBook(): void {
+  bookFormMode.value = 'create'
+  editingBook.value = null
+  bookFormError.value = ''
+  bookFormFieldErrors.value = {}
+  bookFormOpen.value = true
+}
+
+function openEditBook(book: AdminVocabularyBook): void {
+  bookFormMode.value = 'edit'
+  editingBook.value = book
+  bookFormError.value = ''
+  bookFormFieldErrors.value = {}
+  bookFormOpen.value = true
+}
+
+function closeBookForm(): void {
+  if (bookFormLoading.value) return
+  bookFormOpen.value = false
+  bookFormError.value = ''
+  bookFormFieldErrors.value = {}
+}
+
+function buildCreateBookPayload(value: VocabularyBookFormValue) {
+  return {
+    name: value.name,
+    description: value.description || null,
+    level: value.level || null,
+    source: value.source || null,
+  }
+}
+
+/** 编辑时空串表示清空该字段；省略的字段后端保持原值。 */
+function buildUpdateBookPayload(value: VocabularyBookFormValue) {
+  return {
+    name: value.name,
+    description: value.description,
+    level: value.level,
+    source: value.source,
+  }
+}
+
+async function submitBook(value: VocabularyBookFormValue): Promise<void> {
+  if (bookFormLoading.value) return
+  bookFormLoading.value = true
+  bookFormError.value = ''
+  bookFormFieldErrors.value = {}
+  try {
+    if (bookFormMode.value === 'edit' && editingBook.value) {
+      await updateAdminVocabularyBook(editingBook.value.bookId, buildUpdateBookPayload(value))
+      bookFormOpen.value = false
+      setNotice(ADMIN_VOCAB_TEXT.booksUpdatedNotice, 'success')
+    } else {
+      await createAdminVocabularyBook(buildCreateBookPayload(value))
+      bookFormOpen.value = false
+      setNotice(ADMIN_VOCAB_TEXT.booksCreatedNotice, 'success')
+    }
+    await loadCatalog()
+    await loadWords()
+  } catch (error) {
+    bookFormError.value = toErrorMessage(error)
+    if (error instanceof ApiClientError && error.code === ERROR_CODES.VALIDATION_ERROR) {
+      bookFormFieldErrors.value = mapFieldErrors(error.details)
+    }
+  } finally {
+    bookFormLoading.value = false
+  }
+}
+
+function openDeleteBook(book: AdminVocabularyBook): void {
+  bookDeleteTarget.value = book
+}
+
+function closeDeleteBook(): void {
+  if (bookDeleting.value) return
+  bookDeleteTarget.value = null
+}
+
+async function confirmDeleteBook(): Promise<void> {
+  const target = bookDeleteTarget.value
+  if (!target || bookDeleting.value) return
+  bookDeleting.value = true
+  try {
+    await deleteAdminVocabularyBook(target.bookId)
+    bookDeleteTarget.value = null
+    if (bookFilter.value === target.bookId) bookFilter.value = ''
+    setNotice(ADMIN_VOCAB_TEXT.booksDeletedNotice, 'success')
+    await loadCatalog()
+    await loadWords()
+  } catch (error) {
+    bookDeleteTarget.value = null
+    setNotice(toErrorMessage(error), 'error')
+  } finally {
+    bookDeleting.value = false
+  }
 }
 
 function clearFilterTimer(): void {
@@ -242,6 +367,7 @@ function buildPayload(value: VocabularyFormValue): CreateAdminVocabularyWordRequ
     exampleSentence: value.exampleSentence,
     exampleTranslation: value.exampleTranslation,
     tagNames: value.tagNames,
+    bookIds: value.bookIds,
     level: value.level === '' ? null : value.level,
   }
 }
@@ -256,6 +382,7 @@ function buildUpdatePayload(value: VocabularyFormValue): UpdateAdminVocabularyWo
     exampleSentence: value.exampleSentence,
     exampleTranslation: value.exampleTranslation,
     tagNames: value.tagNames,
+    bookIds: value.bookIds,
     // 空等级以空串提交，后端据此清空等级列；省略或 null 会保留原值。
     level: value.level,
   }
@@ -469,6 +596,22 @@ void loadWords()
 
     <section class="admin-card" aria-label="单词筛选与操作">
       <div class="admin-toolbar">
+        <label class="toolbar-field toolbar-field--book">
+          <span class="app-field__label">{{ ADMIN_VOCAB_TEXT.bookFilterLabel }}</span>
+          <select
+            v-model="bookFilter"
+            class="app-field__input"
+            name="bookFilter"
+            data-testid="vocab-book-filter"
+            @change="onBookFilterChange"
+          >
+            <option value="">{{ ADMIN_VOCAB_TEXT.bookFilterAll }}</option>
+            <option v-for="book in books" :key="book.bookId" :value="book.bookId">
+              {{ book.name }}
+            </option>
+          </select>
+        </label>
+
         <label class="toolbar-field toolbar-field--narrow">
           <span class="app-field__label">{{ ADMIN_VOCAB_TEXT.levelLabel }}</span>
           <select
@@ -544,6 +687,72 @@ void loadWords()
       </div>
     </section>
 
+    <section class="admin-card" aria-label="词书">
+      <div class="books-head">
+        <div>
+          <h2 class="books-title">{{ ADMIN_VOCAB_TEXT.booksTitle }}</h2>
+          <p class="books-subtitle">{{ ADMIN_VOCAB_TEXT.booksSubtitle }}</p>
+        </div>
+        <AppButton
+          type="button"
+          variant="secondary"
+          class="toolbar-button"
+          data-testid="create-book-button"
+          @click="openCreateBook"
+        >
+          {{ ADMIN_VOCAB_TEXT.booksCreateButton }}
+        </AppButton>
+      </div>
+      <p v-if="books.length === 0" class="books-empty" data-testid="book-empty">
+        {{ ADMIN_VOCAB_TEXT.booksEmpty }}
+      </p>
+      <ul v-else class="book-grid" data-testid="book-list">
+        <li
+          v-for="book in books"
+          :key="book.bookId"
+          class="book-card"
+          :data-testid="`book-card-${book.bookId}`"
+        >
+          <div class="book-card__head">
+            <h3 class="book-card__name">{{ book.name }}</h3>
+            <span v-if="book.builtIn" class="book-card__badge">
+              {{ ADMIN_VOCAB_TEXT.booksBuiltIn }}
+            </span>
+          </div>
+          <div class="book-card__meta">
+            <span class="book-card__count">
+              {{ ADMIN_VOCAB_TEXT.booksWordCount(book.wordCount) }}
+            </span>
+            <span class="book-card__level">
+              {{ book.level || ADMIN_VOCAB_TEXT.booksLevelUnset }}
+            </span>
+          </div>
+          <p v-if="book.description" class="book-card__desc">{{ book.description }}</p>
+          <p v-if="book.source" class="book-card__source">
+            {{ ADMIN_VOCAB_TEXT.booksSourceLabel(book.source) }}
+          </p>
+          <div class="book-card__actions">
+            <button
+              type="button"
+              class="table-action"
+              data-testid="edit-book-button"
+              @click="openEditBook(book)"
+            >
+              {{ ADMIN_VOCAB_TEXT.booksEditButton }}
+            </button>
+            <button
+              type="button"
+              class="table-action table-action--danger"
+              data-testid="delete-book-button"
+              @click="openDeleteBook(book)"
+            >
+              {{ ADMIN_VOCAB_TEXT.booksDeleteButton }}
+            </button>
+          </div>
+        </li>
+      </ul>
+    </section>
+
     <section class="admin-card" aria-label="单词列表">
       <div v-if="isLoading" class="state-block" role="status" data-testid="vocab-loading">
         {{ ADMIN_VOCAB_TEXT.loading }}
@@ -593,6 +802,7 @@ void loadWords()
                 <th scope="col">{{ ADMIN_VOCAB_TEXT.tablePos }}</th>
                 <th scope="col">{{ ADMIN_VOCAB_TEXT.tableMeaningCn }}</th>
                 <th scope="col">{{ ADMIN_VOCAB_TEXT.tableLevel }}</th>
+                <th scope="col">{{ ADMIN_VOCAB_TEXT.tableBooks }}</th>
                 <th scope="col">{{ ADMIN_VOCAB_TEXT.tableTags }}</th>
                 <th scope="col" class="col-actions">{{ ADMIN_VOCAB_TEXT.tableActions }}</th>
               </tr>
@@ -613,6 +823,19 @@ void loadWords()
                 </td>
                 <td data-testid="cell-meaning-cn">{{ item.meaningCn }}</td>
                 <td data-testid="cell-level">{{ vocabularyLevelLabel(item.level) }}</td>
+                <td data-testid="cell-books">
+                  <div v-if="item.books?.length" class="book-chips">
+                    <span
+                      v-for="book in item.books"
+                      :key="book.bookId"
+                      class="book-chip"
+                      data-testid="cell-book-chip"
+                    >
+                      {{ book.name }}
+                    </span>
+                  </div>
+                  <template v-else>{{ ADMIN_VOCAB_TEXT.emptyCell }}</template>
+                </td>
                 <td data-testid="cell-tags">
                   {{
                     item.tagNames?.length ? item.tagNames.join('、') : ADMIN_VOCAB_TEXT.emptyCell
@@ -671,26 +894,6 @@ void loadWords()
       </div>
     </section>
 
-    <section v-if="books.length > 0" class="admin-card" aria-label="词书">
-      <div class="books-head">
-        <div>
-          <h2 class="books-title">{{ ADMIN_VOCAB_TEXT.booksTitle }}</h2>
-          <p class="books-subtitle">{{ ADMIN_VOCAB_TEXT.booksSubtitle }}</p>
-        </div>
-      </div>
-      <ul class="book-list" data-testid="book-list">
-        <li v-for="book in books" :key="book.bookId" class="book-row">
-          <span class="book-row__name">
-            {{ book.name }}
-            <span v-if="book.builtIn" class="book-row__badge">
-              {{ ADMIN_VOCAB_TEXT.booksBuiltIn }}
-            </span>
-          </span>
-          <span class="book-row__meta">{{ ADMIN_VOCAB_TEXT.booksWordCount(book.wordCount) }}</span>
-        </li>
-      </ul>
-    </section>
-
     <AdminVocabularyFormDialog
       :open="formOpen"
       :mode="formMode"
@@ -699,6 +902,7 @@ void loadWords()
       :error="formError"
       :field-errors="formFieldErrors"
       :available-tags="tagNames"
+      :available-books="bookRefs"
       @close="closeFormDialog"
       @submit="submitForm"
     />
@@ -707,6 +911,28 @@ void loadWords()
       :open="tagDialogOpen"
       @close="tagDialogOpen = false"
       @changed="onTagsChanged"
+    />
+
+    <AdminVocabularyBookFormDialog
+      :open="bookFormOpen"
+      :mode="bookFormMode"
+      :initial="editingBook"
+      :loading="bookFormLoading"
+      :error="bookFormError"
+      :field-errors="bookFormFieldErrors"
+      @close="closeBookForm"
+      @submit="submitBook"
+    />
+
+    <AppConfirmDialog
+      :open="bookDeleteTarget !== null"
+      :title="ADMIN_VOCAB_TEXT.confirmDeleteBookTitle(bookDeleteTarget?.name ?? '')"
+      :description="ADMIN_VOCAB_TEXT.confirmDeleteBookDescription"
+      :confirm-text="ADMIN_VOCAB_TEXT.booksDeleteButton"
+      :cancel-text="ADMIN_VOCAB_TEXT.confirmDeleteCancel"
+      :loading="bookDeleting"
+      @confirm="confirmDeleteBook"
+      @cancel="closeDeleteBook"
     />
 
     <AdminVocabularyImportDialog
@@ -784,6 +1010,10 @@ void loadWords()
   flex: 0 0 9.5rem;
 }
 
+.toolbar-field--book {
+  flex: 0 0 15rem;
+}
+
 .toolbar-actions {
   display: flex;
   flex: 0 0 auto;
@@ -848,7 +1078,7 @@ void loadWords()
 
 .data-table {
   width: 100%;
-  min-width: 960px;
+  min-width: 1080px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.93rem;
@@ -918,6 +1148,14 @@ void loadWords()
   font-size: 0.86rem;
 }
 
+.books-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
 .books-title {
   margin: 0;
   font-size: 1rem;
@@ -929,44 +1167,113 @@ void loadWords()
   font-size: 0.88rem;
 }
 
-.book-list {
-  display: grid;
-  gap: 0.4rem;
+.books-empty {
   margin: 0.9rem 0 0;
+  color: var(--color-text-subtle);
+  font-size: 0.9rem;
+}
+
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.book-row {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.55rem 0.75rem;
-  background: var(--color-surface-muted);
-  border-radius: var(--radius-sm);
-  font-size: 0.9rem;
-}
-
-.book-row__name {
-  display: flex;
+.book-card {
+  display: grid;
   gap: 0.4rem;
-  align-items: center;
-  font-weight: 600;
+  align-content: start;
+  padding: 0.9rem 1rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
 }
 
-.book-row__badge {
-  padding: 0.05rem 0.4rem;
+.book-card__head {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.book-card__name {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.book-card__badge {
+  flex: 0 0 auto;
+  padding: 0.05rem 0.45rem;
   color: var(--color-text-subtle);
   background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 999px;
   font-size: 0.7rem;
   font-weight: 600;
 }
 
-.book-row__meta {
+.book-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.book-card__count {
+  color: var(--color-primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.book-card__level {
+  padding: 0.05rem 0.45rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.book-card__desc {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.book-card__source {
+  margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.82rem;
-  white-space: nowrap;
+  font-size: 0.76rem;
+}
+
+.book-card__actions {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  margin-top: 0.2rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.book-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  max-width: 18rem;
+  white-space: normal;
+}
+
+.book-chip {
+  padding: 0.05rem 0.5rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
 }
 </style>

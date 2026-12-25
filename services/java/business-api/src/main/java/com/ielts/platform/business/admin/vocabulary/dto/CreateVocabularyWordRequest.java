@@ -15,7 +15,9 @@ public record CreateVocabularyWordRequest(
         String exampleTranslation,
         String tags,
         String level,
-        java.util.List<String> tagNames
+        java.util.List<String> tagNames,
+        /** 词书 id 列表；可选，省略表示暂不放进任何词书，未知 id 会被拒绝。 */
+        java.util.List<String> bookIds
 ) {
 
     @JsonAnySetter

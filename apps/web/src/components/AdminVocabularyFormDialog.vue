@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 
-import type { AdminVocabularyWord, VocabularyLevel } from '../api/types'
+import type { AdminVocabularyBookRef, AdminVocabularyWord, VocabularyLevel } from '../api/types'
 import {
   ADMIN_VOCAB_EXAMPLE_MAX_LENGTH,
   ADMIN_VOCAB_MEANING_CN_MAX_LENGTH,
@@ -26,6 +26,8 @@ const props = withDefaults(
     fieldErrors?: Record<string, string>
     /** 管理员已维护的标签名，点一下即可加到单词上。 */
     availableTags?: string[]
+    /** 管理员已维护的词书，点一下即可把单词加入该词书。 */
+    availableBooks?: AdminVocabularyBookRef[]
   }>(),
   {
     mode: 'create',
@@ -34,6 +36,7 @@ const props = withDefaults(
     error: '',
     fieldErrors: () => ({}),
     availableTags: () => [],
+    availableBooks: () => [],
   },
 )
 
@@ -50,6 +53,7 @@ const meaningEnId = useId()
 const exampleId = useId()
 const exampleTranslationId = useId()
 const tagsId = useId()
+const booksId = useId()
 const levelId = useId()
 
 const word = ref('')
@@ -62,12 +66,24 @@ const exampleTranslation = ref('')
 /** 已选标签名；新建标签直接加到这里，保存时后端会自动创建。 */
 const selectedTagNames = ref<string[]>([])
 const newTagName = ref('')
+/** 已选词书 id；提交时随单词一起保存，决定这个词会出现在哪些词书里。 */
+const selectedBookIds = ref<string[]>([])
 const level = ref<VocabularyLevel | ''>('')
 const localErrors = reactive<Record<string, string>>({})
 
 /** 没被选中的已有标签，避免在「已有标签」里重复出现。 */
 const unselectedTags = computed(() =>
   props.availableTags.filter((name) => !selectedTagNames.value.includes(name)),
+)
+
+const selectedBooks = computed(() =>
+  selectedBookIds.value
+    .map((bookId) => props.availableBooks.find((book) => book.bookId === bookId))
+    .filter((book): book is AdminVocabularyBookRef => Boolean(book)),
+)
+
+const unselectedBooks = computed(() =>
+  props.availableBooks.filter((book) => !selectedBookIds.value.includes(book.bookId)),
 )
 
 const dialogTitle = computed(() =>
@@ -107,6 +123,7 @@ watch(
     exampleSentence.value = initial?.exampleSentence ?? ''
     exampleTranslation.value = initial?.exampleTranslation ?? ''
     selectedTagNames.value = [...(initial?.tagNames ?? [])]
+    selectedBookIds.value = (initial?.books ?? []).map((book) => book.bookId)
     newTagName.value = ''
     level.value = initial?.level ?? ''
     for (const key of Object.keys(localErrors)) delete localErrors[key]
@@ -137,6 +154,15 @@ function addNewTag(): void {
 
 function clearError(field: string): void {
   delete localErrors[field]
+}
+
+function addBook(bookId: string): void {
+  if (!selectedBookIds.value.includes(bookId)) selectedBookIds.value.push(bookId)
+  clearError('bookIds')
+}
+
+function removeBook(bookId: string): void {
+  selectedBookIds.value = selectedBookIds.value.filter((entry) => entry !== bookId)
 }
 
 function onSubmit(): void {
@@ -200,6 +226,7 @@ function onSubmit(): void {
     exampleSentence: trimmedExample,
     exampleTranslation: trimmedExampleTranslation,
     tagNames: [...selectedTagNames.value],
+    bookIds: [...selectedBookIds.value],
     level: level.value,
   })
 }
@@ -350,6 +377,51 @@ function onSubmit(): void {
             <option value="">{{ ADMIN_VOCAB_TEXT.formLevelUnset }}</option>
             <option v-for="item in VOCAB_LEVELS" :key="item" :value="item">{{ item }}</option>
           </select>
+        </div>
+      </div>
+
+      <div class="dialog-field">
+        <span class="app-field__label" :id="booksId">{{ ADMIN_VOCAB_TEXT.formBooks }}</span>
+        <div
+          v-if="availableBooks.length === 0"
+          class="book-editor__empty"
+          data-testid="vocab-books-empty"
+        >
+          {{ ADMIN_VOCAB_TEXT.formBooksEmpty }}
+        </div>
+        <div v-else class="tag-editor" role="group" :aria-labelledby="booksId">
+          <div v-if="selectedBooks.length > 0" class="tag-editor__group">
+            <span class="tag-editor__group-label">{{ ADMIN_VOCAB_TEXT.formBooksSelected }}</span>
+            <div class="tag-editor__chips">
+              <button
+                v-for="book in selectedBooks"
+                :key="book.bookId"
+                type="button"
+                class="tag-chip tag-chip--selected"
+                :aria-label="`${ADMIN_VOCAB_TEXT.formBooksRemove} ${book.name}`"
+                :data-testid="`vocab-selected-book-${book.bookId}`"
+                @click="removeBook(book.bookId)"
+              >
+                {{ book.name }} <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="unselectedBooks.length > 0" class="tag-editor__group">
+            <span class="tag-editor__group-label">{{ ADMIN_VOCAB_TEXT.formBooksAvailable }}</span>
+            <div class="tag-editor__chips">
+              <button
+                v-for="book in unselectedBooks"
+                :key="book.bookId"
+                type="button"
+                class="tag-chip"
+                :data-testid="`vocab-available-book-${book.bookId}`"
+                @click="addBook(book.bookId)"
+              >
+                {{ book.name }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -561,6 +633,14 @@ function onSubmit(): void {
 .tag-editor {
   display: grid;
   gap: 0.6rem;
+}
+
+.book-editor__empty {
+  padding: 0.55rem 0.7rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
 }
 
 .tag-editor__row {

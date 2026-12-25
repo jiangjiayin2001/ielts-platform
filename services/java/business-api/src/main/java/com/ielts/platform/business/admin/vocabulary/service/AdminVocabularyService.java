@@ -6,12 +6,14 @@ import com.ielts.platform.business.admin.dto.PageMetaDto;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetLevel;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyWordDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminWordBookRefDto;
 import com.ielts.platform.business.admin.vocabulary.dto.CreateVocabularyWordRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.ImportVocabularyRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.ImportVocabularyResultDto;
@@ -22,8 +24,10 @@ import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.repository.AuditLogRepository;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.repository.VocabularyRepository;
 import org.slf4j.MDC;
@@ -39,6 +43,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +68,9 @@ public class AdminVocabularyService {
     public static final String ACTION_TAG_CREATE = "ADMIN_VOCAB_TAG_CREATE";
     public static final String ACTION_TAG_UPDATE = "ADMIN_VOCAB_TAG_UPDATE";
     public static final String ACTION_TAG_DELETE = "ADMIN_VOCAB_TAG_DELETE";
+    public static final String ACTION_BOOK_CREATE = "ADMIN_VOCAB_BOOK_CREATE";
+    public static final String ACTION_BOOK_UPDATE = "ADMIN_VOCAB_BOOK_UPDATE";
+    public static final String ACTION_BOOK_DELETE = "ADMIN_VOCAB_BOOK_DELETE";
 
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
@@ -78,6 +86,13 @@ public class AdminVocabularyService {
     private static final int MAX_ID_LENGTH = 36;
     private static final int MAX_TRACE_ID_LENGTH = 32;
     private static final int MAX_IMPORT_WORDS = 500;
+    private static final int MAX_BOOK_NAME_LENGTH = 80;
+    private static final int MAX_BOOK_DESCRIPTION_LENGTH = 300;
+    private static final int MAX_BOOK_LEVEL_LENGTH = 24;
+    private static final int MAX_BOOK_SOURCE_LENGTH = 200;
+    private static final int MAX_BOOK_SORT_ORDER = 100_000;
+    private static final int BOOK_SORT_ORDER_STEP = 10;
+    private static final int MAX_BOOK_SLUG_LENGTH = 60;
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 
@@ -99,6 +114,7 @@ public class AdminVocabularyService {
     public AdminVocabularyListDataDto listWords(
             String rawKeyword,
             String rawLevel,
+            String rawBookId,
             Integer rawPage,
             Integer rawPageSize
     ) {
@@ -107,17 +123,22 @@ public class AdminVocabularyService {
         int pageSize = normalizePageSize(rawPageSize);
         String keyword = normalizeKeyword(rawKeyword);
         String level = optionalLevel(rawLevel);
+        UUID bookId = optionalBookFilter(rawBookId);
         String pattern = keyword == null ? null : LikePattern.containsPattern(keyword);
 
-        long totalElements = repository.countWords(pattern, level);
+        long totalElements = repository.countWords(pattern, level, bookId);
         long offset = (long) page * pageSize;
         List<VocabularyWordRow> rows = totalElements == 0 || offset >= totalElements
                 ? List.of()
-                : repository.findWords(pattern, level, pageSize, offset);
+                : repository.findWords(pattern, level, bookId, pageSize, offset);
+        Map<UUID, List<AdminWordBookRefDto>> books =
+                booksByWordIds(rows.stream().map(VocabularyWordRow::id).toList());
         Map<UUID, List<String>> tagNames = vocabularyRepository.findTagNamesByWordIds(
                 rows.stream().map(VocabularyWordRow::id).toList());
         List<AdminVocabularyWordDto> items = rows.stream()
-                .map(row -> toDto(row, tagNames.getOrDefault(row.id(), List.of())))
+                .map(row -> toDto(row,
+                        tagNames.getOrDefault(row.id(), List.of()),
+                        books.getOrDefault(row.id(), List.of())))
                 .toList();
         return new AdminVocabularyListDataDto(
                 items,
@@ -153,8 +174,11 @@ public class AdminVocabularyService {
             throw wordExists();
         }
         List<String> tagNames = applyTags(row.id(), request.tagNames());
+        List<AdminWordBookRefDto> books = request.bookIds() == null
+                ? List.of()
+                : applyWordBooks(row.id(), request.bookIds());
         recordAudit(ACTION_WORD_CREATE, actorUserId, clientIp, "wordId=" + row.id());
-        return toDto(row, tagNames);
+        return toDto(row, tagNames, books);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -226,8 +250,11 @@ public class AdminVocabularyService {
                 ? applyTags(wordId, request.tagNames())
                 : vocabularyRepository.findTagNamesByWordIds(List.of(wordId))
                         .getOrDefault(wordId, List.of());
+        List<AdminWordBookRefDto> books = request != null && request.bookIds() != null
+                ? applyWordBooks(wordId, request.bookIds())
+                : booksByWordIds(List.of(wordId)).getOrDefault(wordId, List.of());
         recordAudit(ACTION_WORD_UPDATE, actorUserId, clientIp, "wordId=" + wordId);
-        return toDto(updated, tagNames);
+        return toDto(updated, tagNames, books);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -318,7 +345,8 @@ public class AdminVocabularyService {
                 optionalLevelValue(request.level()));
     }
 
-    private static AdminVocabularyWordDto toDto(VocabularyWordRow row, List<String> tagNames) {
+    private static AdminVocabularyWordDto toDto(
+            VocabularyWordRow row, List<String> tagNames, List<AdminWordBookRefDto> books) {
         return new AdminVocabularyWordDto(
                 row.id().toString(),
                 row.word(),
@@ -332,7 +360,46 @@ public class AdminVocabularyService {
                 row.level(),
                 formatUtc(row.createdAt()),
                 formatUtc(row.updatedAt()),
-                tagNames);
+                tagNames,
+                books);
+    }
+
+    /** Groups (word → book) links by word, keeping the books' display order. */
+    private Map<UUID, List<AdminWordBookRefDto>> booksByWordIds(List<UUID> wordIds) {
+        Map<UUID, List<AdminWordBookRefDto>> result = new LinkedHashMap<>();
+        for (VocabularyWordBookRow row : repository.findBooksByWordIds(wordIds)) {
+            result.computeIfAbsent(row.wordId(), key -> new ArrayList<>())
+                    .add(new AdminWordBookRefDto(row.bookId().toString(), row.name()));
+        }
+        return result;
+    }
+
+    /**
+     * Replaces the word's book membership and returns the resulting books. Every id must name an
+     * existing book; an empty list removes the word from every book.
+     */
+    private List<AdminWordBookRefDto> applyWordBooks(UUID wordId, List<String> rawBookIds) {
+        List<UUID> bookIds = normalizeBookIds(rawBookIds);
+        repository.replaceWordBooks(wordId, bookIds, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        return booksByWordIds(List.of(wordId)).getOrDefault(wordId, List.of());
+    }
+
+    /** Validates and de-duplicates a client supplied book id list (order is preserved). */
+    private List<UUID> normalizeBookIds(List<String> rawBookIds) {
+        List<UUID> bookIds = new ArrayList<>();
+        if (rawBookIds == null) {
+            return bookIds;
+        }
+        for (String raw : rawBookIds) {
+            UUID bookId = requireUuid(raw, "bookIds");
+            if (repository.findBook(bookId).isEmpty()) {
+                throw bookNotFound();
+            }
+            if (!bookIds.contains(bookId)) {
+                bookIds.add(bookId);
+            }
+        }
+        return bookIds;
     }
 
     /** Normalises administrator-entered tag names and replaces the word's tag links. */
@@ -416,17 +483,206 @@ public class AdminVocabularyService {
     @PreAuthorize("hasRole('ADMIN')")
     public AdminBookListDataDto listBooks() {
         requireAdmin();
-        List<AdminBookDto> items = vocabularyRepository.findBooks().stream()
-                .map(row -> new AdminBookDto(
-                        row.id().toString(),
-                        row.name(),
-                        row.description(),
-                        row.level(),
-                        row.wordCount(),
-                        null,
-                        false))
-                .toList();
+        List<AdminBookDto> items = repository.findAllBooks().stream().map(AdminVocabularyService::toBookDto).toList();
         return new AdminBookListDataDto(items);
+    }
+
+    /**
+     * Creates a book. {@code slug} is generated from the name (ASCII part) or from a random
+     * suffix when the name has no ASCII letters, and is kept unique; sort order defaults to
+     * "after the current last book".
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminBookDto createBook(AdminBookRequest request, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        if (request == null) {
+            throw AuthException.validation("name", "词书名需要 1–80 个字符。");
+        }
+        String name = requireBookName(request.name());
+        String description = optionalText(request.description(), "description", MAX_BOOK_DESCRIPTION_LENGTH);
+        String level = optionalText(request.level(), "level", MAX_BOOK_LEVEL_LENGTH);
+        String source = optionalText(request.source(), "source", MAX_BOOK_SOURCE_LENGTH);
+        int sortOrder = request.sortOrder() == null
+                ? repository.findMaxSortOrder().map(max -> max + BOOK_SORT_ORDER_STEP).orElse(BOOK_SORT_ORDER_STEP)
+                : requireBookSortOrder(request.sortOrder());
+        ensureBookNameFree(name, null);
+        UUID bookId = UUID.randomUUID();
+        String slug = uniqueBookSlug(name, bookId);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        VocabularyBookDetailRow row = new VocabularyBookDetailRow(
+                bookId, slug, name, description, level, source, sortOrder, false, 0, now, now);
+        try {
+            repository.createBook(row);
+        } catch (DuplicateKeyException ex) {
+            throw bookExists();
+        }
+        recordAudit(ACTION_BOOK_CREATE, actorUserId, clientIp, "bookId=" + bookId);
+        return toBookDto(row);
+    }
+
+    /**
+     * Updates a book. Absent (null) fields keep their stored value; blank strings clear the
+     * nullable text columns; {@code sortOrder} stays when omitted.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminBookDto updateBook(String rawBookId, AdminBookRequest request, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        UUID bookId = requireUuid(rawBookId, "bookId");
+        VocabularyBookDetailRow current = repository.findBook(bookId)
+                .orElseThrow(AdminVocabularyService::bookNotFound);
+        if (request == null) {
+            return toBookDto(current);
+        }
+        String name = request.name() != null ? requireBookName(request.name()) : current.name();
+        String description = request.description() != null
+                ? optionalText(request.description(), "description", MAX_BOOK_DESCRIPTION_LENGTH)
+                : current.description();
+        String level = request.level() != null
+                ? optionalText(request.level(), "level", MAX_BOOK_LEVEL_LENGTH)
+                : current.level();
+        String source = request.source() != null
+                ? optionalText(request.source(), "source", MAX_BOOK_SOURCE_LENGTH)
+                : current.source();
+        int sortOrder = request.sortOrder() != null
+                ? requireBookSortOrder(request.sortOrder())
+                : current.sortOrder();
+        ensureBookNameFree(name, bookId);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        VocabularyBookDetailRow updated = new VocabularyBookDetailRow(
+                bookId,
+                current.slug(),
+                name,
+                description,
+                level,
+                source,
+                sortOrder,
+                current.builtIn(),
+                current.wordCount(),
+                current.createdAt(),
+                now);
+        repository.updateBook(updated);
+        recordAudit(ACTION_BOOK_UPDATE, actorUserId, clientIp, "bookId=" + bookId);
+        return toBookDto(updated);
+    }
+
+    /**
+     * Deletes a book. Its word links cascade with the row; learners who had picked it fall back
+     * to the default book; the last remaining book cannot be deleted.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminVocabularyDeletedDto deleteBook(String rawBookId, String clientIp) {
+        UUID actorUserId = requireAdmin();
+        UUID bookId = requireUuid(rawBookId, "bookId");
+        repository.findBook(bookId).orElseThrow(AdminVocabularyService::bookNotFound);
+        if (repository.countBooks() <= 1) {
+            throw AdminException.of(HttpStatus.CONFLICT,
+                    VocabularyErrorCodes.ADMIN_BOOK_LAST,
+                    VocabularyErrorCodes.MESSAGE_ADMIN_BOOK_LAST);
+        }
+        repository.clearBookSelection(bookId);
+        int deleted = repository.deleteBook(bookId);
+        if (deleted == 0) {
+            throw bookNotFound();
+        }
+        recordAudit(ACTION_BOOK_DELETE, actorUserId, clientIp, "bookId=" + bookId);
+        return new AdminVocabularyDeletedDto(bookId.toString());
+    }
+
+    private static AdminBookDto toBookDto(VocabularyBookDetailRow row) {
+        return new AdminBookDto(
+                row.id().toString(),
+                row.slug(),
+                row.name(),
+                row.description(),
+                row.level(),
+                row.source(),
+                row.sortOrder(),
+                row.wordCount(),
+                row.builtIn(),
+                formatUtc(row.createdAt()),
+                formatUtc(row.updatedAt()));
+    }
+
+    private void ensureBookNameFree(String name, UUID selfBookId) {
+        if (repository.findAllBooks().stream()
+                .anyMatch(book -> book.name().equalsIgnoreCase(name)
+                        && (selfBookId == null || !book.id().equals(selfBookId)))) {
+            throw bookExists();
+        }
+    }
+
+    /** Builds a unique, URL-safe slug from the ASCII part of the name, falling back to the id. */
+    private String uniqueBookSlug(String name, UUID bookId) {
+        StringBuilder base = new StringBuilder();
+        for (char ch : name.toLowerCase(Locale.ROOT).toCharArray()) {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                base.append(ch);
+            } else if (!base.isEmpty() && base.charAt(base.length() - 1) != '-') {
+                base.append('-');
+            }
+        }
+        String stem = base.toString().replaceAll("-+$", "");
+        if (stem.isEmpty()) {
+            stem = "book";
+        }
+        if (stem.length() > 40) {
+            stem = stem.substring(0, 40).replaceAll("-+$", "");
+        }
+        String compactId = bookId.toString().replace("-", "");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            String suffix = "-" + compactId.substring(attempt * 4, attempt * 4 + 4);
+            String candidate = stem + suffix;
+            if (candidate.length() > MAX_BOOK_SLUG_LENGTH) {
+                candidate = candidate.substring(candidate.length() - MAX_BOOK_SLUG_LENGTH);
+            }
+            if (!repository.bookSlugExists(candidate)) {
+                return candidate;
+            }
+        }
+        return "book-" + compactId.substring(0, Math.min(12, compactId.length()));
+    }
+
+    private static String requireBookName(String raw) {
+        String name = trimToNull(raw);
+        if (name == null || name.length() > MAX_BOOK_NAME_LENGTH) {
+            throw AuthException.validation("name", "词书名需要 1–80 个字符。");
+        }
+        return name;
+    }
+
+    private static int requireBookSortOrder(int sortOrder) {
+        if (sortOrder < 0 || sortOrder > MAX_BOOK_SORT_ORDER) {
+            throw AuthException.validation("sortOrder", "排序值需要在 0–100000 之间。");
+        }
+        return sortOrder;
+    }
+
+    /** Parses the optional {@code bookId} query filter of the word list. */
+    private UUID optionalBookFilter(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        UUID bookId = requireUuid(value, "bookId");
+        if (repository.findBook(bookId).isEmpty()) {
+            throw bookNotFound();
+        }
+        return bookId;
+    }
+
+    private static AdminException bookNotFound() {
+        return AdminException.of(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.ADMIN_BOOK_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_ADMIN_BOOK_NOT_FOUND);
+    }
+
+    private static AdminException bookExists() {
+        return AdminException.of(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.ADMIN_BOOK_EXISTS,
+                VocabularyErrorCodes.MESSAGE_ADMIN_BOOK_EXISTS);
     }
 
     private List<AdminTagDto> tagsOf() {

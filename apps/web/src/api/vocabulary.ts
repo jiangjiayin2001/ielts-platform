@@ -1,6 +1,8 @@
 import { request } from './http'
 import type {
+  AdminVocabularyBook,
   AdminVocabularyBookListData,
+  AdminVocabularyBookRequest,
   AdminVocabularyDeleted,
   AdminVocabularyListData,
   AdminVocabularyTag,
@@ -271,6 +273,7 @@ export async function getVocabularyLibrary(
 export interface AdminVocabularyListParams {
   keyword?: string
   level?: VocabularyLevel | ''
+  bookId?: string
   page?: number
   pageSize?: number
 }
@@ -282,6 +285,7 @@ export async function listAdminVocabulary(
   const keyword = params.keyword?.trim()
   if (keyword) search.set('keyword', keyword)
   if (params.level) search.set('level', params.level)
+  if (params.bookId) search.set('bookId', params.bookId)
   if (params.page !== undefined) search.set('page', String(params.page))
   if (params.pageSize !== undefined) search.set('pageSize', String(params.pageSize))
   const query = search.toString()
@@ -372,6 +376,38 @@ export async function listAdminVocabularyBooks(): Promise<AdminVocabularyBookLis
   return envelope.data
 }
 
+function adminVocabularyBookPath(bookId: string): string {
+  return `${ADMIN_VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`
+}
+
+export async function createAdminVocabularyBook(
+  body: AdminVocabularyBookRequest,
+): Promise<AdminVocabularyBook> {
+  const envelope = await request<AdminVocabularyBook>(`${ADMIN_VOCABULARY_PATH}/books`, {
+    method: 'POST',
+    body,
+  })
+  return envelope.data
+}
+
+export async function updateAdminVocabularyBook(
+  bookId: string,
+  body: AdminVocabularyBookRequest,
+): Promise<AdminVocabularyBook> {
+  const envelope = await request<AdminVocabularyBook>(adminVocabularyBookPath(bookId), {
+    method: 'PATCH',
+    body,
+  })
+  return envelope.data
+}
+
+export async function deleteAdminVocabularyBook(bookId: string): Promise<AdminVocabularyDeleted> {
+  const envelope = await request<AdminVocabularyDeleted>(adminVocabularyBookPath(bookId), {
+    method: 'DELETE',
+  })
+  return envelope.data
+}
+
 export const vocabularyApi = {
   getTodayVocabulary,
   reviewVocabularyWord,
@@ -405,4 +441,7 @@ export const vocabularyApi = {
   renameAdminVocabularyTag,
   deleteAdminVocabularyTag,
   listAdminVocabularyBooks,
+  createAdminVocabularyBook,
+  updateAdminVocabularyBook,
+  deleteAdminVocabularyBook,
 }

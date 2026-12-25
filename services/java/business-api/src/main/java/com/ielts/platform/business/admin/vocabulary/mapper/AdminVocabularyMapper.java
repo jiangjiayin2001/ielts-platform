@@ -1,5 +1,7 @@
 package com.ielts.platform.business.admin.vocabulary.mapper;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyWordBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -17,13 +19,15 @@ public interface AdminVocabularyMapper {
     List<VocabularyWordRow> selectWords(
             @Param("pattern") String pattern,
             @Param("level") String level,
+            @Param("bookId") String bookId,
             @Param("limit") int limit,
             @Param("offset") long offset
     );
 
     long countWords(
             @Param("pattern") String pattern,
-            @Param("level") String level
+            @Param("level") String level,
+            @Param("bookId") String bookId
     );
 
     VocabularyWordRow selectWordById(@Param("id") String id);
@@ -60,4 +64,64 @@ public interface AdminVocabularyMapper {
     );
 
     int deleteWord(@Param("id") String id);
+
+    // --- word ↔ book membership ---
+
+    List<VocabularyWordBookRow> selectBooksByWordIds(@Param("wordIds") List<String> wordIds);
+
+    List<String> selectBookIdsByWordId(@Param("wordId") String wordId);
+
+    /** Appends the word at the end of the book; existing links are never re-ordered. */
+    int insertWordBook(
+            @Param("bookId") String bookId,
+            @Param("wordId") String wordId,
+            @Param("createdAt") Instant createdAt
+    );
+
+    int deleteWordBooksNotIn(
+            @Param("wordId") String wordId,
+            @Param("bookIds") List<String> bookIds
+    );
+
+    int deleteAllWordBooks(@Param("wordId") String wordId);
+
+    // --- word books ---
+
+    List<VocabularyBookDetailRow> selectBooks();
+
+    VocabularyBookDetailRow selectBookById(@Param("bookId") String bookId);
+
+    String selectBookIdBySlug(@Param("slug") String slug);
+
+    long countBooks();
+
+    Integer selectMaxSortOrder();
+
+    int insertBook(
+            @Param("id") String id,
+            @Param("slug") String slug,
+            @Param("name") String name,
+            @Param("description") String description,
+            @Param("level") String level,
+            @Param("source") String source,
+            @Param("sortOrder") int sortOrder,
+            @Param("builtIn") boolean builtIn,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    int updateBook(
+            @Param("id") String id,
+            @Param("name") String name,
+            @Param("description") String description,
+            @Param("level") String level,
+            @Param("source") String source,
+            @Param("sortOrder") int sortOrder,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    /** Learners whose chosen book is being deleted fall back to the default book. */
+    int clearBookSelection(@Param("bookId") String bookId);
+
+    int deleteBook(@Param("bookId") String bookId);
 }

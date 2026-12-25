@@ -894,16 +894,29 @@ export interface AdminVocabularyTagListData {
 
 export interface AdminVocabularyBook {
   bookId: string
+  slug: string
   name: string
   description: string | null
   level: string | null
   wordCount: number
   source: string | null
+  sortOrder: number
   builtIn: boolean
+  createdAt: string
+  updatedAt: string
 }
 
 export interface AdminVocabularyBookListData {
   items: AdminVocabularyBook[]
+}
+
+/** POST / PATCH /api/v1/admin/vocabulary/books：PATCH 省略的字段保持原值，空串清空可空文本。 */
+export interface AdminVocabularyBookRequest {
+  name?: string
+  description?: string | null
+  level?: string | null
+  source?: string | null
+  sortOrder?: number | null
 }
 
 export type VocabularyTopic =
@@ -1069,9 +1082,16 @@ export interface AdminVocabularyWord {
   tags: string | null
   /** 该词挂的标签（可在管理端自由新增、改名）。 */
   tagNames: string[]
+  /** 该词归属的词书（可在管理端编辑）。 */
+  books: AdminVocabularyBookRef[]
   level: VocabularyLevel | null
   createdAt: string
   updatedAt: string
+}
+
+export interface AdminVocabularyBookRef {
+  bookId: string
+  name: string
 }
 
 export interface AdminVocabularyListData {
@@ -1090,6 +1110,8 @@ export interface CreateAdminVocabularyWordRequest {
   tags?: string | null
   /** 标签名列表；未知标签会自动新建。 */
   tagNames?: string[] | null
+  /** 所属词书 id 列表；省略表示暂不放进任何词书。 */
+  bookIds?: string[] | null
   level?: VocabularyLevel | null
 }
 
@@ -1104,6 +1126,8 @@ export interface UpdateAdminVocabularyWordRequest {
   tags?: string | null
   /** 标签名列表；省略表示不改，传空数组表示清空标签。 */
   tagNames?: string[] | null
+  /** 所属词书 id 列表；省略表示不改归属，传空数组表示移出全部词书。 */
+  bookIds?: string[] | null
   /** 省略或 null 保留原等级，空串清空等级，其余必须为有效 CEFR 等级。 */
   level?: VocabularyLevel | '' | null
 }

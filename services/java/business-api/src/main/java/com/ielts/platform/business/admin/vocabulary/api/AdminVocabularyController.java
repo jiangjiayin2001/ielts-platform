@@ -1,6 +1,8 @@
 package com.ielts.platform.business.admin.vocabulary.api;
 
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookRequest;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
@@ -39,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminVocabularyController {
 
     private static final String WORD_PATH = "/api/v1/admin/vocabulary/";
+    private static final String BOOKS_PATH = "/api/v1/admin/vocabulary/books/";
 
     private final AdminVocabularyService adminVocabularyService;
 
@@ -50,11 +53,12 @@ public class AdminVocabularyController {
     public ResponseEntity<ApiResponse<AdminVocabularyListDataDto>> listWords(
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "level", required = false) String level,
+            @RequestParam(name = "bookId", required = false) String bookId,
             @RequestParam(name = "page", required = false) Integer page,
             @RequestParam(name = "pageSize", required = false) Integer pageSize
     ) {
         AdminVocabularyListDataDto data = adminVocabularyService.listWords(
-                keyword, level, page, pageSize);
+                keyword, level, bookId, page, pageSize);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));
@@ -159,5 +163,44 @@ public class AdminVocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(adminVocabularyService.listBooks()));
+    }
+
+    /** 新建词书。 */
+    @PostMapping("/books")
+    public ResponseEntity<ApiResponse<AdminBookDto>> createBook(
+            @Valid @RequestBody AdminBookRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminBookDto data = adminVocabularyService.createBook(
+                request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.LOCATION, BOOKS_PATH + data.bookId())
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    /** 编辑词书（名称、简介、难度、来源、排序）。 */
+    @PatchMapping("/books/{bookId}")
+    public ResponseEntity<ApiResponse<AdminBookDto>> updateBook(
+            @PathVariable("bookId") String bookId,
+            @Valid @RequestBody AdminBookRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.updateBook(
+                        bookId, request, ClientAddress.resolve(httpRequest))));
+    }
+
+    /** 删除词书（至少保留一本；学员若正选中该词书会回到默认词书）。 */
+    @DeleteMapping("/books/{bookId}")
+    public ResponseEntity<ApiResponse<AdminVocabularyDeletedDto>> deleteBook(
+            @PathVariable("bookId") String bookId,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(adminVocabularyService.deleteBook(
+                        bookId, ClientAddress.resolve(httpRequest))));
     }
 }
