@@ -286,7 +286,7 @@ class VocabularyStudyServiceTest {
                 .satisfies(ex -> assertThat(((AuthException) ex).details())
                         .extracting("field").contains("newPerDay"));
         assertThatThrownBy(() -> service.updateSettings(
-                new VocabularySettingsRequest(101, 0.9)))
+                new VocabularySettingsRequest(201, 0.9)))
                 .isInstanceOf(AuthException.class)
                 .satisfies(ex -> assertThat(((AuthException) ex).details())
                         .extracting("field").contains("newPerDay"));

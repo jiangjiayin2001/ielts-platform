@@ -50,6 +50,10 @@ const RATINGS: { value: FsrsRating; label: string; hint: string }[] = [
   { value: 'EASY', label: '太简单', hint: '4' },
 ]
 const RETENTION_OPTIONS = [0.8, 0.85, 0.9, 0.95]
+/** 每日新词数量的常用档位；档位之外用「自定义」手填 5–200。 */
+const NEW_PER_DAY_PRESETS = [10, 20, 50, 100, 150, 200]
+const MIN_NEW_PER_DAY = 5
+const MAX_NEW_PER_DAY = 200
 
 function emptyStats(): VocabularyStatsData {
   return {
@@ -89,6 +93,8 @@ const settingsOpen = ref(false)
 const settingsSaving = ref(false)
 const settingsError = ref('')
 const settingsForm = ref<VocabularySettings>({ newPerDay: 15, targetRetention: 0.9 })
+/** 'custom' 表示用户选了「自定义」，其余存档位数字的字符串，便于直接绑定 select。 */
+const newPerDayChoice = ref('custom')
 const audioRef = ref<HTMLAudioElement | null>(null)
 const spellingInputRef = ref<HTMLInputElement | null>(null)
 /** 本次队列里已在生词本的词，收藏按钮与答错引导都以它为准。 */
@@ -359,8 +365,23 @@ async function submitRating(rating: FsrsRating): Promise<void> {
   }
 }
 
+function syncNewPerDayChoice(value: number): void {
+  newPerDayChoice.value = NEW_PER_DAY_PRESETS.includes(value) ? String(value) : 'custom'
+}
+
+function onNewPerDayChoiceChange(): void {
+  if (newPerDayChoice.value === 'custom') {
+    if (!Number.isInteger(settingsForm.value.newPerDay)) {
+      settingsForm.value.newPerDay = 15
+    }
+    return
+  }
+  settingsForm.value.newPerDay = Number(newPerDayChoice.value)
+}
+
 function openSettings(): void {
   settingsForm.value = { ...settings.value }
+  syncNewPerDayChoice(settingsForm.value.newPerDay)
   settingsError.value = ''
   settingsOpen.value = true
 }
@@ -371,15 +392,24 @@ function closeSettings(): void {
 }
 
 async function saveSettings(): Promise<void> {
+  const newPerDay =
+    newPerDayChoice.value === 'custom'
+      ? Number(settingsForm.value.newPerDay)
+      : Number(newPerDayChoice.value)
+  if (!Number.isInteger(newPerDay) || newPerDay < MIN_NEW_PER_DAY || newPerDay > MAX_NEW_PER_DAY) {
+    settingsError.value = `每日新词数量请填 ${MIN_NEW_PER_DAY}–${MAX_NEW_PER_DAY} 之间的整数`
+    return
+  }
   settingsSaving.value = true
   settingsError.value = ''
   try {
     const saved = await updateVocabularySettings({
-      newPerDay: Number(settingsForm.value.newPerDay),
+      newPerDay,
       targetRetention: Number(settingsForm.value.targetRetention),
     })
     settings.value = saved
     settingsForm.value = { ...saved }
+    syncNewPerDayChoice(saved.newPerDay)
     settingsOpen.value = false
     await refreshStats()
   } catch (error) {
@@ -884,14 +914,32 @@ onBeforeUnmount(() => {
       >
         <h2 id="study-settings-title" class="study-modal__title">学习设置</h2>
         <label class="study-field">
-          <span>每日新词数量（5–100）</span>
+          <span>每日新词数量</span>
+          <select
+            v-model="newPerDayChoice"
+            class="study-input"
+            data-testid="study-settings-new-per-day"
+            @change="onNewPerDayChoiceChange"
+          >
+            <option v-for="preset in NEW_PER_DAY_PRESETS" :key="preset" :value="String(preset)">
+              {{ preset }} 个
+            </option>
+            <option value="custom">自定义…</option>
+          </select>
+          <span v-if="newPerDayChoice === 'custom'" class="study-field__hint">
+            自己填一个数（{{ MIN_NEW_PER_DAY }}–{{ MAX_NEW_PER_DAY }}）
+          </span>
+        </label>
+        <label v-if="newPerDayChoice === 'custom'" class="study-field">
+          <span>自定义每日新词数量</span>
           <input
             v-model.number="settingsForm.newPerDay"
             type="number"
-            min="5"
-            max="100"
+            :min="MIN_NEW_PER_DAY"
+            :max="MAX_NEW_PER_DAY"
+            step="1"
             class="study-input"
-            data-testid="study-settings-new-per-day"
+            data-testid="study-settings-custom-input"
           />
         </label>
         <label class="study-field">
@@ -1661,6 +1709,12 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.study-field__hint {
+  color: var(--color-text-subtle, var(--color-text-muted));
+  font-size: 0.8rem;
+  font-weight: 500;
 }
 
 .study-modal__actions {

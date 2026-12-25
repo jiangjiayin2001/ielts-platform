@@ -444,7 +444,7 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-settings-open"]').trigger('click')
     expect(wrapper.findAll('[data-testid="study-settings-dialog"]')).toHaveLength(1)
 
-    await wrapper.get('[data-testid="study-settings-new-per-day"]').setValue(20)
+    await wrapper.get('[data-testid="study-settings-new-per-day"]').setValue('20')
     await wrapper.get('[data-testid="study-settings-retention"]').setValue(0.85)
     await wrapper.get('[data-testid="study-settings-form"]').trigger('submit')
     await flushPromises()
@@ -453,6 +453,56 @@ describe('今日学习页 VocabularyView', () => {
     expect(scenario.settingsBodies[0]).toEqual({ newPerDay: 20, targetRetention: 0.85 })
     expect(wrapper.findAll('[data-testid="study-settings-dialog"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain('目标 20')
+  })
+
+  it('每日新词数量是档位选择，选自定义才出现手填框', async () => {
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-settings-open"]').trigger('click')
+    const preset = wrapper.get('[data-testid="study-settings-new-per-day"]')
+    expect(preset.element.tagName).toBe('SELECT')
+    expect(preset.findAll('option').map((option) => option.text())).toEqual([
+      '10 个',
+      '20 个',
+      '50 个',
+      '100 个',
+      '150 个',
+      '200 个',
+      '自定义…',
+    ])
+    expect(wrapper.findAll('[data-testid="study-settings-custom-input"]')).toHaveLength(1)
+
+    // 当前是一个档位（15 不在档位里，先把 select 拨到 20）时手填框要收起。
+    await preset.setValue('20')
+    expect(wrapper.findAll('[data-testid="study-settings-custom-input"]')).toHaveLength(0)
+
+    await preset.setValue('custom')
+    expect(wrapper.findAll('[data-testid="study-settings-custom-input"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="study-settings-custom-input"]').setValue(37)
+    await wrapper.get('[data-testid="study-settings-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(scenario.settingsBodies[0]).toMatchObject({ newPerDay: 37 })
+  })
+
+  it('自定义数量超出 5–200 时不提交并给出提示', async () => {
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-settings-open"]').trigger('click')
+    await wrapper.get('[data-testid="study-settings-new-per-day"]').setValue('custom')
+    await wrapper.get('[data-testid="study-settings-custom-input"]').setValue(500)
+    await wrapper.get('[data-testid="study-settings-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(scenario.settingsBodies).toHaveLength(0)
+    expect(wrapper.get('[data-testid="study-settings-dialog"]').text()).toContain(
+      '每日新词数量请填 5–200 之间的整数',
+    )
   })
 
   it('加载失败时显示中文错误与重试按钮', async () => {

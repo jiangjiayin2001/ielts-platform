@@ -71,7 +71,7 @@ public class VocabularyStudyService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_KEYWORD_LENGTH = 100;
     private static final int MIN_NEW_PER_DAY = 5;
-    private static final int MAX_NEW_PER_DAY = 100;
+    private static final int MAX_NEW_PER_DAY = 200;
     private static final double MASTERY_STABILITY_DAYS = 21.0;
     private static final int HEATMAP_DAYS = 30;
     private static final double[] ALLOWED_RETENTIONS = {0.8, 0.85, 0.9, 0.95};
@@ -285,11 +285,11 @@ public class VocabularyStudyService {
     public VocabularySettingsDto updateSettings(VocabularySettingsRequest request) {
         UUID userId = requireStudentId();
         if (request == null || request.newPerDay() == null) {
-            throw AuthException.validation("newPerDay", "Must be between 5 and 100.");
+            throw AuthException.validation("newPerDay", "Must be between 5 and 200.");
         }
         int newPerDay = request.newPerDay();
         if (newPerDay < MIN_NEW_PER_DAY || newPerDay > MAX_NEW_PER_DAY) {
-            throw AuthException.validation("newPerDay", "Must be between 5 and 100.");
+            throw AuthException.validation("newPerDay", "Must be between 5 and 200.");
         }
         Double requestedRetention = request.targetRetention();
         if (requestedRetention == null || !isAllowedRetention(requestedRetention)) {
