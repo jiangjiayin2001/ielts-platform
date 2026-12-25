@@ -17,7 +17,7 @@ import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { formatDateTime } from '../utils/format'
-import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
+import { playWordPronunciation } from '../utils/pronunciation'
 
 type FolderScope = 'ALL' | 'NONE' | string
 
@@ -36,7 +36,6 @@ const folderSaving = ref(false)
 const editingFolderId = ref('')
 const movingWordId = ref('')
 const manageOpen = ref(false)
-const canSpeak = computed(() => isSpeechSupported())
 
 const unfiledCount = computed(() => items.value.filter((item) => !item.folderId).length)
 
@@ -207,7 +206,7 @@ async function removeFolder(folder: VocabularyFolder): Promise<void> {
 }
 
 function speak(item: VocabularyNotebookItem): void {
-  speakEnglishWord(item.word)
+  playWordPronunciation({ word: item.word })
 }
 
 onMounted(() => {
@@ -425,7 +424,6 @@ onMounted(() => {
               </select>
             </label>
             <button
-              v-if="canSpeak"
               type="button"
               class="notebook-item__button"
               :aria-label="`朗读单词 ${item.word}`"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
@@ -25,7 +25,7 @@ import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
 import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
-import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
+import { canPronounce, playWordPronunciation, stopPronunciation } from '../utils/pronunciation'
 
 interface ChoiceOption {
   wordId: string
@@ -98,7 +98,6 @@ const settingsError = ref('')
 const settingsForm = ref<VocabularySettings>({ newPerDay: 15, targetRetention: 0.9 })
 /** 'custom' 表示用户选了「自定义」，其余存档位数字的字符串，便于直接绑定 select。 */
 const newPerDayChoice = ref('custom')
-const audioRef = ref<HTMLAudioElement | null>(null)
 const spellingInputRef = ref<HTMLInputElement | null>(null)
 /** 本次队列里已在生词本的词，收藏按钮与答错引导都以它为准。 */
 const favoritedIds = ref<string[]>([])
@@ -107,7 +106,8 @@ const favoriteNotice = ref('')
 /** 收藏时先弹出分类选择面板，选中分类才算收藏完成。 */
 const favoritePickerOpen = ref(false)
 const collectDeclined = ref(false)
-const canSpeak = computed(() => isSpeechSupported())
+/** 当前这张卡的发音一个地址都播不出来（离线或网络受限）时置真，听音卡据此提示换题型。 */
+const audioUnavailable = ref(false)
 
 const props = withDefaults(defineProps<{ mode?: 'study' | 'review' }>(), { mode: 'study' })
 /** 同一套学习卡两种用途：`/app/vocabulary` 背新词，`/app/vocabulary/review` 只复习学过的词。 */
@@ -142,19 +142,27 @@ const isFinished = computed(
   () => !isLoading.value && !loadError.value && currentIndex.value >= items.value.length,
 )
 
-/** 这个词能出哪些题型：有发音就多一种「听音辨词」。 */
+/** 这个词能出哪些题型：词库没自带音频也能用在线发音，所以每个词都有「听音辨词」。 */
 function modesFor(item: VocabularyStudyItem): VocabularyStudyMode[] {
   const modes: VocabularyStudyMode[] = ['MEANING_CHOICE']
-  if (hasAudio(item)) modes.push('LISTEN_CHOICE')
+  if (canPronounce(item)) modes.push('LISTEN_CHOICE')
   modes.push('SPELLING', 'FLASHCARD')
   return modes
 }
 
-/** 换一个题型重练：取当前题型后面的下一种，到末尾再绕回开头。 */
+/** 换一个题型重练：刚错的词先换拼写、再换单词卡，听音放最后，别一上来就靠听音猜。 */
+const RETRY_MODE_ORDER: VocabularyStudyMode[] = [
+  'MEANING_CHOICE',
+  'SPELLING',
+  'FLASHCARD',
+  'LISTEN_CHOICE',
+]
+
 function nextModeFor(item: VocabularyStudyItem, used: VocabularyStudyMode): VocabularyStudyMode {
-  const modes = modesFor(item)
-  const nextIndex = (modes.indexOf(used) + 1) % modes.length
-  return modes[nextIndex] ?? 'FLASHCARD'
+  const available = new Set(modesFor(item))
+  const order = RETRY_MODE_ORDER.filter((mode) => available.has(mode))
+  const nextIndex = (order.indexOf(used) + 1) % order.length
+  return order[nextIndex] ?? 'FLASHCARD'
 }
 
 const currentMode = computed<VocabularyStudyMode>(
@@ -168,11 +176,6 @@ const isRetryCard = computed(() => {
 })
 
 const currentModeLabel = computed(() => MODE_LABELS[currentMode.value])
-const currentAudioUrl = computed(() => {
-  const item = currentItem.value
-  if (!item) return ''
-  return item.audioUkUrl || item.audioUsUrl || ''
-})
 
 const choiceOptions = computed<ChoiceOption[]>(() => {
   const item = currentItem.value
@@ -264,10 +267,6 @@ const accuracyPercent = computed(() => {
   return Math.round((correctCount.value / answeredCount.value) * 100)
 })
 
-function hasAudio(item: VocabularyStudyItem): boolean {
-  return Boolean(item.audioUkUrl || item.audioUsUrl)
-}
-
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
   return formatErrorMessage(ERROR_CODES.UNKNOWN_ERROR)
@@ -282,6 +281,7 @@ function resetCardState(): void {
   favoriteNotice.value = ''
   favoritePickerOpen.value = false
   collectDeclined.value = false
+  audioUnavailable.value = false
   cardStartedAt.value = Date.now()
   if (currentMode.value === 'SPELLING') {
     void nextTick(() => spellingInputRef.value?.focus())
@@ -441,21 +441,48 @@ function revealCard(): void {
   revealed.value = true
 }
 
+/** 读当前词：词库自带音频 → 在线词典发音 → 浏览器英文语音，都播不了就把卡片标成「听不了」。 */
 function playAudio(): void {
   const item = currentItem.value
   if (!item) return
-  const audio = audioRef.value
-  if (audio && typeof audio.play === 'function') {
-    try {
-      const played = audio.play()
-      if (played && typeof played.catch === 'function') played.catch(() => undefined)
-      return
-    } catch {
-      // 音频不可播放时退回浏览器朗读。
-    }
-  }
-  if (canSpeak.value) speakEnglishWord(item.word)
+  playWordPronunciation(item, {
+    onUnavailable: () => {
+      if (currentItem.value?.wordId === item.wordId) audioUnavailable.value = true
+    },
+  })
 }
+
+/** 听音卡实在放不出声音时换成看义选词，别让学员对着没声音的卡片干瞪眼。 */
+function switchToMeaningChoice(): void {
+  if (!currentItem.value) return
+  cardModes.value[currentIndex.value] = 'MEANING_CHOICE'
+  resetCardState()
+}
+
+/**
+ * 卡片一出现就自动读：听音辨词、单词卡在出现时读；看义选词、拼写在答完后读，
+ * 答题前不读是为了不提前把答案念给学员听。
+ */
+function autoPlayForCard(): void {
+  if (!currentItem.value || isFinished.value) return
+  if (currentMode.value === 'LISTEN_CHOICE' || currentMode.value === 'FLASHCARD') {
+    playAudio()
+  }
+}
+
+const cardKey = computed(() => {
+  const item = currentItem.value
+  if (!item) return ''
+  return `${currentIndex.value}:${item.wordId}:${currentMode.value}`
+})
+
+watch(cardKey, autoPlayForCard, { immediate: true, flush: 'post' })
+
+watch(hasAnswered, (answered) => {
+  if (!answered || !currentItem.value) return
+  if (currentMode.value === 'FLASHCARD' || currentMode.value === 'LISTEN_CHOICE') return
+  playAudio()
+})
 
 /**
  * 答错的词当场重练（百词斩式过关）：把这张卡复制一份插到后面第 RETRY_GAP 张之后，换一种题型，
@@ -546,6 +573,7 @@ async function saveSettings(): Promise<void> {
   }
   settingsSaving.value = true
   settingsError.value = ''
+  const targetChanged = newPerDay !== settings.value.newPerDay
   try {
     const saved = await updateVocabularySettings({
       newPerDay,
@@ -555,7 +583,12 @@ async function saveSettings(): Promise<void> {
     settingsForm.value = { ...saved }
     syncNewPerDayChoice(saved.newPerDay)
     settingsOpen.value = false
-    await refreshStats()
+    // 调高每日新词目标（比如从 20 调到 50）要立刻把多出来的词拉进来，不然还停在「今日任务完成」。
+    if (targetChanged && !isReviewMode.value) {
+      await loadQueue()
+    } else {
+      await refreshStats()
+    }
   } catch (error) {
     settingsError.value = toErrorMessage(error)
   } finally {
@@ -597,6 +630,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  stopPronunciation()
 })
 </script>
 
@@ -837,9 +871,24 @@ onBeforeUnmount(() => {
               @click="playAudio"
             >
               <span aria-hidden="true">🔊</span>
-              播放发音
+              再听一遍
             </button>
-            <audio ref="audioRef" :src="currentAudioUrl" preload="none"></audio>
+            <div
+              v-if="audioUnavailable"
+              class="study-audio-fallback"
+              role="alert"
+              data-testid="study-audio-unavailable"
+            >
+              <p class="study-audio-fallback__text">发音加载失败，可能是网络不通。</p>
+              <button
+                type="button"
+                class="study-collect__skip"
+                data-testid="study-switch-meaning"
+                @click="switchToMeaningChoice"
+              >
+                换成看义选词
+              </button>
+            </div>
             <div class="study-options">
               <button
                 v-for="option in choiceOptions"
@@ -927,21 +976,21 @@ onBeforeUnmount(() => {
 
           <section v-else class="study-prompt" data-testid="study-flashcard">
             <p class="study-prompt__label">先回忆，再翻面查看</p>
-            <p class="study-card__word" data-testid="study-word">{{ currentItem.word }}</p>
+            <div class="study-card__word-row">
+              <p class="study-card__word" data-testid="study-word">{{ currentItem.word }}</p>
+              <button
+                type="button"
+                class="study-speak study-speak--icon"
+                aria-label="播放单词发音"
+                data-testid="study-speak"
+                @click="playAudio"
+              >
+                <span aria-hidden="true">🔊</span>
+              </button>
+            </div>
             <p v-if="currentItem.phoneticUs || currentItem.phoneticUk" class="study-card__phonetic">
               {{ currentItem.phoneticUs || currentItem.phoneticUk }}
             </p>
-            <button
-              v-if="hasAudio(currentItem)"
-              type="button"
-              class="study-speak"
-              aria-label="播放单词发音"
-              data-testid="study-speak"
-              @click="playAudio"
-            >
-              <span aria-hidden="true">🔊</span>
-              播放发音
-            </button>
             <div v-if="!revealed" class="study-card__actions">
               <AppButton
                 type="button"
@@ -984,6 +1033,15 @@ onBeforeUnmount(() => {
             </p>
             <p class="study-feedback__meaning">
               {{ currentItem.word }} · {{ currentItem.meaningCn }}
+              <button
+                type="button"
+                class="study-speak study-speak--icon"
+                aria-label="播放单词发音"
+                data-testid="study-feedback-speak"
+                @click="playAudio"
+              >
+                <span aria-hidden="true">🔊</span>
+              </button>
             </p>
             <p v-if="currentItem.exampleSentence" class="study-feedback__example">
               {{ currentItem.exampleSentence }}
@@ -1538,6 +1596,50 @@ onBeforeUnmount(() => {
 
 .study-speak:hover {
   background: var(--color-surface-muted);
+}
+
+/* 单词旁边的小喇叭：只放图标，别再摆一排大按钮抢「记住了」的位置。 */
+.study-speak--icon {
+  padding: 0.25rem;
+  font-size: 1.15rem;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+button.study-speak--icon {
+  display: inline-flex;
+  min-width: 2rem;
+  min-height: 2rem;
+  justify-content: center;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: transparent;
+}
+
+.study-card__word-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+}
+
+.study-audio-fallback {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0.9rem;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+}
+
+.study-audio-fallback__text {
+  margin: 0;
 }
 
 .study-spelling-form {

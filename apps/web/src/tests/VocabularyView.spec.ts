@@ -276,6 +276,41 @@ function stubRandom(value: number): void {
   vi.spyOn(Math, 'random').mockReturnValue(value)
 }
 
+/** 假音频：记录每次播放请求的地址，可手动触发 error 模拟加载失败（jsdom 不会真的放声音）。 */
+class FakeAudio {
+  static instances: FakeAudio[] = []
+  src: string
+  play = vi.fn(() => Promise.resolve())
+  pause = vi.fn()
+  private handlers: Record<string, Array<() => void>> = {}
+
+  constructor(src: string) {
+    this.src = src
+    FakeAudio.instances.push(this)
+  }
+
+  addEventListener(type: string, handler: () => void): void {
+    const list = this.handlers[type] ?? []
+    list.push(handler)
+    this.handlers[type] = list
+  }
+
+  emit(type: string): void {
+    for (const handler of this.handlers[type] ?? []) handler()
+  }
+
+  static reset(): void {
+    FakeAudio.instances = []
+  }
+}
+
+/** 所有发音地址都加载失败（模拟断网）。 */
+class BrokenAudio extends FakeAudio {
+  play = vi.fn(() =>
+    Promise.reject(Object.assign(new Error('load failed'), { name: 'NotSupportedError' })),
+  )
+}
+
 enableAutoUnmount(afterEach)
 
 const mountView = () =>
@@ -283,9 +318,17 @@ const mountView = () =>
     global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
   })
 
+const mountReview = () =>
+  mount(VocabularyView, {
+    props: { mode: 'review' },
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+  })
+
 describe('今日学习页 VocabularyView', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    FakeAudio.reset()
+    vi.stubGlobal('Audio', FakeAudio)
   })
 
   afterEach(() => {
@@ -322,8 +365,8 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 2 张')
   })
 
-  it('听音辨词模式：有音频时显示喇叭按钮与 audio 元素', async () => {
-    stubRandom(0.3)
+  it('听音辨词模式：卡片一出现就自动读，优先播词库自带音频', async () => {
+    stubRandom(0.25)
     const { scenario } = setupFetch([
       makeItem({ audioUkUrl: '/audio/benefit-uk.mp3', audioUsUrl: '/audio/benefit-us.mp3' }),
     ])
@@ -332,7 +375,11 @@ describe('今日学习页 VocabularyView', () => {
 
     expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="study-speak"]')).toHaveLength(1)
-    expect(wrapper.find('audio').attributes('src')).toBe('/audio/benefit-uk.mp3')
+    expect(FakeAudio.instances.map((audio) => audio.src)).toEqual(['/audio/benefit-uk.mp3'])
+
+    // 点「再听一遍」会再播一次。
+    await wrapper.get('[data-testid="study-speak"]').trigger('click')
+    expect(FakeAudio.instances).toHaveLength(2)
 
     await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答错了')
@@ -346,8 +393,36 @@ describe('今日学习页 VocabularyView', () => {
     })
   })
 
+  it('词库没有自带音频时，听音卡自动播在线词典发音', async () => {
+    stubRandom(0.25)
+    setupFetch([makeItem({ audioUkUrl: null, audioUsUrl: null })])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(1)
+    expect(FakeAudio.instances.map((audio) => audio.src)).toEqual([
+      'https://dict.youdao.com/dictvoice?audio=benefit&type=1',
+    ])
+  })
+
+  it('听音卡所有发音地址都放不出来时提示换题型，点了就变成看义选词', async () => {
+    vi.stubGlobal('Audio', BrokenAudio)
+    stubRandom(0.25)
+    setupFetch([makeItem({ audioUkUrl: null, audioUsUrl: null })])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="study-audio-unavailable"]').text()).toContain('发音加载失败')
+    // 词库没带音频时只剩在线词典这一个地址，断网就会走到「听不了」的提示。
+    expect(BrokenAudio.instances).toHaveLength(1)
+
+    await wrapper.get('[data-testid="study-switch-meaning"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(0)
+  })
+
   it('拼写模式：按字母显示格子，边输入边回显并显示已填数量', async () => {
-    stubRandom(0.3)
+    stubRandom(0.5)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -386,7 +461,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('拼写输入只收英文字母，中文和数字会被丢掉', async () => {
-    stubRandom(0.3)
+    stubRandom(0.5)
     setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -526,9 +601,8 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
-    // 第二张是拼写题，写对了不应该出现追问。
-    await wrapper.get('[data-testid="study-spelling-input"]').setValue('climate')
-    await wrapper.get('.study-spelling-form').trigger('submit')
+    // 第二张是听音辨词，选对了不应该出现追问。
+    await wrapper.get('[data-testid="study-choice-word-2"]').trigger('click')
     expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
     expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
   })
@@ -552,15 +626,15 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 4 张')
     expect(wrapper.findAll('[data-testid="study-retry-badge"]')).toHaveLength(0)
 
-    // 第 2 张 climate 拼写答对过关，不插回。
-    await wrapper.get('[data-testid="study-spelling-input"]').setValue('climate')
-    await wrapper.get('.study-spelling-form').trigger('submit')
+    // 第 2 张 climate 听音辨词答对过关，不插回。
+    await wrapper.get('[data-testid="study-choice-word-2"]').trigger('click')
     await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 3 / 4 张')
 
-    // 第 3 张 society 单词卡翻面评「记得」。
-    await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    // 第 3 张 society 拼写答对过关，不插回。
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('society')
+    await wrapper.get('.study-spelling-form').trigger('submit')
     await wrapper.get('[data-testid="study-next"]').trigger('click')
     await flushPromises()
 
@@ -636,7 +710,7 @@ describe('今日学习页 VocabularyView', () => {
   })
 
   it('单词卡模式：翻面前只有「翻面」按钮，翻面后展示释义、例句与搭配，再点「记住了」进下一张', async () => {
-    stubRandom(0.6)
+    stubRandom(0.75)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
@@ -644,8 +718,15 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="study-word"]').text()).toBe('benefit')
     expect(wrapper.findAll('[data-testid="study-actions"]')).toHaveLength(0)
+    // 单词卡一出现就自动读，单词旁边有喇叭按钮可以重听。
+    expect(wrapper.findAll('[data-testid="study-speak"]')).toHaveLength(1)
+    expect(FakeAudio.instances.map((audio) => audio.src)).toEqual([
+      'https://dict.youdao.com/dictvoice?audio=benefit&type=1',
+    ])
 
     await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    // 翻面看释义不再重复读一次。
+    expect(FakeAudio.instances).toHaveLength(1)
     const back = wrapper.get('[data-testid="study-flashcard-back"]')
     expect(back.text()).toContain('益处；好处')
     expect(back.text()).toContain('bring benefits')
@@ -662,15 +743,35 @@ describe('今日学习页 VocabularyView', () => {
     })
   })
 
-  it('没有音频的单词不会出现听音模式', async () => {
-    stubRandom(0.3)
-    setupFetch([makeItem({ audioUkUrl: null, audioUsUrl: null })])
+  it('看义选词答题前不读，答完才读一遍并出反馈里的喇叭按钮', async () => {
+    stubRandom(0)
+    setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(0)
-    expect(wrapper.findAll('audio')).toHaveLength(0)
-    expect(wrapper.findAll('[data-testid="study-spelling"]')).toHaveLength(1)
+    // 答题前读出来等于把答案念给学员听，所以一张卡都不该播。
+    expect(FakeAudio.instances).toHaveLength(0)
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    await flushPromises()
+
+    expect(FakeAudio.instances.map((audio) => audio.src)).toEqual([
+      'https://dict.youdao.com/dictvoice?audio=benefit&type=1',
+    ])
+    expect(wrapper.findAll('[data-testid="study-feedback-speak"]')).toHaveLength(1)
+  })
+
+  it('复习模式里单词卡同样一出现就自动读', async () => {
+    stubRandom(0.75)
+    setupFetch([makeItem({ isNew: false })])
+    const wrapper = mountReview()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
+    expect(FakeAudio.instances.map((audio) => audio.src)).toEqual([
+      'https://dict.youdao.com/dictvoice?audio=benefit&type=1',
+    ])
+    expect(wrapper.findAll('[data-testid="study-speak"]')).toHaveLength(1)
   })
 
   it('队列空时显示完成页、今日答对率和生词本/词库入口', async () => {
@@ -816,6 +917,23 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-settings-dialog"]').text()).toContain(
       '每日新词数量请填 5–200 之间的整数',
     )
+  })
+
+  it('调高每日新词目标后立刻重拉队列，多出来的词马上能背', async () => {
+    stubRandom(0)
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+    expect(scenario.queueRequests).toBe(1)
+
+    await wrapper.get('[data-testid="study-settings-open"]').trigger('click')
+    await wrapper.get('[data-testid="study-settings-new-per-day"]').setValue('20')
+    await wrapper.get('[data-testid="study-settings-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(scenario.queueRequests).toBe(2)
+    expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-counter"]')).toHaveLength(1)
   })
 
   it('加载失败时显示中文错误与重试按钮', async () => {

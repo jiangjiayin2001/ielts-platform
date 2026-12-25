@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
@@ -9,7 +9,7 @@ import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
 import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
-import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
+import { playWordPronunciation } from '../utils/pronunciation'
 
 const PAGE_SIZE = 20
 const CEFR_LEVELS: VocabularyLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
@@ -31,7 +31,6 @@ const selectedWord = ref<VocabularyLibraryItem | null>(null)
 const favoriteMessage = ref('')
 /** 点「加入生词本」先选分类，面板自己调接口落库。 */
 const favoritePickerOpen = ref(false)
-const canSpeak = computed(() => isSpeechSupported())
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
@@ -138,7 +137,7 @@ function closeDrawer(): void {
 }
 
 function speak(item: VocabularyLibraryItem): void {
-  speakEnglishWord(item.word)
+  playWordPronunciation({ word: item.word })
 }
 
 function openFavoritePicker(): void {
@@ -393,7 +392,6 @@ onMounted(() => {
           <p class="library-drawer__meta">掌握状态：{{ masteryLabel(selectedWord) }}</p>
           <div class="library-drawer__actions">
             <button
-              v-if="canSpeak"
               type="button"
               class="library-drawer__button"
               :aria-label="`朗读单词 ${selectedWord.word}`"

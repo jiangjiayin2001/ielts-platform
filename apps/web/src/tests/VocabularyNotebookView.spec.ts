@@ -314,13 +314,28 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(wrapper.findAll('[data-testid="notebook-folder-tag-word-1"]')).toHaveLength(0)
   })
 
-  it('浏览器不支持朗读时生词本也隐藏朗读按钮', async () => {
-    vi.stubGlobal('speechSynthesis', undefined)
-    vi.stubGlobal('SpeechSynthesisUtterance', undefined)
+  it('生词本每个词都带朗读按钮，点一下走在线词典发音', async () => {
+    // 浏览器没有朗读能力也能发音：在线词典音频兜底，所以按钮不隐藏。
+    const played: string[] = []
+    vi.stubGlobal(
+      'Audio',
+      class {
+        src: string
+        constructor(src: string) {
+          this.src = src
+          played.push(src)
+        }
+        play = vi.fn(() => Promise.resolve())
+        pause = vi.fn()
+        addEventListener = vi.fn()
+      },
+    )
     stubVocabularyApi({ notebookItems: makeNotebookItems(), folders: [] })
     const wrapper = mountNotebook()
     await flushPromises()
 
-    expect(wrapper.findAll('[data-testid="notebook-speak-word-1"]')).toHaveLength(0)
+    const button = wrapper.get('[data-testid="notebook-speak-word-1"]')
+    await button.trigger('click')
+    expect(played).toEqual(['https://dict.youdao.com/dictvoice?audio=benefit&type=1'])
   })
 })
