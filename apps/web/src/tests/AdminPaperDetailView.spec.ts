@@ -282,6 +282,27 @@ describe('管理员试卷详情页 AdminPaperDetailView', () => {
     expect(getCalls.length).toBeGreaterThanOrEqual(2)
   })
 
+  it('切换技能后只显示该类 Part 需要填写的字段', async () => {
+    setupFetch()
+    const { wrapper } = await mountDetail()
+
+    await wrapper.get('[data-testid="add-part-button"]').trigger('click')
+    const dialogText = (): string => wrapper.get('[data-testid="add-part-dialog"]').text()
+
+    expect(dialogText()).not.toContain('阅读原文')
+    expect(dialogText()).not.toContain('听力音频')
+
+    await wrapper.get('[data-testid="part-skill-select"]').setValue('LISTENING')
+    expect(dialogText()).toContain('听力音频')
+    expect(dialogText()).not.toContain('阅读原文')
+    expect(wrapper.find('[data-testid="part-duration"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="part-skill-select"]').setValue('READING')
+    expect(dialogText()).toContain('阅读原文')
+    expect(dialogText()).not.toContain('听力音频')
+    expect(wrapper.find('[data-testid="part-duration"]').exists()).toBe(false)
+  })
+
   it('试卷不存在时展示未找到状态与返回列表入口', async () => {
     stubFetch(async () =>
       mockResponse({

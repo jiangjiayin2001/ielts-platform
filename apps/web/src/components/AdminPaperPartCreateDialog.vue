@@ -398,10 +398,13 @@ function validatePart(): boolean {
   if (instructions.value.trim().length > ADMIN_PART_INSTRUCTIONS_MAX_LENGTH) {
     localErrors.instructions = ADMIN_PAPER_TEXT.partInstructionsTooLong
   }
-  if (audioUrl.value.trim().length > ADMIN_PART_AUDIO_URL_MAX_LENGTH) {
+  if (
+    skill.value === 'LISTENING' &&
+    audioUrl.value.trim().length > ADMIN_PART_AUDIO_URL_MAX_LENGTH
+  ) {
     localErrors.audioUrl = ADMIN_PAPER_TEXT.partAudioTooLong
   }
-  if (durationSeconds.value.trim() !== '') {
+  if (skill.value === 'LISTENING' && durationSeconds.value.trim() !== '') {
     const duration = Number(durationSeconds.value)
     if (!Number.isInteger(duration) || duration < 0 || duration > ADMIN_PART_DURATION_MAX_SECONDS) {
       localErrors.durationSeconds = ADMIN_PAPER_TEXT.partDurationInvalid
@@ -431,11 +434,13 @@ function submitPart(): void {
   if (trimmedLabel) payload.partLabel = trimmedLabel
   const trimmedInstructions = instructions.value.trim()
   if (trimmedInstructions) payload.instructions = trimmedInstructions
-  const trimmedPassage = passageText.value.trim()
+  const trimmedPassage = skill.value === 'READING' ? passageText.value.trim() : ''
   if (trimmedPassage) payload.passageText = passageText.value
-  const trimmedAudio = audioUrl.value.trim()
+  const trimmedAudio = skill.value === 'LISTENING' ? audioUrl.value.trim() : ''
   if (trimmedAudio) payload.audioUrl = trimmedAudio
-  if (durationSeconds.value.trim() !== '') payload.durationSeconds = Number(durationSeconds.value)
+  if (skill.value === 'LISTENING' && durationSeconds.value.trim() !== '') {
+    payload.durationSeconds = Number(durationSeconds.value)
+  }
   emit('submit', payload)
 }
 
@@ -589,6 +594,7 @@ function closeDialog(): void {
       </div>
 
       <div
+        v-if="skill === 'READING'"
         class="dialog-field"
         :class="{ 'app-field--invalid': Boolean(fieldError('passageText')) }"
       >
@@ -612,6 +618,7 @@ function closeDialog(): void {
 
       <div class="form-grid">
         <div
+          v-if="skill === 'LISTENING'"
           class="dialog-field"
           :class="{ 'app-field--invalid': Boolean(fieldError('audioUrl')) }"
         >
@@ -626,6 +633,7 @@ function closeDialog(): void {
         </div>
 
         <div
+          v-if="skill === 'LISTENING'"
           class="dialog-field"
           :class="{ 'app-field--invalid': Boolean(fieldError('durationSeconds')) }"
         >
