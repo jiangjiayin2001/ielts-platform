@@ -100,7 +100,7 @@
 
 ### 4.1 注册 `POST /api/v1/auth/register`
 
-- 请求（`RegisterRequest`）：`email` 必填、`format: email`、≤255；`password` 必填、8–72 字节；`displayName` 必填、1–50；`timezone` 可选、默认 `Asia/Shanghai`（IANA 名）；`locale` 可选、默认 `zh-CN`（`zh-CN` / `en-US`）。
+- 请求（`RegisterRequest`）：`email` 必填、`format: email`、≤255；`password` 必填、8–20 位，需同时包含大写字母、小写字母、数字和英文符号；`displayName` 必填、1–50；`timezone` 可选、默认 `Asia/Shanghai`（IANA 名）；`locale` 可选、默认 `zh-CN`（`zh-CN` / `en-US`）。
 - 事务边界：`users` + `user_profiles`；`users.role` 固定写 `STUDENT`，**请求体不接受 role**。
 
 ```json

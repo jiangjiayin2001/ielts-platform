@@ -47,18 +47,47 @@ describe('RegisterView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('密码超过 72 字节时阻止提交并展示字节校验提示', async () => {
+  it('密码超过 20 位时阻止提交并说明当前位数', async () => {
     const fetchMock = stubFetch(async () => mockResponse({ status: 201 }))
     const { wrapper } = await createWrapper()
     await fillBasicForm(wrapper)
 
-    const tooLong = 'a'.repeat(73) // 73 bytes
+    const tooLong = 'Aa1!' + 'x'.repeat(17) // 21 位
     await wrapper.get('input[name="password"]').setValue(tooLong)
     await wrapper.get('input[name="confirmPassword"]').setValue(tooLong)
     await wrapper.get('form').trigger('submit')
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('密码需 8–72 个字符')
+    expect(wrapper.text()).toContain('密码需为 8–20 位，你当前输入了 21 位')
+  })
+
+  it('密码缺少某类字符时明确告知缺什么，并在输入框下方列出全部规则', async () => {
+    const fetchMock = stubFetch(async () => mockResponse({ status: 201 }))
+    const { wrapper } = await createWrapper()
+    await fillBasicForm(wrapper)
+
+    // 未输入时就能看到完整规则清单，用户不用猜
+    const rulesText = wrapper.get('[data-testid="password-rules"]').text()
+    expect(rulesText).toContain('长度 8–20 位')
+    expect(rulesText).toContain('大写字母')
+    expect(rulesText).toContain('小写字母')
+    expect(rulesText).toContain('数字')
+    expect(rulesText).toContain('英文符号')
+
+    await wrapper.get('input[name="password"]').setValue('ielts2026')
+    await wrapper.get('input[name="confirmPassword"]').setValue('ielts2026')
+    await wrapper.get('form').trigger('submit')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    const passwordError = wrapper.get('.app-field__error').text()
+    expect(passwordError).toContain('密码还缺少：大写字母、英文符号')
+    expect(passwordError).toContain('例如 Ashore@2026')
+    expect(wrapper.get('[data-testid="password-rule-length"]').classes()).toContain(
+      'password-rules__item--ok',
+    )
+    expect(wrapper.get('[data-testid="password-rule-upper"]').classes()).toContain(
+      'password-rules__item--missing',
+    )
   })
 
   it('密码含中文或全角字符时阻止提交', async () => {
@@ -72,7 +101,7 @@ describe('RegisterView', () => {
     await wrapper.get('form').trigger('submit')
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('密码只能使用英文字母、数字和符号')
+    expect(wrapper.text()).toContain('密码只能用英文字母、数字和英文符号')
   })
 
   it('两次密码不一致时阻止提交', async () => {

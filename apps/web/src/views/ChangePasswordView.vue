@@ -6,6 +6,7 @@ import { accountsApi } from '../api/accounts'
 import { ApiClientError } from '../api/http'
 import AppButton from '../components/AppButton.vue'
 import AppField from '../components/AppField.vue'
+import PasswordRequirements from '../components/PasswordRequirements.vue'
 import {
   ACCOUNT_ERROR_MESSAGES,
   CHANGE_PASSWORD_TEXT,
@@ -18,9 +19,9 @@ import { homePathForRole } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import {
-  PASSWORD_MAX_BYTES,
-  PASSWORD_MIN_BYTES,
-  utf8ByteLength,
+  PASSWORD_RULE_SUMMARY,
+  passwordRequirements,
+  validatePassword,
   validatePasswordMatch,
 } from '../utils/validation'
 
@@ -39,16 +40,10 @@ const submitting = ref(false)
 const strength = computed<PasswordStrength>(() => {
   const value = form.newPassword
   if (!value) return 'weak'
-  const bytes = utf8ByteLength(value)
-  const hasLower = /[a-z]/.test(value)
-  const hasUpper = /[A-Z]/.test(value)
-  const hasDigit = /\d/.test(value)
-  const hasSymbol = /[^A-Za-z0-9]/.test(value)
-  if (bytes < PASSWORD_MIN_BYTES || !/[A-Za-z]/.test(value) || !hasDigit) return 'weak'
-  const classes = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length
-  if (bytes >= 12 && classes >= 4) return 'strong'
-  if (bytes >= 10 || classes >= 3) return 'medium'
-  return 'weak'
+  const missing = passwordRequirements(value).filter((rule) => !rule.ok)
+  if (missing.length > 0) return 'weak'
+  if (value.length >= 14) return 'strong'
+  return 'medium'
 })
 
 const strengthLabel = computed(() => PASSWORD_STRENGTH_LABELS[strength.value])
@@ -67,18 +62,15 @@ function validateForm(): boolean {
   if (!form.newPassword) {
     fieldErrors.newPassword = '请输入新密码'
     valid = false
-  } else if (
-    utf8ByteLength(form.newPassword) < PASSWORD_MIN_BYTES ||
-    utf8ByteLength(form.newPassword) > PASSWORD_MAX_BYTES
-  ) {
-    fieldErrors.newPassword = '新密码需为 8–72 个字符（中文算 3 个）'
-    valid = false
-  } else if (!/[A-Za-z]/.test(form.newPassword) || !/\d/.test(form.newPassword)) {
-    fieldErrors.newPassword = '新密码需同时包含字母和数字'
-    valid = false
-  } else if (form.newPassword === form.currentPassword) {
-    fieldErrors.newPassword = ACCOUNT_ERROR_MESSAGES.PASSWORD_UNCHANGED
-    valid = false
+  } else {
+    const newPasswordError = validatePassword(form.newPassword)
+    if (newPasswordError) {
+      fieldErrors.newPassword = newPasswordError
+      valid = false
+    } else if (form.newPassword === form.currentPassword) {
+      fieldErrors.newPassword = ACCOUNT_ERROR_MESSAGES.PASSWORD_UNCHANGED
+      valid = false
+    }
   }
   const confirmError = validatePasswordMatch(form.newPassword, form.confirmPassword)
   if (confirmError) {
@@ -161,6 +153,7 @@ async function onSubmit(): Promise<void> {
             name="newPassword"
             autocomplete="new-password"
             :placeholder="CHANGE_PASSWORD_TEXT.newPlaceholder"
+            :hint="PASSWORD_RULE_SUMMARY"
             required
             :error="fieldErrors.newPassword"
           />
@@ -171,6 +164,7 @@ async function onSubmit(): Promise<void> {
           >
             {{ CHANGE_PASSWORD_TEXT.strengthPrefix }}{{ strengthLabel }}
           </p>
+          <PasswordRequirements :value="form.newPassword" />
         </div>
 
         <AppField
@@ -183,10 +177,6 @@ async function onSubmit(): Promise<void> {
           required
           :error="fieldErrors.confirmPassword"
         />
-
-        <p class="change-password-hint">
-          新密码需 8–72 个字符（中文算 3 个），同时包含字母和数字。
-        </p>
 
         <AppButton type="submit" :loading="submitting">
           {{ submitting ? CHANGE_PASSWORD_TEXT.submitting : CHANGE_PASSWORD_TEXT.submit }}
@@ -251,12 +241,5 @@ async function onSubmit(): Promise<void> {
 
 .password-strength--strong {
   color: var(--color-success);
-}
-
-.change-password-hint {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.82rem;
-  line-height: 1.5;
 }
 </style>

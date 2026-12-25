@@ -5,14 +5,16 @@ import { RouterLink, useRouter } from 'vue-router'
 import { ApiClientError } from '../api/http'
 import AppButton from '../components/AppButton.vue'
 import AppField from '../components/AppField.vue'
+import PasswordRequirements from '../components/PasswordRequirements.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../constants/errorCodes'
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, type Locale } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import {
+  PASSWORD_RULE_SUMMARY,
   validateDisplayName,
   validateEmail,
-  validatePasswordBytes,
+  validatePassword,
   validatePasswordMatch,
 } from '../utils/validation'
 
@@ -41,7 +43,7 @@ async function onSubmit() {
 
   const emailError = validateEmail(form.email)
   const displayNameError = validateDisplayName(form.displayName)
-  const passwordError = validatePasswordBytes(form.password)
+  const passwordError = validatePassword(form.password)
   const confirmError = validatePasswordMatch(form.password, form.confirmPassword)
 
   if (emailError) fieldErrors.email = emailError
@@ -116,10 +118,12 @@ async function onSubmit() {
           type="password"
           name="password"
           autocomplete="new-password"
-          placeholder="8–72 位，仅限英文字母、数字和符号"
+          placeholder="8–20 位，如 Ashore@2026"
+          :hint="PASSWORD_RULE_SUMMARY"
           required
           :error="fieldErrors.password"
         />
+        <PasswordRequirements :value="form.password" />
 
         <AppField
           v-model="form.confirmPassword"
@@ -127,7 +131,7 @@ async function onSubmit() {
           type="password"
           name="confirmPassword"
           autocomplete="new-password"
-          placeholder="再次输入密码"
+          placeholder="请再输入一次上面的密码"
           required
           :error="fieldErrors.confirmPassword"
         />

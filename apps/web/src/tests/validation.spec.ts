@@ -1,30 +1,55 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  utf8ByteLength,
+  PASSWORD_CHARSET_MESSAGE,
+  passwordRequirements,
   validateDisplayName,
   validateEmail,
-  validatePasswordBytes,
+  validatePassword,
   validatePasswordMatch,
 } from '../utils/validation'
 
 describe('前端表单校验', () => {
-  it('密码只接受英文、数字与符号，并按 UTF-8 字节计算长度', () => {
-    expect(utf8ByteLength('Ielts2026!')).toBe(10)
-    expect(utf8ByteLength('一二三四五六七八')).toBe(24)
-
-    expect(validatePasswordBytes('abc1234')).toBe('密码需 8–72 个字符') // 7 字节，拒绝
-    expect(validatePasswordBytes('abc12345')).toBeNull() // 8 字节，通过
-    expect(validatePasswordBytes('a'.repeat(72))).toBeNull() // 72 字节，通过
-    expect(validatePasswordBytes('a'.repeat(73))).toBe('密码需 8–72 个字符')
+  it('新密码规则：8–20 位，大小写字母、数字、英文符号各至少 1 个', () => {
+    expect(validatePassword('Ielts2026!')).toBeNull() // 10 位，四类字符齐全
+    expect(validatePassword('Aa1!' + 'x'.repeat(16))).toBeNull() // 20 位，上限通过
+    expect(validatePassword('Ab1!xyz')).toBe('密码需为 8–20 位，你当前输入了 7 位')
+    expect(validatePassword('Aa1!' + 'x'.repeat(17))).toBe('密码需为 8–20 位，你当前输入了 21 位')
+    expect(validatePassword('')).toBe('请输入密码')
   })
 
-  it('中文、空格与全角标点一律拒绝', () => {
-    const charsetMessage = '密码只能使用英文字母、数字和符号，不要用中文、空格或全角标点'
-    expect(validatePasswordBytes('一二三四五六七八')).toBe(charsetMessage)
-    expect(validatePasswordBytes('Ielts2026!密码')).toBe(charsetMessage)
-    expect(validatePasswordBytes('Ielts 2026!')).toBe(charsetMessage)
-    expect(validatePasswordBytes('Ielts2026！')).toBe(charsetMessage)
+  it('缺哪类字符就明确说缺哪类，并给出完整规则与示例', () => {
+    expect(validatePassword('ielts2026!')).toContain('密码还缺少：大写字母')
+    expect(validatePassword('IELTS2026!')).toContain('密码还缺少：小写字母')
+    expect(validatePassword('IeltsAbc!')).toContain('密码还缺少：数字')
+    expect(validatePassword('Ielts2026')).toContain('密码还缺少：英文符号')
+    expect(validatePassword('ieltsabc')).toContain('密码还缺少：大写字母、数字、英文符号')
+    expect(validatePassword('ielts')).toBe('密码需为 8–20 位，你当前输入了 5 位')
+    expect(validatePassword('ielts2026')).toContain('例如 Ashore@2026')
+  })
+
+  it('中文、空格与全角标点一律拒绝并说明原因', () => {
+    expect(validatePassword('一二三四五六七八')).toBe(PASSWORD_CHARSET_MESSAGE)
+    expect(validatePassword('Ielts2026!密码')).toBe(PASSWORD_CHARSET_MESSAGE)
+    expect(validatePassword('Ielts 2026!')).toBe(PASSWORD_CHARSET_MESSAGE)
+    expect(validatePassword('Ielts2026！')).toBe(PASSWORD_CHARSET_MESSAGE)
+  })
+
+  it('实时规则清单逐条反馈当前是否满足', () => {
+    const empty = passwordRequirements('')
+    expect(empty.find((rule) => rule.key === 'length')?.ok).toBe(false)
+    expect(empty.find((rule) => rule.key === 'charset')?.ok).toBe(false)
+
+    const partial = passwordRequirements('abc123')
+    expect(partial.find((rule) => rule.key === 'length')?.label).toBe('长度 8–20 位（当前 6 位）')
+    expect(partial.find((rule) => rule.key === 'length')?.ok).toBe(false)
+    expect(partial.find((rule) => rule.key === 'lower')?.ok).toBe(true)
+    expect(partial.find((rule) => rule.key === 'digit')?.ok).toBe(true)
+    expect(partial.find((rule) => rule.key === 'upper')?.ok).toBe(false)
+    expect(partial.find((rule) => rule.key === 'symbol')?.ok).toBe(false)
+
+    const full = passwordRequirements('Ashore@2026')
+    expect(full.every((rule) => rule.ok)).toBe(true)
   })
 
   it('校验邮箱、昵称与两次密码一致性', () => {

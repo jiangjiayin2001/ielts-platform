@@ -101,7 +101,8 @@ export const ACCOUNT_ERROR_MESSAGES: Record<string, string> = {
   ACCOUNT_STATUS_NOT_ALLOWED: '不支持的状态变更',
   LAST_ADMIN_PROTECTED: '这是最后一个可用的管理员，不能停用或降级',
   EMAIL_ALREADY_EXISTS: '该邮箱已被注册',
-  WEAK_PASSWORD: '新密码不符合要求',
+  WEAK_PASSWORD:
+    '密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）',
   PASSWORD_UNCHANGED: '新密码不能和原密码相同',
 }
 
@@ -128,7 +129,7 @@ export const CHANGE_PASSWORD_TEXT = {
   currentLabel: '原密码',
   currentPlaceholder: '请输入现在的密码',
   newLabel: '新密码',
-  newPlaceholder: '8–72 个字符，同时包含字母和数字',
+  newPlaceholder: '8–20 位，含大小写字母、数字和符号，如 Ashore@2026',
   confirmLabel: '确认新密码',
   confirmPlaceholder: '再次输入新密码',
   submit: '确认修改',

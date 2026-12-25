@@ -42,13 +42,46 @@ describe('强制改密页', () => {
     const { wrapper } = await mountChangePassword(true)
 
     await wrapper.get('input[name="currentPassword"]').setValue('OldPass123')
-    await wrapper.get('input[name="newPassword"]').setValue('NewPass1234')
-    await wrapper.get('input[name="confirmPassword"]').setValue('NewPass12345')
+    await wrapper.get('input[name="newPassword"]').setValue('NewPass1234!')
+    await wrapper.get('input[name="confirmPassword"]').setValue('NewPass12345!')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('两次输入的密码不一致')
+  })
+
+  it('新密码缺少某类字符时直接说明缺什么，不发请求', async () => {
+    const fetchMock = stubFetch(async () =>
+      mockResponse({ body: successEnvelope({ changed: true }) }),
+    )
+    const { wrapper } = await mountChangePassword(true)
+
+    await wrapper.get('input[name="currentPassword"]').setValue('OldPass123')
+    await wrapper.get('input[name="newPassword"]').setValue('newpass123')
+    await wrapper.get('input[name="confirmPassword"]').setValue('newpass123')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('密码还缺少：大写字母、英文符号')
+  })
+
+  it('新密码超过 20 位时提示当前位数，不发请求', async () => {
+    const fetchMock = stubFetch(async () =>
+      mockResponse({ body: successEnvelope({ changed: true }) }),
+    )
+    const { wrapper } = await mountChangePassword(true)
+    const tooLong = 'Aa1!' + 'x'.repeat(17)
+
+    await wrapper.get('input[name="currentPassword"]').setValue('OldPass123')
+    await wrapper.get('input[name="newPassword"]').setValue(tooLong)
+    await wrapper.get('input[name="confirmPassword"]').setValue(tooLong)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('密码需为 8–20 位，你当前输入了 21 位')
   })
 
   it('提交成功后调用 changeMyPassword 并主动登出', async () => {
@@ -66,8 +99,8 @@ describe('强制改密页', () => {
     expect(wrapper.find('[data-testid="force-change-banner"]').exists()).toBe(true)
 
     await wrapper.get('input[name="currentPassword"]').setValue('OldPass123')
-    await wrapper.get('input[name="newPassword"]').setValue('NewPass4567')
-    await wrapper.get('input[name="confirmPassword"]').setValue('NewPass4567')
+    await wrapper.get('input[name="newPassword"]').setValue('NewPass4567!')
+    await wrapper.get('input[name="confirmPassword"]').setValue('NewPass4567!')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
@@ -78,7 +111,7 @@ describe('强制改密页', () => {
     expect(passwordCall?.[1]?.method).toBe('POST')
     expect(JSON.parse(String(passwordCall?.[1]?.body))).toEqual({
       currentPassword: 'OldPass123',
-      newPassword: 'NewPass4567',
+      newPassword: 'NewPass4567!',
     })
 
     const logoutCall = fetchMock.mock.calls.find(([input]) =>

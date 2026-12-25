@@ -152,22 +152,37 @@ class AuthApiMockMvcTest {
 
         DocumentContext json = assertErrorEnvelope(result, "VALIDATION_ERROR", 400);
         assertThat((String) json.read("$.error.details[0].field")).isEqualTo("password");
-        assertThat((String) json.read("$.error.details[0].reason")).isEqualTo("密码需 8–72 个字符");
+        assertThat((String) json.read("$.error.details[0].reason")).isEqualTo("密码需为 8–20 位，你当前输入了 7 位");
         assertNoStore(result);
         assertNoSecrets(result.getResponse().getContentAsString(), "Abcdefg");
     }
 
     @Test
-    void registerPasswordLongerThan72BytesReturns400() throws Exception {
-        String longPassword = "a".repeat(73);
+    void registerPasswordLongerThan20CharsReturns400WithExactLength() throws Exception {
+        String longPassword = "Aa1!".repeat(6);
         MvcResult result = performPost("/api/v1/auth/register", registerBody(EMAIL, longPassword), CLIENT_IP)
                 .andExpect(status().isBadRequest())
                 .andReturn();
 
         DocumentContext json = assertErrorEnvelope(result, "VALIDATION_ERROR", 400);
         assertThat((String) json.read("$.error.details[0].field")).isEqualTo("password");
+        assertThat((String) json.read("$.error.details[0].reason")).isEqualTo("密码需为 8–20 位，你当前输入了 24 位");
         assertNoStore(result);
         assertNoSecrets(result.getResponse().getContentAsString(), longPassword);
+    }
+
+    @Test
+    void registerWeakPasswordNamesTheMissingCharacterClasses() throws Exception {
+        MvcResult result = performPost("/api/v1/auth/register", registerBody(EMAIL, "ielts2026"), CLIENT_IP)
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        DocumentContext json = assertErrorEnvelope(result, "WEAK_PASSWORD", 400);
+        String message = json.read("$.error.message");
+        assertThat(message).contains("密码还缺少：大写字母、英文符号");
+        assertThat(message).contains("8–20 位");
+        assertNoStore(result);
+        assertNoSecrets(result.getResponse().getContentAsString(), "ielts2026");
     }
 
     @Test

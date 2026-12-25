@@ -62,7 +62,9 @@ describe('errorCodes 中文映射', () => {
       { field: 'password', reason: 'Must be between 8 and 72 bytes.' },
       { field: 'email', reason: 'Invalid email format.' },
     ])
-    expect(mapped.password).toBe('密码需 8–72 个字符')
+    expect(mapped.password).toBe(
+      '密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）',
+    )
     expect(mapped.email).toBe('请输入有效的邮箱地址')
     expect(JSON.stringify(mapped)).not.toContain('Must be between')
   })

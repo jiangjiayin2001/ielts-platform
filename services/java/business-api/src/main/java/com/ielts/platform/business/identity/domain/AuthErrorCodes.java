@@ -22,7 +22,7 @@ public final class AuthErrorCodes {
     public static final String MESSAGE_EMAIL_ALREADY_EXISTS = "This email is already registered.";
     public static final String MESSAGE_ACCOUNT_LOCKED = "登录失败次数过多，请稍后再试";
     public static final String MESSAGE_PASSWORD_UNCHANGED = "新密码不能和当前密码相同";
-    public static final String MESSAGE_WEAK_PASSWORD = "密码强度不足，请至少 8 位并包含大小写字母、数字和符号";
+    public static final String MESSAGE_WEAK_PASSWORD = "密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）";
     private AuthErrorCodes() {
     }
 }

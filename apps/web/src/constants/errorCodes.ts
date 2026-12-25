@@ -45,7 +45,8 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
   ACCOUNT_ROLE_NOT_ALLOWED: '不支持的角色',
   ACCOUNT_STATUS_NOT_ALLOWED: '不支持的状态变更',
   LAST_ADMIN_PROTECTED: '这是最后一个可用的管理员，不能停用或降级',
-  WEAK_PASSWORD: '新密码不符合要求',
+  WEAK_PASSWORD:
+    '密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）',
   PASSWORD_UNCHANGED: '新密码不能和原密码相同',
   ASSET_TYPE_NOT_ALLOWED: '不支持这种文件格式',
   ASSET_TOO_LARGE: '文件超过大小限制',
@@ -60,8 +61,9 @@ export const ERROR_MESSAGES: Record<ClientErrorCode, string> = {
 /** 字段级校验错误中文提示（按 details[].field 定位，不展示后端英文 reason）。 */
 export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   email: '请输入有效的邮箱地址',
-  password: '密码需 8–72 个字符',
-  passwordCharset: '密码只能使用英文字母、数字和符号，不要用中文、空格或全角标点',
+  password:
+    '密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）',
+  passwordCharset: '密码只能用英文字母、数字和英文符号（如 ! @ # $ %），不能用中文、空格或全角标点',
   displayName: '昵称需为 1–50 个字符',
   timezone: '请选择有效的时区',
   locale: '请选择有效的语言',
@@ -135,7 +137,8 @@ export const FIELD_ERROR_MESSAGES: Record<string, string> = {
   taskType: '请选择写作任务类型',
   promptText: '请填写题目要求',
   currentPassword: '请输入原密码',
-  newPassword: '新密码需为 8–72 个字符（中文算 3 个），且同时包含字母和数字',
+  newPassword:
+    '新密码需为 8–20 位，且同时包含大写字母、小写字母、数字和英文符号各至少 1 个（例如 Ashore@2026）',
   role: '请选择角色',
   file: '请选择要上传的文件',
   kind: '请选择文件类型',
