@@ -147,6 +147,9 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(wrapper.findAll('[data-testid="notebook-filter-FORGOT"]')).toHaveLength(0)
     expect(wrapper.findAll('[data-testid="notebook-filter-ALL"]')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('忘了')
+    // 掌握状态标签（学习中/已掌握/未学）已下线，行内只留单词、分类和阶段信息
+    expect(wrapper.findAll('[data-testid^="notebook-mastery-"]')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('学习中')
     expect(wrapper.get('[data-testid="notebook-count"]').text()).toContain('共 2 条')
     expect(wrapper.get('[data-testid="notebook-review-link"]').attributes('href')).toBe(
       ROUTES.STUDENT_VOCABULARY_REVIEW,

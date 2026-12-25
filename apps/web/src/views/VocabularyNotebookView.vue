@@ -48,12 +48,6 @@ function toErrorMessage(error: unknown): string {
   return formatErrorMessage(ERROR_CODES.UNKNOWN_ERROR)
 }
 
-function masteryLabel(item: VocabularyNotebookItem): string {
-  if (item.mastery === 'MASTERED') return '已掌握'
-  if (item.mastery === 'LEARNING') return '学习中'
-  return '未学'
-}
-
 function folderLabelOf(folderId: string): string {
   return folders.value.find((folder) => folder.id === folderId)?.name ?? ''
 }
@@ -276,17 +270,8 @@ onMounted(() => {
         </button>
       </div>
 
-      <div v-if="folders.length > 0" class="notebook-folders__manage">
-        <button
-          type="button"
-          class="notebook-folders__toggle"
-          :aria-expanded="manageOpen ? 'true' : 'false'"
-          data-testid="folder-manage-toggle"
-          @click="manageOpen = !manageOpen"
-        >
-          {{ manageOpen ? '收起分类管理' : '管理分类' }}
-        </button>
-        <div v-if="manageOpen" class="notebook-folders__manage-list">
+      <div v-if="folders.length > 0 && manageOpen" class="notebook-folders__manage">
+        <div class="notebook-folders__manage-list">
           <span v-for="folder in folders" :key="folder.id" class="notebook-folders__item">
             {{ folder.name }}
             <button
@@ -312,13 +297,25 @@ onMounted(() => {
 
     <div class="notebook-summary">
       <span data-testid="notebook-count">共 {{ visibleCount }} 条</span>
-      <RouterLink
-        class="notebook-summary__review"
-        :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
-        data-testid="notebook-review-link"
-      >
-        去每日复习
-      </RouterLink>
+      <div class="notebook-summary__actions">
+        <button
+          v-if="folders.length > 0"
+          type="button"
+          class="notebook-summary__manage"
+          :aria-expanded="manageOpen ? 'true' : 'false'"
+          data-testid="folder-manage-toggle"
+          @click="manageOpen = !manageOpen"
+        >
+          {{ manageOpen ? '收起分类管理' : '管理分类' }}
+        </button>
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
+          data-testid="notebook-review-link"
+        >
+          去每日复习
+        </RouterLink>
+      </div>
     </div>
 
     <p v-if="actionError" class="form-alert" role="alert" data-testid="notebook-action-error">
@@ -375,16 +372,6 @@ onMounted(() => {
           <div class="notebook-item__main">
             <div class="notebook-item__title-row">
               <h2 class="notebook-item__word">{{ item.word }}</h2>
-              <span
-                class="notebook-item__mastery"
-                :class="{
-                  'notebook-item__mastery--learning': item.mastery === 'LEARNING',
-                  'notebook-item__mastery--mastered': item.mastery === 'MASTERED',
-                }"
-                :data-testid="`notebook-mastery-${item.wordId}`"
-              >
-                {{ masteryLabel(item) }}
-              </span>
               <span
                 v-if="item.folderName"
                 class="notebook-item__folder"
@@ -583,20 +570,6 @@ onMounted(() => {
   justify-items: start;
 }
 
-.notebook-folders__toggle {
-  padding: 0;
-  color: var(--color-text-subtle);
-  background: none;
-  border: none;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.notebook-folders__toggle:hover {
-  color: var(--color-primary);
-}
-
 .notebook-folders__manage-list {
   display: flex;
   flex-wrap: wrap;
@@ -633,6 +606,26 @@ onMounted(() => {
   color: var(--color-text-subtle);
   font-size: 0.84rem;
   font-weight: 600;
+}
+
+.notebook-summary__actions {
+  display: inline-flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.notebook-summary__manage {
+  padding: 0;
+  color: var(--color-text-subtle);
+  background: none;
+  border: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notebook-summary__manage:hover {
+  color: var(--color-primary);
 }
 
 .notebook-summary__review {
@@ -744,25 +737,6 @@ onMounted(() => {
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 700;
-}
-
-.notebook-item__mastery {
-  padding: 0.1rem 0.5rem;
-  color: var(--color-text-subtle);
-  background: var(--color-surface-muted);
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.notebook-item__mastery--learning {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-}
-
-.notebook-item__mastery--mastered {
-  color: var(--color-success);
-  background: var(--color-success-soft);
 }
 
 .notebook-item__phonetic {
