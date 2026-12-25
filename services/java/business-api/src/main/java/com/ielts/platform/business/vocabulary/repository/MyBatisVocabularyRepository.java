@@ -263,6 +263,12 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
+    public List<VocabularyStudyWordRow> findReviewWords(
+            UUID userId, Instant now, long seed, int limit) {
+        return mapper.selectReviewWords(userId.toString(), now, seed, limit);
+    }
+
+    @Override
     public List<VocabularyDistractorRow> findDistractors(
             UUID wordId,
             String topic,

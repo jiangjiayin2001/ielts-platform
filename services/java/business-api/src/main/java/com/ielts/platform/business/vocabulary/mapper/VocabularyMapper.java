@@ -207,6 +207,14 @@ public interface VocabularyMapper {
             @Param("limit") int limit
     );
 
+    /** 每日复习抽词：学了有复习记录的词里，先取今天到期的，其余按当天种子打散。 */
+    List<VocabularyStudyWordRow> selectReviewWords(
+            @Param("userId") String userId,
+            @Param("now") Instant now,
+            @Param("seed") long seed,
+            @Param("limit") int limit
+    );
+
     List<VocabularyDistractorRow> selectDistractors(
             @Param("wordId") String wordId,
             @Param("topic") String topic,

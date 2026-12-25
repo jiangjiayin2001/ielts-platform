@@ -1,4 +1,4 @@
-name: ielts-platform
+﻿name: ielts-platform
 
 x-logging: &default-logging
   driver: json-file
@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-29
+    image: ielts-web:m0-32
     logging: *default-logging
     ports:
       - "${WEB_PORT:-5173}:8080"
@@ -109,7 +109,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-25
+    image: ielts-business-api:m0-26
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -125,7 +125,7 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-25
+    image: ielts-business-api:m0-26
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}

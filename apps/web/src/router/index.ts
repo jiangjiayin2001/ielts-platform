@@ -108,6 +108,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
+    path: ROUTES.STUDENT_VOCABULARY_REVIEW,
+    name: 'student-vocabulary-review',
+    component: () => import('../views/VocabularyView.vue'),
+    props: { mode: 'review' },
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
     path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK,
     name: 'student-vocabulary-notebook',
     component: () => import('../views/VocabularyNotebookView.vue'),

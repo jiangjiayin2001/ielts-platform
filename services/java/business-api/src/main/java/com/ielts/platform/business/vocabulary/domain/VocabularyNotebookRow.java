@@ -4,10 +4,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Projection of one merged notebook entry: a favorite word or a word last marked FORGOT.
+ * Projection of one notebook entry. 生词本只收收藏的词，{@code source} 目前恒为 {@code FAVORITE}
+ * （保留字段是为了兼容老版本前端与历史数据）。
  *
- * <p>{@code folderId} / {@code folderName} 只在「收藏」且已归类时才有值；标记为「忘了」的词
- * 不参与分类，始终算未分类。
+ * <p>{@code folderId} / {@code folderName} 只在已归类时才有值，未归类为 {@code null}。
  */
 public record VocabularyNotebookRow(
         UUID wordId,

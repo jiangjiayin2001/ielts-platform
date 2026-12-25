@@ -14,6 +14,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyReviewQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
@@ -172,6 +173,15 @@ public class VocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(vocabularyStudyService.getQueue(limit)));
+    }
+
+    @GetMapping("/study/review/queue")
+    public ResponseEntity<ApiResponse<VocabularyReviewQueueDataDto>> getReviewQueue(
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.getReviewQueue(limit)));
     }
 
     @PostMapping("/study/answer")

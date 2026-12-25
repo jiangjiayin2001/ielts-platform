@@ -31,7 +31,6 @@ function makeNotebookItems(): VocabularyNotebookItem[] {
       word: 'climate',
       phonetic: '/ˈklaɪmət/',
       meaningZh: '气候',
-      source: 'FORGOT',
       stage: 0,
       lastReviewedAt: '2026-12-23T08:00:00Z',
     }),
@@ -112,6 +111,10 @@ function mountNotebook() {
     routes: [
       { path: ROUTES.STUDENT_VOCABULARY, component: { template: '<div>vocabulary</div>' } },
       {
+        path: ROUTES.STUDENT_VOCABULARY_REVIEW,
+        component: { template: '<div>review</div>' },
+      },
+      {
         path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK,
         component: { template: '<div>notebook</div>' },
       },
@@ -132,29 +135,22 @@ describe('生词本页 VocabularyNotebookView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('展示全部生词，按来源标签筛选并只对收藏项显示取消收藏', async () => {
+  it('生词本只列收藏的词，不再显示「忘了」来源标签', async () => {
     stubVocabularyApi({ notebookItems: makeNotebookItems(), folders: [] })
     const wrapper = mountNotebook()
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid^="notebook-item-"]')).toHaveLength(2)
-    expect(wrapper.get('[data-testid="notebook-item-word-1"]').text()).toContain('收藏')
-    expect(wrapper.get('[data-testid="notebook-item-word-2"]').text()).toContain('忘了')
+    // 所有行都能取消收藏；来源标签与「忘了」筛选整体移除
     expect(wrapper.findAll('[data-testid="notebook-unfavorite-word-1"]')).toHaveLength(1)
-    expect(wrapper.findAll('[data-testid="notebook-unfavorite-word-2"]')).toHaveLength(0)
-
-    await wrapper.get('[data-testid="notebook-filter-FORGOT"]').trigger('click')
-    expect(wrapper.findAll('[data-testid^="notebook-item-"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="notebook-item-word-2"]').text()).toContain('climate')
-    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(0)
-
-    await wrapper.get('[data-testid="notebook-filter-FAVORITE"]').trigger('click')
-    expect(wrapper.findAll('[data-testid^="notebook-item-"]')).toHaveLength(1)
-    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(1)
-    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(0)
-
-    await wrapper.get('[data-testid="notebook-filter-ALL"]').trigger('click')
-    expect(wrapper.findAll('[data-testid^="notebook-item-"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="notebook-unfavorite-word-2"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="notebook-filter-FORGOT"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="notebook-filter-ALL"]')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('忘了')
+    expect(wrapper.get('[data-testid="notebook-count"]').text()).toContain('共 2 条')
+    expect(wrapper.get('[data-testid="notebook-review-link"]').attributes('href')).toBe(
+      ROUTES.STUDENT_VOCABULARY_REVIEW,
+    )
   })
 
   it('没有生词时显示空态文案和去背单词按钮', async () => {
@@ -163,7 +159,7 @@ describe('生词本页 VocabularyNotebookView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="notebook-empty"]').text()).toContain(
-      '还没有生词，去背单词时点收藏或标记忘了就会出现在这里',
+      '还没有收藏的生词，去背单词时点「收藏」就会出现在这里',
     )
     const link = wrapper.get('[data-testid="notebook-go-vocabulary"]')
     expect(link.text()).toBe('去背单词')
@@ -271,6 +267,7 @@ describe('生词本页 VocabularyNotebookView', () => {
     const wrapper = mountNotebook()
     await flushPromises()
 
+    await wrapper.get('[data-testid="folder-manage-toggle"]').trigger('click')
     await wrapper.get('[data-testid="folder-delete-folder-tech"]').trigger('click')
     await flushPromises()
 

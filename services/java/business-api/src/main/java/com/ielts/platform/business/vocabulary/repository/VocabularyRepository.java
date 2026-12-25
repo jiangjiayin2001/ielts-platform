@@ -71,10 +71,10 @@ public interface VocabularyRepository {
     int countFavorites(UUID userId);
 
     /**
-     * Merged favorites + words last marked FORGOT, de-duplicated, most recent first.
+     * 生词本：只包含该学员收藏的词，最近收藏的在前。
      *
-     * <p>{@code folderId} 非空时只返回该分类里的收藏；{@code unfiledOnly} 为 true 时只返回未分类
-     * （含标记为忘了的词）。两者互斥，调用方保证不会同时传。
+     * <p>{@code folderId} 非空时只返回该分类里的收藏；{@code unfiledOnly} 为 true 时只返回未分类。
+     * 两者互斥，调用方保证不会同时传。
      */
     List<VocabularyNotebookRow> findNotebook(UUID userId, int limit, UUID folderId, boolean unfiledOnly);
 
@@ -118,6 +118,12 @@ public interface VocabularyRepository {
 
     /** Words never reviewed by this learner, ordered by cefr then word ascending. */
     List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit);
+
+    /**
+     * 每日复习抽词：已学过的词里先取今天到期的，其余按 {@code seed}（建议用当天的 epochDay）
+     * 打散，保证同一天重复打开拿到的是同一批词。
+     */
+    List<VocabularyStudyWordRow> findReviewWords(UUID userId, Instant now, long seed, int limit);
 
     /** Same-topic wrong words first, then other words, excluding the given ids. */
     List<VocabularyDistractorRow> findDistractors(

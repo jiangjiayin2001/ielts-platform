@@ -121,6 +121,19 @@ function setupFetch(
   const fetchMock = stubFetch(async (input, init) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
+    if (url.includes('/api/v1/vocabulary/study/review/queue')) {
+      scenario.queueRequests += 1
+      if (options.failQueue) {
+        return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
+      }
+      return mockResponse({
+        body: successEnvelope({
+          learnedCount: 42,
+          dueCount: 7,
+          items: scenario.items,
+        }),
+      })
+    }
     if (url.includes('/api/v1/vocabulary/study/queue')) {
       scenario.queueRequests += 1
       if (options.failQueue) {
@@ -443,6 +456,50 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-accuracy"]').text()).toContain('今日答对率 0%')
     expect(wrapper.findAll('[data-testid="study-notebook-link"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="study-finished-library-link"]')).toHaveLength(1)
+  })
+
+  it('复习模式只拉复习队列，标题与进度按本轮抽词显示', async () => {
+    stubRandom(0)
+    const { fetchMock, scenario } = setupFetch([
+      makeItem({ isNew: false }),
+      makeItem({ wordId: 'word-2', word: 'climate', meaningCn: '气候', isNew: false }),
+    ])
+    const wrapper = mount(VocabularyView, {
+      props: { mode: 'review' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    // 复习模式不再请求学习队列
+    const urls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(urls.some((url) => url.includes('/study/review/queue'))).toBe(true)
+    expect(urls.some((url) => url.includes('/study/queue'))).toBe(false)
+    expect(wrapper.get('.auth-title').text()).toBe('每日复习')
+    expect(wrapper.get('[data-testid="study-header-hint"]').text()).toContain('从学过的词里抽')
+    const progress = wrapper.get('[data-testid="study-progress-text"]').text()
+    expect(progress).toContain('本轮已复习 0 / 2 张')
+    expect(wrapper.get('[data-testid="study-review-pool"]').text()).toBe(
+      '可复习的词 42 个 · 今天到期 7 个',
+    )
+    expect(wrapper.findAll('[data-testid="study-review-link"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-new-words-link"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="study-choice-word-1"]').trigger('click')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
+    await flushPromises()
+
+    expect(scenario.answerBodies).toHaveLength(1)
+    expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain(
+      '本轮已复习 1 / 2 张',
+    )
+  })
+
+  it('背新词页在有学过的词时给出「复习」入口', async () => {
+    setupFetch([makeItem()], { stats: makeStats({ learned: 12, dueToday: 3 }) })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="study-review-link"]').text()).toBe('复习 · 3')
   })
 
   it('展示学习统计：四个数字、30 天热力图和话题掌握条', async () => {

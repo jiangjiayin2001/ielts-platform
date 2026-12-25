@@ -17,6 +17,8 @@ export const ROUTES = {
   STUDENT_VOCABULARY: '/app/vocabulary',
   STUDENT_VOCABULARY_LIBRARY: '/app/vocabulary/library',
   STUDENT_VOCABULARY_NOTEBOOK: '/app/vocabulary/notebook',
+  /** 每日复习：从学过的词里抽一批，今天到期的优先。 */
+  STUDENT_VOCABULARY_REVIEW: '/app/vocabulary/review',
   /** 写作批改列表与详情（T39），仅学员可见。 */
   STUDENT_WRITING_REVIEWS: '/app/writing/reviews',
   /** 全站共用改密页（学员 / 管理员 / 运维），登录后即可访问。 */

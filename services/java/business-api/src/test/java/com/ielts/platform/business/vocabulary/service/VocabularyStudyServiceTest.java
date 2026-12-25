@@ -17,6 +17,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyReviewQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
@@ -45,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -119,6 +121,33 @@ class VocabularyStudyServiceTest {
         assertThat(data.items()).isEmpty();
         assertThat(data.newCount()).isZero();
         verify(repository, never()).findNewStudyWords(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("review queue samples learned words and reports today's due count")
+    void reviewQueueSamplesLearnedWords() {
+        when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
+        when(repository.findReviewWords(eq(STUDENT_ID), any(), anyLong(), eq(10))).thenReturn(List.of(
+                studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0, Instant.now().minusSeconds(60)),
+                studyRow(NEW_WORD_ID, "benefit", "RELEARNING", 1.2, Instant.now().plusSeconds(3600))));
+        when(repository.countReviews(STUDENT_ID)).thenReturn(42);
+        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(7);
+        when(repository.findFavoritedWordIds(eq(STUDENT_ID), any())).thenReturn(java.util.Set.of(NEW_WORD_ID));
+        when(repository.findDistractors(eq(DUE_WORD_ID), any(), any(), eq(3))).thenReturn(distractors());
+        when(repository.findDistractors(eq(NEW_WORD_ID), any(), any(), eq(3))).thenReturn(distractors());
+
+        VocabularyReviewQueueDataDto data = service.getReviewQueue("10");
+
+        assertThat(data.learnedCount()).isEqualTo(42);
+        assertThat(data.dueCount()).isEqualTo(7);
+        assertThat(data.items()).hasSize(2);
+        assertThat(data.items().get(0).word()).isEqualTo("sustainable");
+        // 复习的都是学过的词，不显示「新词」标记
+        assertThat(data.items()).allMatch(item -> !item.isNew());
+        assertThat(data.items().get(1).favorited()).isTrue();
+        // 种子按天固定，同一天多次打开顺序一致
+        long seed = LocalDate.now(ZoneOffset.UTC).toEpochDay();
+        verify(repository).findReviewWords(eq(STUDENT_ID), any(), eq(seed), eq(10));
     }
 
     @Test

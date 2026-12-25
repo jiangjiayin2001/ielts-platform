@@ -16,6 +16,7 @@ import {
   answerVocabularyStudy,
   getVocabularySettings,
   getVocabularyStats,
+  getVocabularyReviewQueue,
   getVocabularyStudyQueue,
   removeVocabularyFavorite,
   updateVocabularySettings,
@@ -103,6 +104,32 @@ const favoriteBusy = ref(false)
 const favoriteNotice = ref('')
 const collectDeclined = ref(false)
 const canSpeak = computed(() => isSpeechSupported())
+
+const props = withDefaults(defineProps<{ mode?: 'study' | 'review' }>(), { mode: 'study' })
+/** 同一套学习卡两种用途：`/app/vocabulary` 背新词，`/app/vocabulary/review` 只复习学过的词。 */
+const isReviewMode = computed(() => props.mode === 'review')
+const pageTitle = computed(() => (isReviewMode.value ? '每日复习' : '今日学习'))
+const pageHint = computed(() =>
+  isReviewMode.value ? '从学过的词里抽一批来复习，今天到期的排在前面' : '',
+)
+const reviewMeta = ref<{ learnedCount: number; dueCount: number } | null>(null)
+const dueReviewCount = computed(() => reviewMeta.value?.dueCount ?? stats.value.dueToday)
+const finishedTitle = computed(() =>
+  isReviewMode.value ? '这一轮复习完成，记得很稳' : '今日任务完成，明天再来',
+)
+
+/** 复习模式的进度按「本轮已完成张数 / 本轮总张数」算，不跟每日新词目标混在一起。 */
+const reviewProgressPercent = computed(() => {
+  if (items.value.length === 0) return 0
+  return Math.min(100, Math.round((answeredCount.value / items.value.length) * 100))
+})
+
+/** 「学过的词 N 个 · 今天到期 M 个」，让学员知道复习池有多大。 */
+const reviewPoolHint = computed(() => {
+  const meta = reviewMeta.value
+  if (!meta) return ''
+  return `可复习的词 ${meta.learnedCount} 个 · 今天到期 ${meta.dueCount} 个`
+})
 
 const currentItem = computed<VocabularyStudyItem | null>(
   () => items.value[currentIndex.value] ?? null,
@@ -296,12 +323,17 @@ async function loadQueue(): Promise<void> {
   loadError.value = ''
   actionError.value = ''
   try {
+    const reviewMode = isReviewMode.value
     const [queue, statsData, settingsData] = await Promise.all([
-      getVocabularyStudyQueue(QUEUE_LIMIT),
+      reviewMode ? getVocabularyReviewQueue(QUEUE_LIMIT) : getVocabularyStudyQueue(QUEUE_LIMIT),
       getVocabularyStats(),
       getVocabularySettings(),
     ])
     items.value = queue.items ?? []
+    reviewMeta.value =
+      'learnedCount' in queue
+        ? { learnedCount: queue.learnedCount, dueCount: queue.dueCount }
+        : null
     favoritedIds.value = (queue.items ?? [])
       .filter((item) => item.favorited)
       .map((item) => item.wordId)
@@ -485,9 +517,28 @@ onBeforeUnmount(() => {
     <header class="study-header">
       <div>
         <p class="auth-eyebrow">学员空间</p>
-        <h1 class="auth-title">今日学习</h1>
+        <h1 class="auth-title">{{ pageTitle }}</h1>
+        <p v-if="pageHint" class="study-header__hint" data-testid="study-header-hint">
+          {{ pageHint }}
+        </p>
       </div>
       <div class="study-header__actions">
+        <RouterLink
+          v-if="isReviewMode"
+          class="study-header__link"
+          :to="ROUTES.STUDENT_VOCABULARY"
+          data-testid="study-new-words-link"
+        >
+          背新词
+        </RouterLink>
+        <RouterLink
+          v-else-if="stats.learned > 0"
+          class="study-header__link study-header__link--accent"
+          :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
+          data-testid="study-review-link"
+        >
+          复习{{ dueReviewCount > 0 ? ` · ${dueReviewCount}` : '' }}
+        </RouterLink>
         <RouterLink
           class="study-header__link"
           :to="ROUTES.STUDENT_VOCABULARY_LIBRARY"
@@ -508,20 +559,35 @@ onBeforeUnmount(() => {
 
     <section class="study-progress-card" aria-label="今日进度">
       <div class="study-progress-card__row">
-        <span data-testid="study-progress-text">
+        <span v-if="isReviewMode" data-testid="study-progress-text">
+          本轮已复习 {{ answeredCount }} / {{ items.length || 0 }} 张
+        </span>
+        <span v-else data-testid="study-progress-text">
           今日已学 {{ stats.newToday }} / 目标 {{ settings.newPerDay }}
         </span>
-        <span class="study-progress-card__percent">{{ progressPercent }}%</span>
+        <span class="study-progress-card__percent">
+          {{ isReviewMode ? reviewProgressPercent : progressPercent }}%
+        </span>
       </div>
       <div
         class="study-progress-bar"
         role="progressbar"
-        :aria-valuenow="progressPercent"
+        :aria-valuenow="isReviewMode ? reviewProgressPercent : progressPercent"
         aria-valuemin="0"
         aria-valuemax="100"
       >
-        <span class="study-progress-bar__fill" :style="{ width: `${progressPercent}%` }"></span>
+        <span
+          class="study-progress-bar__fill"
+          :style="{ width: `${isReviewMode ? reviewProgressPercent : progressPercent}%` }"
+        ></span>
       </div>
+      <p
+        v-if="isReviewMode && reviewPoolHint"
+        class="study-progress-card__hint"
+        data-testid="study-review-pool"
+      >
+        {{ reviewPoolHint }}
+      </p>
     </section>
 
     <section class="study-stage" aria-label="学习卡片">
@@ -548,7 +614,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="isFinished" class="study-state" data-testid="study-finished">
-        <p class="study-state__title">今日任务完成，明天再来</p>
+        <p class="study-state__title">{{ finishedTitle }}</p>
         <p class="study-state__text" data-testid="study-accuracy">
           今日答对率 {{ accuracyPercent }}%
         </p>
@@ -562,10 +628,10 @@ onBeforeUnmount(() => {
           </RouterLink>
           <RouterLink
             class="study-link-button study-link-button--primary"
-            :to="ROUTES.STUDENT_VOCABULARY_LIBRARY"
+            :to="isReviewMode ? ROUTES.STUDENT_VOCABULARY : ROUTES.STUDENT_VOCABULARY_REVIEW"
             data-testid="study-finished-library-link"
           >
-            浏览词库
+            {{ isReviewMode ? '去背新词' : '再复习一轮' }}
           </RouterLink>
         </div>
       </div>
@@ -1012,6 +1078,25 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.study-header__hint {
+  margin: 0.35rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.study-header__link--accent {
+  color: #fff;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  border-color: transparent;
+}
+
+.study-header__link--accent:hover {
+  color: #fff;
+  background: linear-gradient(135deg, #2f6fed, #4f46e5);
+  border-color: transparent;
 }
 
 .study-header__link,
@@ -1051,6 +1136,12 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
   font-size: 0.92rem;
   font-weight: 600;
+}
+
+.study-progress-card__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
 }
 
 .study-progress-bar {

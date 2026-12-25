@@ -390,7 +390,7 @@ class VocabularyAuthorizationTest {
     }
 
     @Test
-    void studentNotebookMergesFavoritesAndForgotWordsWithoutDuplicates() throws Exception {
+    void studentNotebookOnlyListsFavorites() throws Exception {
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
         fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
         fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
@@ -406,8 +406,8 @@ class VocabularyAuthorizationTest {
         assertNoStore(result);
         DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
         List<Map<String, Object>> items = json.read("$.data.items");
-        assertThat(items).hasSize(3);
-        assertThat((Integer) json.read("$.data.total")).isEqualTo(3);
+        assertThat(items).hasSize(2);
+        assertThat((Integer) json.read("$.data.total")).isEqualTo(2);
         Map<String, String> sourceByWordId = new LinkedHashMap<>();
         for (Map<String, Object> item : items) {
             sourceByWordId.put((String) item.get("wordId"), (String) item.get("source"));
@@ -416,7 +416,7 @@ class VocabularyAuthorizationTest {
         }
         assertThat(sourceByWordId.get(WORD_ONE_ID.toString())).isEqualTo("FAVORITE");
         assertThat(sourceByWordId.get(WORD_TWO_ID.toString())).isEqualTo("FAVORITE");
-        assertThat(sourceByWordId.get(WORD_THREE_ID.toString())).isEqualTo("FORGOT");
+        assertThat(sourceByWordId).doesNotContainKey(WORD_THREE_ID.toString());
 
         MvcResult clamped = mockMvc.perform(
                         authenticatedGet("/api/v1/vocabulary/notebook?limit=500",
@@ -424,7 +424,39 @@ class VocabularyAuthorizationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         DocumentContext clampedJson = JsonPath.parse(clamped.getResponse().getContentAsString());
-        assertThat(clampedJson.read("$.data.items", List.class)).hasSize(3);
+        assertThat(clampedJson.read("$.data.items", List.class)).hasSize(2);
+    }
+
+    @Test
+    void studentReviewQueueSamplesLearnedWords() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
+        review(WORD_ONE_ID, STUDENT_ID, "KNOWN");
+        review(WORD_TWO_ID, STUDENT_ID, "FORGOT");
+        studyAnswer(WORD_ONE_ID, "GOOD");
+        studyAnswer(WORD_TWO_ID, "AGAIN");
+
+        MvcResult result = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/study/review/queue?limit=10",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(result);
+        DocumentContext json = JsonPath.parse(result.getResponse().getContentAsString());
+        List<Map<String, Object>> items = json.read("$.data.items");
+        assertThat(items).hasSize(2);
+        assertThat((Integer) json.read("$.data.learnedCount")).isEqualTo(2);
+        Set<String> words = new java.util.HashSet<>();
+        for (Map<String, Object> item : items) {
+            words.add((String) item.get("word"));
+            assertThat((List<?>) item.get("distractors")).isNotNull();
+        }
+        assertThat(words).containsExactlyInAnyOrder("benefit", "climate");
+
+        mockMvc.perform(authenticatedGet("/api/v1/vocabulary/study/review/queue?limit=abc",
+                        STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -522,6 +554,16 @@ class VocabularyAuthorizationTest {
         mockMvc.perform(authenticatedPost(
                         "/api/v1/vocabulary/" + wordId + "/review",
                         userId, UserRole.STUDENT, "{\"result\":\"" + result + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    /** 走一次 FSRS 学习提交，把词写进「学过的词」池子（复习队列只从这里抽词）。 */
+    private void studyAnswer(UUID wordId, String rating) throws Exception {
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/study/answer",
+                        STUDENT_ID, UserRole.STUDENT,
+                        "{\"wordId\":\"" + wordId + "\",\"rating\":\"" + rating
+                                + "\",\"mode\":\"MEANING_CHOICE\"}"))
                 .andExpect(status().isOk());
     }
 
@@ -914,6 +956,7 @@ class VocabularyAuthorizationTest {
         }
 
         private List<NotebookEntry> buildNotebookEntries(UUID userId) {
+            // 生词本口径：只收「收藏」的词，忘了的词不进生词本（交给复习队列）。
             Map<UUID, NotebookEntry> merged = new ConcurrentHashMap<>();
             for (VocabularyFavoriteRow row : favorites.values()) {
                 if (!row.userId().equals(userId)) {
@@ -933,41 +976,6 @@ class VocabularyAuthorizationTest {
                         "FAVORITE",
                         stage,
                         row.createdAt()));
-            }
-            for (VocabularyProgressRow row : progress.values()) {
-                if (!row.userId().equals(userId)) {
-                    continue;
-                }
-                if (!"FORGOT".equals(row.lastResult())) {
-                    continue;
-                }
-                VocabularyWordRow word = words.get(row.wordId());
-                if (word == null) {
-                    continue;
-                }
-                NotebookEntry existing = merged.get(row.wordId());
-                if (existing != null) {
-                    Instant latest = existing.lastReviewedAt().isAfter(row.updatedAt())
-                            ? existing.lastReviewedAt()
-                            : row.updatedAt();
-                    merged.put(row.wordId(), new NotebookEntry(
-                            existing.wordId(),
-                            existing.word(),
-                            existing.phonetic(),
-                            existing.meaningZh(),
-                            existing.source(),
-                            row.stage(),
-                            latest));
-                } else {
-                    merged.put(row.wordId(), new NotebookEntry(
-                            word.id(),
-                            word.word(),
-                            word.phonetic(),
-                            word.meaningCn(),
-                            "FORGOT",
-                            row.stage(),
-                            row.updatedAt()));
-                }
             }
             return merged.values().stream()
                     .sorted(Comparator
@@ -1065,6 +1073,21 @@ class VocabularyAuthorizationTest {
                             .thenComparing(VocabularyWordRow::id))
                     .limit(limit)
                     .map(word -> toStudyWord(word, null))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findReviewWords(
+                UUID userId, Instant now, long seed, int limit) {
+            return reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> words.containsKey(row.wordId()))
+                    .sorted(Comparator
+                            .comparing((VocabularyReviewRow row) -> row.dueAt().isAfter(now))
+                            .thenComparing(VocabularyReviewRow::dueAt)
+                            .thenComparing(row -> words.get(row.wordId()).word()))
+                    .limit(limit)
+                    .map(row -> toStudyWord(words.get(row.wordId()), row))
                     .toList();
         }
 

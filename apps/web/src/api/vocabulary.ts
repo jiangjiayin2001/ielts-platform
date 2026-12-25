@@ -19,6 +19,7 @@ import type {
   VocabularyProgressData,
   VocabularyQueueData,
   VocabularyReviewData,
+  VocabularyReviewQueueData,
   VocabularySettings,
   VocabularyStatsData,
   VocabularyStudyMode,
@@ -156,6 +157,18 @@ export async function getVocabularyStudyQueue(limit?: number): Promise<Vocabular
   const envelope = await request<VocabularyQueueData>(`${VOCABULARY_PATH}/study/queue${query}`, {
     method: 'GET',
   })
+  return envelope.data
+}
+
+/** 每日复习队列：从学过的词里抽一批，今天到期的排前面。 */
+export async function getVocabularyReviewQueue(limit?: number): Promise<VocabularyReviewQueueData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyReviewQueueData>(
+    `${VOCABULARY_PATH}/study/review/queue${query}`,
+    {
+      method: 'GET',
+    },
+  )
   return envelope.data
 }
 
@@ -303,6 +316,7 @@ export const vocabularyApi = {
   deleteVocabularyFolder,
   setVocabularyFavoriteFolder,
   getVocabularyStudyQueue,
+  getVocabularyReviewQueue,
   answerVocabularyStudy,
   getVocabularyStats,
   getVocabularySettings,

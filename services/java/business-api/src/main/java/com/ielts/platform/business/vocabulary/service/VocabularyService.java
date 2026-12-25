@@ -225,7 +225,7 @@ public class VocabularyService {
         return new VocabularyFavoriteListDataDto(items, repository.countFavorites(userId));
     }
 
-    /** Merged notebook (favorites + words last marked FORGOT), most recent contact first. */
+    /** Notebook of favorited words only (most recently favorited first), filterable by folder. */
     @PreAuthorize("hasRole('STUDENT')")
     public VocabularyNotebookDataDto getNotebook(String rawLimit, String rawFolderId) {
         UUID userId = requireStudentId();

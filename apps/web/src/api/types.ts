@@ -904,6 +904,15 @@ export interface VocabularyQueueData {
   items: VocabularyStudyItem[]
 }
 
+/** 每日复习队列：只从学过的词里抽，今天到期的排前面。 */
+export interface VocabularyReviewQueueData {
+  /** 学过的词总量（有复习记录）。 */
+  learnedCount: number
+  /** 今天到期需要复习的词数。 */
+  dueCount: number
+  items: VocabularyStudyItem[]
+}
+
 export interface VocabularyAnswerData {
   state: VocabularyStudyState
   stability: number

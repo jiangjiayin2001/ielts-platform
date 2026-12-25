@@ -25,6 +25,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyHeatmapDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyReviewQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyStateCountsDto;
@@ -128,6 +129,34 @@ public class VocabularyStudyService {
                 repository.countDueReviews(userId, now),
                 newRows.size(),
                 settings.newPerDay(),
+                items);
+    }
+
+    /**
+     * 每日复习队列：只从「学过的词」里抽，今天到期的排最前，其余按当天日期做种子打散，
+     * 同一天多次打开拿到的是同一批词（百词斩式的「今日复习任务」）。
+     */
+    @PreAuthorize("hasRole('STUDENT')")
+    public VocabularyReviewQueueDataDto getReviewQueue(String rawLimit) {
+        UUID userId = requireStudentId();
+        int limit = normalizeQueueLimit(rawLimit);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        long seed = LocalDate.ofInstant(now, zoneOf(userId)).toEpochDay();
+
+        List<VocabularyStudyWordRow> rows = repository.findReviewWords(userId, now, seed, limit);
+        List<UUID> wordIds = new ArrayList<>(rows.size());
+        rows.forEach(row -> wordIds.add(row.wordId()));
+        Set<UUID> favoritedIds = wordIds.isEmpty()
+                ? Set.of()
+                : repository.findFavoritedWordIds(userId, wordIds);
+
+        List<VocabularyStudyItemDto> items = new ArrayList<>(rows.size());
+        for (VocabularyStudyWordRow row : rows) {
+            items.add(toStudyItem(row, false, favoritedIds.contains(row.wordId())));
+        }
+        return new VocabularyReviewQueueDataDto(
+                repository.countReviews(userId),
+                repository.countDueReviews(userId, now),
                 items);
     }
 

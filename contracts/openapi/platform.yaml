@@ -4370,12 +4370,12 @@ paths:
       operationId: getVocabularyNotebook
       summary: Read the learner's vocabulary notebook
       description: >-
-        Combines words the learner favorited with words whose latest review result is FORGOT,
-        de-duplicated by word and ordered by most recent contact time (favorite creation time
-        or progress update time) descending. A word that is both favorited and forgotten is
-        returned once with source FAVORITE. limit defaults to 100 and must be between 1 and
-        200; values above 200 are clamped to 200, non-numeric or lower-than-1 values return
-        400 VALIDATION_ERROR. total is the number of merged entries before the limit is
+        Returns the words the learner favorited, ordered by favorite creation time descending.
+        The notebook contains favorites only: words a learner merely answered wrong (review
+        result FORGOT) no longer appear here — spaced-repetition practice happens in the daily
+        review queue instead. limit defaults to 100 and must be between 1
+        and 200; values above 200 are clamped to 200, non-numeric or lower-than-1 values return
+        400 VALIDATION_ERROR. total is the number of matching entries before the limit is
         applied. Every response is Cache-Control no-store.
       security:
         - bearerAuth: []
@@ -4395,9 +4395,8 @@ paths:
           required: false
           description: >-
             Narrows the notebook to one learner-created folder. The literal value none means
-            "not filed in any folder" (favorited words without a folder plus every FORGOT word).
-            Any other value must be an existing folder of the caller, otherwise
-            404 VOCABULARY_FOLDER_NOT_FOUND.
+            "favorited words not filed in any folder". Any other value must be an existing
+            folder of the caller, otherwise 404 VOCABULARY_FOLDER_NOT_FOUND.
           schema:
             type: string
             description: A folder UUID, or the literal none for "not filed in any folder".
@@ -9930,8 +9929,8 @@ components:
       type: string
       enum: [FAVORITE, FORGOT]
       description: >-
-        Source marker of a notebook entry: FAVORITE for a favorited word, FORGOT for a word
-        whose latest review result is FORGOT.
+        Source marker of a notebook entry. The notebook only contains favorites, so this is
+        always FAVORITE; FORGOT is kept for backwards compatibility with older clients.
 
     VocabularyNotebookItem:
       type: object
@@ -9964,8 +9963,8 @@ components:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
           description: >-
-            Folder the favorited word is filed in; null when unfiled or when the entry comes
-            from a FORGOT review.
+            Folder the favorited word is filed in; null when the word is not filed in any
+            folder.
         folderName:
           oneOf:
             - type: string
@@ -9984,7 +9983,7 @@ components:
         total:
           type: integer
           minimum: 0
-          description: Number of merged notebook entries before applying limit.
+          description: Number of matching notebook entries before applying limit.
 
     VocabularyNotebookEnvelope:
       type: object

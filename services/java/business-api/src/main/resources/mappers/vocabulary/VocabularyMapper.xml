@@ -314,6 +314,27 @@
         LIMIT #{limit, jdbcType=INTEGER}
     </select>
 
+    <!--
+      每日复习抽词：只从「学过的词」里抽（有 FSRS 复习记录的行），今天到期的排最前，
+      其余用「当天种子」打散——同一天刷新多次拿到的顺序一致，不会每次换一批。
+    -->
+    <select id="selectReviewWords" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            rv.state,
+            rv.stability,
+            rv.due_at
+        FROM vocab_reviews rv
+        INNER JOIN vocab_words w ON w.id = rv.word_id
+        WHERE rv.user_id = #{userId, jdbcType=CHAR}
+        ORDER BY
+            CASE WHEN rv.due_at IS NOT NULL AND rv.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+                 THEN 0 ELSE 1 END ASC,
+            rv.due_at ASC,
+            RAND(#{seed, jdbcType=BIGINT})
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
     <select id="selectWord" resultMap="VocabularyWordResultMap">
         SELECT
             w.id, w.word, w.phonetic, w.part_of_speech, w.meaning_cn, w.meaning_en,
@@ -452,6 +473,7 @@
         WHERE f.user_id = #{userId, jdbcType=CHAR}
     </select>
 
+    <!-- 生词本只收「收藏」的词；以前标记为忘了的词不再自动进生词本（复习交给复习队列）。 -->
     <sql id="Notebook_Union">
         SELECT
             w.id AS word_id,
@@ -473,31 +495,9 @@
             ON rv.user_id = f.user_id
            AND rv.word_id = f.word_id
         WHERE f.user_id = #{userId, jdbcType=CHAR}
-        UNION ALL
-        SELECT
-            w.id AS word_id,
-            w.word,
-            w.phonetic,
-            w.meaning_cn AS meaning_zh,
-            'FORGOT' AS source,
-            p.stage AS stage,
-            p.updated_at AS touched_at,
-            rv.state AS state,
-            rv.stability AS stability,
-            NULL AS folder_id
-        FROM vocab_progress p
-        INNER JOIN vocab_words w ON w.id = p.word_id
-        LEFT JOIN vocab_reviews rv
-            ON rv.user_id = p.user_id
-           AND rv.word_id = p.word_id
-        WHERE p.user_id = #{userId, jdbcType=CHAR}
-          AND p.last_result = 'FORGOT'
     </sql>
 
-    <!--
-      生词本筛选口径：folderId 指定时只看该分类里的收藏；unfiledOnly 时看「未分类」，
-      其中包含标记为「忘了」的词（它们还没法归类，归到未分类最符合直觉）。
-    -->
+    <!-- 生词本筛选：folderId 指定时只看该分类，unfiledOnly 时只看未分类。 -->
     <sql id="Notebook_Filter">
         <where>
             <if test="folderId != null">
@@ -515,10 +515,7 @@
             t.word,
             t.phonetic,
             t.meaning_zh,
-            CASE
-                WHEN MAX(CASE WHEN t.source = 'FAVORITE' THEN 1 ELSE 0 END) = 1 THEN 'FAVORITE'
-                ELSE 'FORGOT'
-            END AS source,
+            'FAVORITE' AS source,
             MAX(t.stage) AS stage,
             MAX(t.touched_at) AS last_reviewed_at,
             MAX(t.state) AS state,

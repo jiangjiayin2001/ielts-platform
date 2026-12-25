@@ -403,14 +403,14 @@ class VocabularyServiceTest {
     void notebookLimitsAndMaps() {
         when(repository.findNotebook(STUDENT_ID, 100, null, false)).thenReturn(List.of(
                 notebookRow(DUE_WORD_ID, "sustainable", "FAVORITE", 2, "2026-12-24T09:00:00Z"),
-                notebookRow(NEW_WORD_ID, "benefit", "FORGOT", 0, "2026-12-24T08:30:00Z")));
+                notebookRow(NEW_WORD_ID, "benefit", "FAVORITE", 0, "2026-12-24T08:30:00Z")));
         when(repository.countNotebook(STUDENT_ID, null, false)).thenReturn(2);
 
         VocabularyNotebookDataDto data = service.getNotebook(null, null);
 
         assertThat(data.total()).isEqualTo(2);
         assertThat(data.items()).extracting(item -> item.source())
-                .containsExactly("FAVORITE", "FORGOT");
+                .containsExactly("FAVORITE", "FAVORITE");
         assertThat(data.items()).extracting(item -> item.stage())
                 .containsExactly(2, 0);
         assertThat(data.items().get(0).lastReviewedAt()).isEqualTo("2026-12-24T09:00:00Z");
