@@ -4,10 +4,13 @@ package com.ielts.platform.business.vocabulary.domain;
 public final class VocabularyErrorCodes {
 
     public static final String WORD_NOT_FOUND = "VOCAB_WORD_NOT_FOUND";
+    public static final String STUDY_WORD_NOT_FOUND = "VOCABULARY_WORD_NOT_FOUND";
+    public static final String RATING_INVALID = "VOCABULARY_RATING_INVALID";
     public static final String ADMIN_WORD_NOT_FOUND = "ADMIN_VOCAB_WORD_NOT_FOUND";
     public static final String ADMIN_WORD_EXISTS = "ADMIN_VOCAB_WORD_EXISTS";
 
     public static final String MESSAGE_WORD_NOT_FOUND = "The word does not exist.";
+    public static final String MESSAGE_RATING_INVALID = "The rating or study mode is invalid.";
     public static final String MESSAGE_ADMIN_WORD_NOT_FOUND = "The word does not exist.";
     public static final String MESSAGE_ADMIN_WORD_EXISTS = "A word with the same spelling already exists.";
 

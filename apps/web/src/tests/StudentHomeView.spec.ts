@@ -174,6 +174,7 @@ async function mountHome(
       { path: ROUTES.STUDENT_PRACTICE, component: { template: '<div>practice</div>' } },
       { path: ROUTES.STUDENT_VOCABULARY, component: { template: '<div>vocab</div>' } },
       { path: ROUTES.STUDENT_PAPER_RESULT, component: { template: '<div>result</div>' } },
+      { path: ROUTES.CHANGE_PASSWORD, component: { template: '<div>change password</div>' } },
       { path: ROUTES.LOGIN, component: { template: '<div>login</div>' } },
     ],
   })
@@ -187,7 +188,7 @@ async function mountHome(
   return { wrapper, router, auth, fetchMock, getDashboardCalls }
 }
 
-describe('学员首页仪表盘', () => {
+describe('学员「我的」页', () => {
   beforeEach(() => {
     window.localStorage.clear()
   })
@@ -197,188 +198,76 @@ describe('学员首页仪表盘', () => {
     vi.unstubAllGlobals()
   })
 
-  it('有数据时展示倒计时、目标进度、今日任务、四科统计与最近记录', async () => {
+  it('有学习目标时显示目标分与考试日期，并展示今日学习、四科技能与最近三条练习', async () => {
     const { wrapper } = await mountHome([{ status: 200, data: filledDashboard() }])
 
-    expect(wrapper.get('[data-testid="countdown-text"]').text()).toBe('距离考试还有 173 天')
-    expect(wrapper.get('[data-testid="overall-goal-value"]').text()).toBe('7.0')
-    expect(wrapper.get('[data-testid="latest-band-value"]').text()).toBe('8.0')
-    expect(wrapper.get('[data-testid="latest-band-disclaimer"]').text()).toBe('练习参考，非官方')
-    expect(wrapper.get('[data-testid="overall-gap-value"]').text()).toBe('已达标')
+    expect(wrapper.get('h1').text()).toContain('小明')
+    expect(wrapper.get('[data-testid="display-name"]').text()).toBe('小明')
+    expect(wrapper.get('[data-testid="goal-hint"]').text()).toBe('目标分 7.0 · 考试日期 2027-06-15')
+    expect(wrapper.findAll('h1')).toHaveLength(1)
 
-    const listeningRow = wrapper.get('[data-testid="goal-row-LISTENING"]')
-    expect(listeningRow.text()).toContain('听力')
-    expect(listeningRow.get('[data-testid="goal-row-target"]').text()).toBe('7.0')
-    expect(listeningRow.get('[data-testid="goal-row-recent"]').text()).toBe('6.5')
-    expect(listeningRow.get('[data-testid="goal-row-diff"]').text()).toBe('还差 0.5')
+    expect(wrapper.get('[data-testid="today-practice"]').text()).toContain('12 题')
+    expect(wrapper.get('[data-testid="today-done"]').text()).toContain('12 题')
+    expect(wrapper.get('[data-testid="today-streak"]').text()).toContain('—')
 
-    const readingRow = wrapper.get('[data-testid="goal-row-READING"]')
-    expect(readingRow.get('[data-testid="goal-row-recent"]').text()).toBe('8.0')
-    expect(readingRow.get('[data-testid="goal-row-diff"]').text()).toBe('已达标')
+    const goalCard = wrapper.get('[data-testid="goal-entry-card"]')
+    expect(goalCard.attributes('href')).toBe(ROUTES.STUDENT_GOALS)
+    expect(goalCard.text()).toContain('学习计划')
+    expect(goalCard.text()).toContain('设定目标分、考试日期和每周学习时长')
+    expect(wrapper.get('[data-testid="goal-entry-action"]').text()).toBe('查看计划 ›')
 
-    const writingRow = wrapper.get('[data-testid="goal-row-WRITING"]')
-    expect(writingRow.get('[data-testid="goal-row-recent"]').text()).toBe('主观题，无自动判分')
-    expect(writingRow.get('[data-testid="goal-row-diff"]').text()).toBe('—')
-
-    const vocabTask = wrapper.get('[data-testid="today-task-vocab"]')
-    expect(vocabTask.text()).toContain('已背 20 / 20')
-    expect(vocabTask.findAll('[data-testid="task-done"]').length).toBe(1)
-    expect(wrapper.get('[data-testid="today-task-practice"]').text()).toContain('今日已作答 12 题')
-    expect(
-      wrapper.findAll('[data-testid="today-task-writing"] [data-testid="task-done"]').length,
-    ).toBe(1)
-    const speakingTask = wrapper.get('[data-testid="today-task-speaking"]')
-    expect(speakingTask.findAll('[data-testid="task-done"]').length).toBe(0)
-    expect(speakingTask.get('[data-testid="task-action"]').attributes('href')).toBe(
-      ROUTES.STUDENT_PRACTICE,
-    )
-
-    const listeningStat = wrapper.get('[data-testid="skill-stat-LISTENING"]')
-    expect(listeningStat.get('[data-testid="skill-stat-answered"]').text()).toBe('作答 10 题')
-    expect(listeningStat.get('[data-testid="skill-stat-accuracy"]').text()).toBe('正确率 80%')
-    expect(
-      wrapper.get('[data-testid="skill-stat-WRITING"] [data-testid="skill-stat-accuracy"]').text(),
-    ).toBe('主观题，无自动判分')
-
-    expect(wrapper.get('[data-testid="overall-papers"]').text()).toBe('已完成整卷 2 套')
-    expect(wrapper.get('[data-testid="overall-answered"]').text()).toBe('累计作答 30 题')
-    expect(wrapper.get('[data-testid="overall-rate"]').text()).toBe('可判分题目正确率 75%')
+    const listeningCard = wrapper.get('[data-testid="skill-card-LISTENING"]')
+    expect(listeningCard.text()).toContain('听力')
+    expect(listeningCard.text()).toContain('作答 10 题')
+    expect(listeningCard.text()).toContain('正确率 80%')
+    expect(listeningCard.attributes('href')).toBe('/app/practice?skill=LISTENING')
+    const writingCard = wrapper.get('[data-testid="skill-card-WRITING"]')
+    expect(writingCard.text()).toContain('已提交 2 套')
+    expect(writingCard.text()).toContain('主观题，无自动判分')
+    expect(wrapper.findAll('[data-testid="skill-card-WRITING"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="skill-overview"]').text()).toContain('口语')
 
     const recentItems = wrapper.findAll('[data-testid="recent-item"]')
-    expect(recentItems.length).toBe(5)
+    expect(recentItems).toHaveLength(3)
     expect(wrapper.get('[data-testid="recent-link"]').attributes('href')).toBe(
       '/app/papers/paper-1/READING/result?sessionId=session-reading',
     )
-  })
-
-  it('题型精练的记录链到精练详解页，并标注来源', async () => {
-    const { wrapper } = await mountHome([{ status: 200, data: filledDashboard() }])
-
     const links = wrapper.findAll('[data-testid="recent-link"]')
-    const writingLink = links.at(2)
-    expect(writingLink?.attributes('href')).toBe(
+    expect(links.at(2)?.attributes('href')).toBe(
       '/app/practice/sets?set=set-writing&result=session-writing',
     )
-    expect(writingLink?.text()).toContain('题型精练')
-    expect(links.at(0)?.text()).not.toContain('题型精练')
+    expect(links.at(2)?.text()).toContain('题型精练')
+
+    expect(wrapper.get('[data-testid="account-email"]').text()).toBe('learner@example.com')
+    expect(wrapper.get('[data-testid="role"]').text()).toBe('学员')
+    expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
+    expect(wrapper.get('[data-testid="home-change-password"]').attributes('href')).toBe(
+      ROUTES.CHANGE_PASSWORD,
+    )
+    expect(wrapper.findAll('[data-testid="home-logout"]').length).toBe(1)
   })
 
-  it('精练会话不参与 Band 换算，避免小题量算出误导分数', async () => {
-    const data = filledDashboard()
-    data.recentSessions = [
-      {
-        sessionId: 'drill-only',
-        title: '听力 Part 1 精练',
-        skill: 'LISTENING',
-        submittedAt: TODAY,
-        scorePercent: 0,
-        correctCount: 0,
-        totalCount: 10,
-        gradable: true,
-        paperId: null,
-        questionSetId: 'set-listening',
-      },
-    ]
-    const { wrapper } = await mountHome([{ status: 200, data }])
-
-    expect(wrapper.get('[data-testid="latest-band-value"]').text()).toBe('还没有整卷成绩')
-    expect(
-      wrapper.get('[data-testid="goal-row-LISTENING"] [data-testid="goal-row-recent"]').text(),
-    ).toBe('还没有成绩')
-  })
-
-  it('写作与口语统计显示已提交套数，不再显示作答 0 题', async () => {
-    const { wrapper } = await mountHome([{ status: 200, data: filledDashboard() }])
-
-    const writingStat = wrapper.get('[data-testid="skill-stat-WRITING"]')
-    expect(writingStat.text()).toContain('已提交 2 套')
-    expect(writingStat.text()).toContain('主观题，无自动判分')
-    expect(writingStat.text()).not.toContain('作答 0 题')
-
-    const speakingStat = wrapper.get('[data-testid="skill-stat-SPEAKING"]')
-    expect(speakingStat.text()).toContain('已提交 2 套')
-    expect(speakingStat.text()).toContain('主观题，无自动判分')
-    expect(speakingStat.text()).not.toContain('作答 0 题')
-    expect(speakingStat.get('[data-testid="skill-stat-answered"]').text()).toBe('已提交 2 套')
-  })
-
-  it('空数据时显示全 0 与空态文案，不出现占位提示', async () => {
+  it('无目标时显示去设置入口卡片与最近练习空态', async () => {
     const { wrapper } = await mountHome([{ status: 200, data: emptyDashboard() }])
 
-    expect(wrapper.get('[data-testid="countdown-empty"]').text()).toBe(
-      '设置目标后这里会显示考试倒计时',
-    )
-    expect(wrapper.get('[data-testid="countdown-goal-link"]').attributes('href')).toBe(
+    expect(wrapper.get('[data-testid="goal-hint"]').text()).toBe('还没设学习目标')
+    expect(wrapper.get('[data-testid="goal-entry-action"]').text()).toBe('去设置 ›')
+    expect(wrapper.get('[data-testid="goal-entry-card"]').attributes('href')).toBe(
       ROUTES.STUDENT_GOALS,
     )
-    expect(wrapper.get('[data-testid="overall-goal-value"]').text()).toBe('未设置')
-    expect(wrapper.get('[data-testid="latest-band-value"]').text()).toBe('还没有整卷成绩')
 
-    const listeningRow = wrapper.get('[data-testid="goal-row-LISTENING"]')
-    expect(listeningRow.get('[data-testid="goal-row-target"]').text()).toBe('未设置')
-    expect(listeningRow.get('[data-testid="goal-row-recent"]').text()).toBe('还没有成绩')
-    expect(listeningRow.get('[data-testid="goal-row-diff"]').text()).toBe('—')
+    expect(wrapper.get('[data-testid="today-practice"]').text()).toContain('0 题')
+    expect(wrapper.get('[data-testid="today-streak"]').text()).toContain('—')
 
-    const writingRow = wrapper.get('[data-testid="goal-row-WRITING"]')
-    expect(writingRow.get('[data-testid="goal-row-recent"]').text()).toBe('主观题，无自动判分')
-
-    const vocabTask = wrapper.get('[data-testid="today-task-vocab"]')
-    expect(vocabTask.text()).toContain('已背 0 / 20')
-    expect(vocabTask.get('[data-testid="task-action"]').attributes('href')).toBe(
-      ROUTES.STUDENT_VOCABULARY,
+    const empty = wrapper.get('[data-testid="recent-empty"]')
+    expect(empty.text()).toContain('还没有练习记录，去真题模拟开始第一次')
+    expect(wrapper.get('[data-testid="recent-empty-action"]').attributes('href')).toBe(
+      ROUTES.STUDENT_PRACTICE,
     )
-    expect(wrapper.get('[data-testid="today-task-practice"]').text()).toContain('今天还没做题')
-    expect(
-      wrapper
-        .get('[data-testid="today-task-practice"] [data-testid="task-action"]')
-        .attributes('href'),
-    ).toBe(ROUTES.STUDENT_PRACTICE)
-    expect(wrapper.get('[data-testid="today-task-writing"]').text()).toContain('今天还没提交写作')
-    expect(wrapper.get('[data-testid="today-task-speaking"]').text()).toContain('今天还没提交口语')
-
-    expect(wrapper.findAll('[data-testid="skill-stat-answered"]').map((n) => n.text())).toEqual([
-      '作答 0 题',
-      '作答 0 题',
-      '还没提交过',
-      '还没提交过',
-    ])
-    expect(
-      wrapper
-        .get('[data-testid="skill-stat-LISTENING"] [data-testid="skill-stat-accuracy"]')
-        .text(),
-    ).toBe('还没有可判分的作答')
-    expect(
-      wrapper.get('[data-testid="skill-stat-SPEAKING"] [data-testid="skill-stat-accuracy"]').text(),
-    ).toBe('主观题，无自动判分')
-
-    expect(wrapper.get('[data-testid="recent-empty"]').text()).toBe('还没有练习记录')
-    expect(wrapper.text()).not.toContain('还没接入')
     expect(wrapper.text()).not.toContain('功能准备中')
-    expect(wrapper.findAll('input')).toHaveLength(0)
   })
 
-  it('接口失败显示提示与重试按钮，点击重试后重新加载数据', async () => {
-    const { wrapper, getDashboardCalls } = await mountHome([
-      { status: 500 },
-      { status: 200, data: filledDashboard() },
-    ])
-
-    expect(wrapper.get('[data-testid="dashboard-error"]').text()).toContain(
-      '暂时取不到数据，可稍后刷新',
-    )
-    expect(wrapper.get('[data-testid="dashboard-retry"]').text()).toBe('重试')
-    expect(getDashboardCalls()).toBe(1)
-
-    await wrapper.get('[data-testid="dashboard-retry"]').trigger('click')
-    await flushPromises()
-    await flushPromises()
-
-    expect(getDashboardCalls()).toBe(2)
-    expect(wrapper.findAll('[data-testid="dashboard-error"]').length).toBe(0)
-    expect(wrapper.get('[data-testid="countdown-text"]').text()).toBe('距离考试还有 173 天')
-  })
-
-  it('我的账号展示资料，缺少时区时按需读取 /me 并显示中文时区', async () => {
+  it('账号区显示邮箱，缺少时区时按需读取 /me 并显示中文时区', async () => {
     const session = makeSession()
     const user = makeUser()
     const summaryUser = {
@@ -415,11 +304,28 @@ describe('学员首页仪表盘', () => {
 
     const requestedUrls = fetchMock.mock.calls.map((call) => String(call[0]))
     expect(requestedUrls.some((url) => url.includes('/api/v1/me'))).toBe(true)
-    expect(wrapper.get('[data-testid="display-name"]').text()).toBe('小明')
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe('learner@example.com')
-    expect(wrapper.get('[data-testid="role"]').text()).toBe('学员')
     expect(wrapper.get('[data-testid="account-timezone"]').text()).toBe('北京时间')
-    expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.get('h1').text()).toBe('个人学习空间')
+  })
+
+  it('接口失败显示提示与重试按钮，点击重试后重新加载数据', async () => {
+    const { wrapper, getDashboardCalls } = await mountHome([
+      { status: 500 },
+      { status: 200, data: filledDashboard() },
+    ])
+
+    expect(wrapper.get('[data-testid="dashboard-error"]').text()).toContain(
+      '暂时取不到数据，可稍后刷新',
+    )
+    expect(wrapper.get('[data-testid="dashboard-retry"]').text()).toBe('重试')
+    expect(getDashboardCalls()).toBe(1)
+
+    await wrapper.get('[data-testid="dashboard-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(getDashboardCalls()).toBe(2)
+    expect(wrapper.findAll('[data-testid="dashboard-error"]').length).toBe(0)
+    expect(wrapper.get('[data-testid="goal-hint"]').text()).toBe('目标分 7.0 · 考试日期 2027-06-15')
   })
 })

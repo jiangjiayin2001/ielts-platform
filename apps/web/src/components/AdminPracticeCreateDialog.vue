@@ -19,6 +19,7 @@ import {
   ADMIN_SKILL_LABELS,
 } from '../constants/practiceAdmin'
 import AppButton from './AppButton.vue'
+import AppFileUpload from './AppFileUpload.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -43,7 +44,6 @@ const titleId = useId()
 const skillId = useId()
 const levelId = useId()
 const statusId = useId()
-const audioUrlId = useId()
 
 const title = ref('')
 const skill = ref<AdminPracticeSkill | ''>('')
@@ -203,30 +203,14 @@ function onSubmit(): void {
         class="dialog-field"
         :class="{ 'app-field--invalid': Boolean(audioUrlError) }"
       >
-        <label class="app-field__label" :for="audioUrlId">
-          {{ ADMIN_PRACTICE_TEXT.audioUrlLabel }}
-        </label>
-        <input
-          :id="audioUrlId"
+        <AppFileUpload
           v-model="audioUrl"
-          class="app-field__input"
-          type="text"
-          name="audioUrl"
-          :maxlength="ADMIN_AUDIO_URL_MAX_LENGTH"
-          :aria-invalid="Boolean(audioUrlError)"
-          :placeholder="ADMIN_PRACTICE_TEXT.audioUrlPlaceholder"
+          kind="AUDIO"
+          :label="ADMIN_PRACTICE_TEXT.audioUrlLabel"
+          :error="audioUrlError"
           data-testid="create-set-audio-url"
-          @input="clearError('audioUrl')"
+          @update:model-value="clearError('audioUrl')"
         />
-        <p class="app-field__hint">{{ ADMIN_PRACTICE_TEXT.audioUrlHint }}</p>
-        <p
-          v-if="audioUrlError"
-          class="app-field__error"
-          role="alert"
-          data-testid="create-audio-url-error"
-        >
-          {{ audioUrlError }}
-        </p>
       </div>
 
       <div class="dialog-field" :class="{ 'app-field--invalid': Boolean(statusError) }">

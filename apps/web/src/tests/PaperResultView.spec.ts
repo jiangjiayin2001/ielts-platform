@@ -266,4 +266,95 @@ describe('整卷结果详解页 PaperResultView', () => {
     const player = wrapper.get('[data-testid="result-replay-audio-player"]')
     expect(player.attributes('src')).toBe('/audio/listening.mp3')
   })
+
+  it('地址没有记录编号时自动取这套卷最近一次作答记录，不再报错', async () => {
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/papers') && (init?.method ?? 'GET') === 'GET') {
+        return mockResponse({
+          body: successEnvelope({
+            items: [
+              {
+                id: PAPER_ID,
+                title: '剑桥雅思 19 Test 1',
+                sourceLabel: '自编模拟卷 1',
+                licenseStatus: 'LICENSED',
+                skills: [
+                  {
+                    skill: 'READING',
+                    questionCount: 4,
+                    partCount: 1,
+                    durationSeconds: 3600,
+                    attempts: 1,
+                    lastResult: {
+                      correct: 1,
+                      total: 3,
+                      percent: 33,
+                      band: 5,
+                      submittedAt: '2026-12-25T02:00:00Z',
+                      sessionId: SESSION_ID,
+                    },
+                    inProgressSessionId: null,
+                  },
+                ],
+              },
+            ],
+          }),
+        })
+      }
+      if (url.endsWith(`/api/v1/paper-sessions/${SESSION_ID}/result`)) {
+        return mockResponse({ body: successEnvelope(makeResult()) })
+      }
+      if (url.endsWith(`/api/v1/paper-sessions/${SESSION_ID}`)) {
+        return mockResponse({ body: successEnvelope(makeSession()) })
+      }
+      return mockResponse({ status: 404, body: errorEnvelope('NOT_FOUND') })
+    })
+
+    const { wrapper, router } = await mountResult(`/app/papers/${PAPER_ID}/READING/result`)
+
+    expect(wrapper.find('[data-testid="result-no-attempt"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="result-score"]').text()).toBe('1 / 3')
+    expect(router.currentRoute.value.query.sessionId).toBe(SESSION_ID)
+  })
+
+  it('这套卷还没有作答记录时展示友好空态并给出开始练习入口', async () => {
+    stubFetch(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/papers')) {
+        return mockResponse({
+          body: successEnvelope({
+            items: [
+              {
+                id: PAPER_ID,
+                title: '剑桥雅思 19 Test 1',
+                sourceLabel: '自编模拟卷 1',
+                licenseStatus: 'LICENSED',
+                skills: [
+                  {
+                    skill: 'READING',
+                    questionCount: 4,
+                    partCount: 1,
+                    durationSeconds: 3600,
+                    attempts: 0,
+                    lastResult: null,
+                    inProgressSessionId: null,
+                  },
+                ],
+              },
+            ],
+          }),
+        })
+      }
+      return mockResponse({ status: 404, body: errorEnvelope('NOT_FOUND') })
+    })
+
+    const { wrapper } = await mountResult(`/app/papers/${PAPER_ID}/READING/result`)
+
+    const state = wrapper.get('[data-testid="result-no-attempt"]')
+    expect(state.text()).toContain('这套试卷还没有作答记录')
+    expect(state.find('[data-testid="result-start-practice"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="result-error"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('缺少练习记录编号')
+  })
 })

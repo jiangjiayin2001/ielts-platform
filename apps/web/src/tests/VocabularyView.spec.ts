@@ -1,161 +1,199 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ReviewResult, VocabularyItem, VocabularyProgressData } from '../api/types'
+import type {
+  VocabularyLibraryItem,
+  VocabularySettings,
+  VocabularyStatsData,
+  VocabularyStudyItem,
+} from '../api/types'
 import { ERROR_CODES } from '../constants/errorCodes'
 import VocabularyView from '../views/VocabularyView.vue'
 import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
 
-function makeItem(overrides: Partial<VocabularyItem> = {}): VocabularyItem {
+function makeItem(overrides: Partial<VocabularyStudyItem> = {}): VocabularyStudyItem {
   return {
     wordId: 'word-1',
     word: 'benefit',
-    phonetic: '/ˈbenɪfɪt/',
+    phoneticUk: '/ˈbenɪfɪt/',
+    phoneticUs: '/ˈbenɪfɪt/',
     partOfSpeech: 'n.',
     meaningCn: '益处；好处',
     meaningEn: 'an advantage or profit',
     exampleSentence: 'Regular exercise has many benefits.',
     exampleTranslation: '规律运动有很多益处。',
-    tags: 'health',
-    level: 'B2',
-    stage: 0,
-    dueNow: false,
-    favorited: false,
+    topic: 'HEALTH',
+    topicLabel: '健康',
+    cefr: 'B2',
+    collocation: 'bring benefits',
+    illustrationUrl: null,
+    audioUkUrl: null,
+    audioUsUrl: null,
+    isNew: true,
+    dueAt: null,
+    distractors: [
+      { wordId: 'd-1', word: 'climate', meaningCn: '气候' },
+      { wordId: 'd-2', word: 'society', meaningCn: '社会' },
+      { wordId: 'd-3', word: 'economy', meaningCn: '经济' },
+    ],
     ...overrides,
   }
 }
 
-function makeTodayItems(): VocabularyItem[] {
-  return [
-    makeItem(),
-    makeItem({
-      wordId: 'word-2',
-      word: 'climate',
-      phonetic: '/ˈklaɪmət/',
-      partOfSpeech: 'n.',
-      meaningCn: '气候',
-      meaningEn: 'the general weather conditions of an area',
-      exampleSentence: 'Climate change affects every country.',
-      exampleTranslation: '气候变化影响每个国家。',
-      tags: 'environment',
-      level: 'B1',
-    }),
-  ]
-}
-
-function makeProgress(overrides: Partial<VocabularyProgressData> = {}): VocabularyProgressData {
+function makeStats(overrides: Partial<VocabularyStatsData> = {}): VocabularyStatsData {
   return {
-    totalWords: 2,
-    learningCount: 0,
-    masteredCount: 0,
-    dueCount: 0,
-    todayReviewedCount: 0,
+    totalWords: 60,
+    learned: 12,
+    mastered: 4,
+    dueToday: 3,
+    newToday: 2,
+    streakDays: 5,
+    targetRetention: 0.9,
+    newPerDay: 15,
+    byState: { NEW: 48, LEARNING: 4, REVIEW: 8, RELEARNING: 0 },
+    byTopic: [
+      { topic: 'HEALTH', label: '健康', total: 10, mastered: 3 },
+      { topic: 'SOCIETY', label: '社会', total: 8, mastered: 2 },
+    ],
+    heatmap: Array.from({ length: 30 }, (_, index) => ({
+      date: `2026-12-${String(index + 1).padStart(2, '0')}`,
+      count: index % 12,
+    })),
     ...overrides,
   }
 }
 
-interface FavoriteCall {
-  method: string
-  wordId: string
+function makeSettings(overrides: Partial<VocabularySettings> = {}): VocabularySettings {
+  return { newPerDay: 15, targetRetention: 0.9, ...overrides }
 }
 
-interface FetchScenario {
-  items: VocabularyItem[]
-  todayRequests: number
-  reviewBodies: Record<string, unknown>[]
-  reviewedCount: number
-  favoriteCalls: FavoriteCall[]
-  favoriteTotal: number
-  notebookTotal: number
+function makeLibraryItem(overrides: Partial<VocabularyLibraryItem> = {}): VocabularyLibraryItem {
+  return {
+    wordId: 'word-1',
+    word: 'benefit',
+    phoneticUk: '/ˈbenɪfɪt/',
+    phoneticUs: '/ˈbenɪfɪt/',
+    partOfSpeech: 'n.',
+    meaningCn: '益处；好处',
+    meaningEn: 'an advantage or profit',
+    exampleSentence: 'Regular exercise has many benefits.',
+    exampleTranslation: '规律运动有很多益处。',
+    topic: 'HEALTH',
+    topicLabel: '健康',
+    cefr: 'B2',
+    collocation: 'bring benefits',
+    illustrationUrl: null,
+    audioUkUrl: null,
+    audioUsUrl: null,
+    state: 'NEW',
+    stability: 0,
+    mastered: false,
+    ...overrides,
+  }
+}
+
+interface StudyScenario {
+  items: VocabularyStudyItem[]
+  answerBodies: Record<string, unknown>[]
+  settingsBodies: Record<string, unknown>[]
+  queueRequests: number
+  statsRequests: number
+  settings: VocabularySettings
 }
 
 function setupFetch(
-  initialItems: VocabularyItem[] = makeTodayItems(),
-  options: { failFavorite?: boolean } = {},
+  items: VocabularyStudyItem[] = [makeItem()],
+  options: {
+    stats?: VocabularyStatsData
+    settings?: VocabularySettings
+    libraryItems?: VocabularyLibraryItem[]
+    failQueue?: boolean
+  } = {},
 ) {
-  const scenario: FetchScenario = {
-    items: initialItems,
-    todayRequests: 0,
-    reviewBodies: [],
-    reviewedCount: 0,
-    favoriteCalls: [],
-    favoriteTotal: initialItems.filter((item) => item.favorited).length,
-    notebookTotal: initialItems.filter((item) => item.favorited).length,
+  const scenario: StudyScenario = {
+    items,
+    answerBodies: [],
+    settingsBodies: [],
+    queueRequests: 0,
+    statsRequests: 0,
+    settings: options.settings ?? makeSettings(),
   }
   const fetchMock = stubFetch(async (input, init) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    if (url.includes('/api/v1/vocabulary/favorites')) {
-      if (method === 'POST') {
-        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
-        const wordId = String(body.wordId ?? '')
-        scenario.favoriteCalls.push({ method: 'POST', wordId })
-        if (options.failFavorite) {
-          return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
-        }
-        scenario.favoriteTotal += 1
-        return mockResponse({
-          body: successEnvelope({
-            id: 'favorite-1',
-            wordId,
-            note: null,
-            createdAt: '2026-12-25T08:00:00Z',
-          }),
-        })
+    if (url.includes('/api/v1/vocabulary/study/queue')) {
+      scenario.queueRequests += 1
+      if (options.failQueue) {
+        return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
       }
-      if (method === 'DELETE') {
-        const wordId = decodeURIComponent(url.split('/').pop() ?? '')
-        scenario.favoriteCalls.push({ method: 'DELETE', wordId })
-        if (options.failFavorite) {
-          return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
-        }
-        scenario.favoriteTotal = Math.max(0, scenario.favoriteTotal - 1)
-        scenario.notebookTotal = Math.max(0, scenario.notebookTotal - 1)
-        return mockResponse({ status: 204 })
-      }
-      return mockResponse({
-        body: successEnvelope({ items: [], total: scenario.favoriteTotal }),
-      })
-    }
-    if (url.includes('/api/v1/vocabulary/notebook')) {
-      return mockResponse({
-        body: successEnvelope({ items: [], total: scenario.notebookTotal }),
-      })
-    }
-    if (url.includes('/api/v1/vocabulary/today')) {
-      scenario.todayRequests += 1
       return mockResponse({
         body: successEnvelope({
-          items: scenario.items,
-          dueCount: Math.max(0, scenario.items.length - 2),
+          dueCount: 1,
           newCount: scenario.items.length,
-          learnedCount: scenario.reviewedCount,
+          dailyNewLimit: scenario.settings.newPerDay,
+          items: scenario.items,
         }),
       })
     }
-    if (url.includes('/api/v1/vocabulary/progress')) {
-      return mockResponse({
-        body: successEnvelope(makeProgress({ todayReviewedCount: scenario.reviewedCount })),
-      })
-    }
-    if (url.endsWith('/review') && method === 'POST') {
+    if (url.includes('/api/v1/vocabulary/study/answer') && method === 'POST') {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
-      scenario.reviewBodies.push(body)
-      scenario.reviewedCount += 1
-      const result = body.result as ReviewResult
+      scenario.answerBodies.push(body)
       return mockResponse({
         body: successEnvelope({
-          wordId: url.split('/').slice(-2)[0],
-          stage: result === 'KNOWN' ? 1 : 0,
-          nextReviewAt: '2026-12-25T08:00:00Z',
-          correctCount: result === 'KNOWN' ? 1 : 0,
-          wrongCount: result === 'KNOWN' ? 0 : 1,
+          state: 'LEARNING',
+          stability: 3.173,
+          difficulty: 5,
+          intervalDays: 3,
+          dueAt: '2026-12-28T00:00:00Z',
+        }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/stats')) {
+      scenario.statsRequests += 1
+      return mockResponse({
+        body: successEnvelope(
+          options.stats ?? makeStats({ newPerDay: scenario.settings.newPerDay }),
+        ),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/settings')) {
+      if (method === 'PUT') {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+        scenario.settingsBodies.push(body)
+        scenario.settings = {
+          newPerDay: Number(body.newPerDay),
+          targetRetention: Number(body.targetRetention),
+        }
+        return mockResponse({ body: successEnvelope(scenario.settings) })
+      }
+      return mockResponse({ body: successEnvelope(scenario.settings) })
+    }
+    if (url.includes('/api/v1/vocabulary/library')) {
+      const items = options.libraryItems ?? [makeLibraryItem()]
+      return mockResponse({
+        body: successEnvelope({
+          items,
+          page: { page: 0, size: 20, totalElements: items.length, totalPages: 1 },
+        }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/favorites') && method === 'POST') {
+      return mockResponse({
+        body: successEnvelope({
+          id: 'favorite-1',
+          wordId: 'word-1',
+          note: null,
+          createdAt: '2026-12-25T08:00:00Z',
         }),
       })
     }
     return mockResponse({ status: 404, body: { error: { code: 'NOT_FOUND' } } })
   })
   return { fetchMock, scenario }
+}
+
+function stubRandom(value: number): void {
+  vi.spyOn(Math, 'random').mockReturnValue(value)
 }
 
 enableAutoUnmount(afterEach)
@@ -165,170 +203,179 @@ const mountView = () =>
     global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
   })
 
-describe('背单词页 VocabularyView', () => {
+describe('今日学习页 VocabularyView', () => {
   beforeEach(() => {
     window.localStorage.clear()
   })
 
   afterEach(() => {
     window.localStorage.clear()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
-  it('显示释义 → 点认识 → 进度前进到下一个单词', async () => {
-    const { fetchMock, scenario } = setupFetch()
+  it('看义选词模式：选答案出反馈，点评分触发 study/answer 并自动进入下一张', async () => {
+    stubRandom(0)
+    const items = [makeItem(), makeItem({ wordId: 'word-2', word: 'climate', meaningCn: '气候' })]
+    const { scenario } = setupFetch(items)
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="word-text"]').text()).toBe('benefit')
-    expect(wrapper.get('[data-testid="vocab-progress"]').text()).toContain('第 1 / 2')
-    expect(wrapper.get('[data-testid="stat-today"]').text()).toBe('0')
-    expect(wrapper.findAll('[data-testid="word-details"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="study-meaning-cn"]').text()).toContain('益处；好处')
+    expect(wrapper.findAll('.study-option')).toHaveLength(4)
+    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(0)
 
-    await wrapper.get('[data-testid="reveal-button"]').trigger('click')
-    expect(wrapper.get('[data-testid="word-details"]').text()).toContain('益处；好处')
-    expect(wrapper.get('[data-testid="word-meaning-en"]').text()).toContain('an advantage')
-    expect(wrapper.get('[data-testid="word-example"]').text()).toContain(
-      'Regular exercise has many benefits.',
-    )
-    expect(wrapper.get('[data-testid="word-example-translation"]').text()).toContain(
-      '规律运动有很多益处。',
-    )
+    await wrapper.get('[data-testid="study-choice-word-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
+    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(1)
 
-    await wrapper.get('[data-testid="review-known"]').trigger('click')
+    await wrapper.get('[data-testid="rating-GOOD"]').trigger('click')
     await flushPromises()
 
-    const reviewCall = fetchMock.mock.calls.find(
-      ([input, init]) => init?.method === 'POST' && String(input).includes('/review'),
-    )
-    expect(reviewCall).toBeTruthy()
-    expect(String(reviewCall?.[0])).toContain('/api/v1/vocabulary/word-1/review')
-    expect(scenario.reviewBodies).toEqual([{ result: 'KNOWN' }])
-    expect(wrapper.get('[data-testid="word-text"]').text()).toBe('climate')
-    expect(wrapper.get('[data-testid="vocab-progress"]').text()).toContain('第 2 / 2')
-    expect(wrapper.findAll('[data-testid="word-details"]')).toHaveLength(0)
-    expect(wrapper.get('[data-testid="stat-today"]').text()).toBe('1')
+    expect(scenario.answerBodies).toHaveLength(1)
+    expect(scenario.answerBodies[0]).toMatchObject({
+      wordId: 'word-1',
+      rating: 'GOOD',
+      mode: 'MEANING_CHOICE',
+    })
+    expect(wrapper.get('[data-testid="study-counter"]').text()).toContain('第 2 / 2 张')
   })
 
-  it('空格显示释义，数字键 1 对应认识', async () => {
-    const { scenario } = setupFetch()
+  it('听音辨词模式：有音频时显示喇叭按钮与 audio 元素', async () => {
+    stubRandom(0.3)
+    const { scenario } = setupFetch([
+      makeItem({ audioUkUrl: '/audio/benefit-uk.mp3', audioUsUrl: '/audio/benefit-us.mp3' }),
+    ])
     const wrapper = mountView()
     await flushPromises()
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))
-    await flushPromises()
-    expect(wrapper.get('[data-testid="word-details"]').text()).toContain('益处；好处')
+    expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-speak"]')).toHaveLength(1)
+    expect(wrapper.find('audio').attributes('src')).toBe('/audio/benefit-uk.mp3')
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1' }))
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答错了')
+    await wrapper.get('[data-testid="rating-AGAIN"]').trigger('click')
     await flushPromises()
-    expect(scenario.reviewBodies).toEqual([{ result: 'KNOWN' }])
-    expect(wrapper.get('[data-testid="word-text"]').text()).toBe('climate')
+
+    expect(scenario.answerBodies[0]).toMatchObject({
+      wordId: 'word-1',
+      rating: 'AGAIN',
+      mode: 'LISTEN_CHOICE',
+    })
   })
 
-  it('一批背完后显示完成态，点再来一组重新拉取今日单词', async () => {
+  it('拼写模式：显示中文释义和首字母提示，检查后显示对错并评分', async () => {
+    stubRandom(0.3)
     const { scenario } = setupFetch([makeItem()])
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.get('[data-testid="reveal-button"]').trigger('click')
-    await wrapper.get('[data-testid="review-forgot"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-spelling"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toBe('b______')
+
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    expect(wrapper.get('[data-testid="study-feedback"]').text()).toContain('答对了')
+
+    await wrapper.get('[data-testid="rating-HARD"]').trigger('click')
+    await flushPromises()
+    expect(scenario.answerBodies[0]).toMatchObject({
+      wordId: 'word-1',
+      rating: 'HARD',
+      mode: 'SPELLING',
+    })
+  })
+
+  it('单词卡模式：翻面前不显示评分，翻面后展示释义、例句与搭配', async () => {
+    stubRandom(0.6)
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
     await flushPromises()
 
-    expect(scenario.reviewBodies).toEqual([{ result: 'FORGOT' }])
-    expect(wrapper.get('[data-testid="vocab-finished"]').text()).toContain('今日已背完，明天再来')
-    expect(wrapper.findAll('[data-testid="vocab-progress"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="study-word"]').text()).toBe('benefit')
+    expect(wrapper.findAll('[data-testid="study-ratings"]')).toHaveLength(0)
 
-    const requestsBefore = scenario.todayRequests
-    await wrapper.get('[data-testid="vocab-next-batch"]').trigger('click')
+    await wrapper.get('[data-testid="study-reveal"]').trigger('click')
+    const back = wrapper.get('[data-testid="study-flashcard-back"]')
+    expect(back.text()).toContain('益处；好处')
+    expect(back.text()).toContain('bring benefits')
+    expect(back.text()).toContain('Regular exercise has many benefits.')
+
+    await wrapper.get('[data-testid="rating-EASY"]').trigger('click')
+    await flushPromises()
+    expect(scenario.answerBodies[0]).toMatchObject({
+      wordId: 'word-1',
+      rating: 'EASY',
+      mode: 'FLASHCARD',
+    })
+  })
+
+  it('没有音频的单词不会出现听音模式', async () => {
+    stubRandom(0.3)
+    setupFetch([makeItem({ audioUkUrl: null, audioUsUrl: null })])
+    const wrapper = mountView()
     await flushPromises()
 
-    expect(scenario.todayRequests).toBe(requestsBefore + 1)
-    expect(wrapper.get('[data-testid="word-text"]').text()).toBe('benefit')
+    expect(wrapper.findAll('[data-testid="study-listen-choice"]')).toHaveLength(0)
+    expect(wrapper.findAll('audio')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-spelling"]')).toHaveLength(1)
+  })
+
+  it('队列空时显示完成页、今日答对率和生词本/词库入口', async () => {
+    setupFetch([])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const finished = wrapper.get('[data-testid="study-finished"]')
+    expect(finished.text()).toContain('今日任务完成，明天再来')
+    expect(wrapper.get('[data-testid="study-accuracy"]').text()).toContain('今日答对率 0%')
+    expect(wrapper.findAll('[data-testid="study-notebook-link"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-finished-library-link"]')).toHaveLength(1)
+  })
+
+  it('展示学习统计：四个数字、30 天热力图和话题掌握条', async () => {
+    setupFetch([makeItem()], { stats: makeStats() })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="stat-learned"]').text()).toBe('12')
+    expect(wrapper.get('[data-testid="stat-mastered"]').text()).toBe('4')
+    expect(wrapper.get('[data-testid="stat-due"]').text()).toBe('3')
+    expect(wrapper.get('[data-testid="stat-streak"]').text()).toBe('5')
+    expect(wrapper.findAll('.heatmap__cell')).toHaveLength(30)
+    const topicPanel = wrapper.get('[data-testid="stats-topic-bars"]')
+    expect(topicPanel.text()).toContain('健康')
+    expect(topicPanel.text()).toContain('3 / 10')
+  })
+
+  it('设置弹窗可以修改每日新词数量与目标记忆率', async () => {
+    const { scenario } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-settings-open"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-settings-dialog"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="study-settings-new-per-day"]').setValue(20)
+    await wrapper.get('[data-testid="study-settings-retention"]').setValue(0.85)
+    await wrapper.get('[data-testid="study-settings-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(scenario.settingsBodies).toHaveLength(1)
+    expect(scenario.settingsBodies[0]).toEqual({ newPerDay: 20, targetRetention: 0.85 })
+    expect(wrapper.findAll('[data-testid="study-settings-dialog"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain('目标 20')
   })
 
   it('加载失败时显示中文错误与重试按钮', async () => {
-    stubFetch(async () =>
-      mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) }),
-    )
+    setupFetch([makeItem()], { failQueue: true })
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="vocab-error"]').text()).toContain('服务暂时不可用')
-    expect(wrapper.findAll('[data-testid="vocab-retry"]')).toHaveLength(1)
-  })
-
-  it('星标点击即时切换收藏状态，再点一次取消收藏', async () => {
-    const { scenario } = setupFetch()
-    const wrapper = mountView()
-    await flushPromises()
-
-    const toggle = wrapper.get('[data-testid="favorite-toggle"]')
-    expect(toggle.attributes('aria-pressed')).toBe('false')
-    expect(toggle.text()).toContain('收藏')
-    expect(toggle.text()).not.toContain('已收藏')
-
-    await toggle.trigger('click')
-    await flushPromises()
-
-    expect(scenario.favoriteCalls).toEqual([{ method: 'POST', wordId: 'word-1' }])
-    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-testid="favorite-toggle"]').text()).toContain('已收藏')
-    expect(wrapper.get('[data-testid="vocab-notebook-link"]').text()).toContain('已收藏 1 个')
-
-    await wrapper.get('[data-testid="favorite-toggle"]').trigger('click')
-    await flushPromises()
-
-    expect(scenario.favoriteCalls).toEqual([
-      { method: 'POST', wordId: 'word-1' },
-      { method: 'DELETE', wordId: 'word-1' },
-    ])
-    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('false')
-  })
-
-  it('收藏失败时回滚星标状态并提示错误', async () => {
-    const { scenario } = setupFetch(makeTodayItems(), { failFavorite: true })
-    const wrapper = mountView()
-    await flushPromises()
-
-    await wrapper.get('[data-testid="favorite-toggle"]').trigger('click')
-    await flushPromises()
-
-    expect(scenario.favoriteCalls).toEqual([{ method: 'POST', wordId: 'word-1' }])
-    expect(wrapper.get('[data-testid="favorite-toggle"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.get('[data-testid="favorite-toggle"]').text()).not.toContain('已收藏')
-    expect(wrapper.get('[data-testid="vocab-action-error"]').text()).toContain('服务暂时不可用')
-  })
-
-  it('浏览器不支持朗读时隐藏朗读按钮', async () => {
-    vi.stubGlobal('speechSynthesis', undefined)
-    vi.stubGlobal('SpeechSynthesisUtterance', undefined)
-    setupFetch()
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(wrapper.findAll('[data-testid="speak-button"]')).toHaveLength(0)
-  })
-
-  it('浏览器支持朗读时点击朗读按钮以英文朗读当前单词', async () => {
-    const speak = vi.fn()
-    const cancel = vi.fn()
-    class FakeUtterance {
-      lang = ''
-      rate = 1
-      constructor(readonly text: string) {}
-    }
-    vi.stubGlobal('speechSynthesis', { speak, cancel })
-    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
-    setupFetch()
-    const wrapper = mountView()
-    await flushPromises()
-
-    await wrapper.get('[data-testid="speak-button"]').trigger('click')
-
-    expect(speak).toHaveBeenCalledTimes(1)
-    const utterance = speak.mock.calls[0][0] as FakeUtterance
-    expect(utterance.text).toBe('benefit')
-    expect(utterance.lang).toBe('en-US')
-    expect(utterance.rate).toBe(0.9)
+    expect(wrapper.get('[data-testid="study-error"]').text()).toContain('服务暂时不可用')
+    expect(wrapper.findAll('[data-testid="study-retry"]')).toHaveLength(1)
   })
 })

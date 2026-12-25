@@ -31,6 +31,7 @@ import {
 } from '../constants/papersAdmin'
 import { describeQuestionRequest, validateAdminPaperQuestionBatch } from '../utils/adminPaperBatch'
 import AppButton from './AppButton.vue'
+import AppFileUpload from './AppFileUpload.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -60,7 +61,6 @@ const titleId = useId()
 const levelId = useId()
 const instructionsId = useId()
 const passageId = useId()
-const audioId = useId()
 const durationId = useId()
 const questionNumberId = useId()
 const questionTypeId = useId()
@@ -615,23 +615,14 @@ function closeDialog(): void {
           class="dialog-field"
           :class="{ 'app-field--invalid': Boolean(fieldError('audioUrl')) }"
         >
-          <label class="app-field__label" :for="audioId">
-            {{ ADMIN_PAPER_TEXT.partAudioUrl }}
-          </label>
-          <input
-            :id="audioId"
+          <AppFileUpload
             v-model="audioUrl"
-            class="app-field__input"
-            type="text"
-            name="audioUrl"
-            :maxlength="ADMIN_PART_AUDIO_URL_MAX_LENGTH"
-            :placeholder="ADMIN_PAPER_TEXT.partAudioUrlPlaceholder"
+            kind="AUDIO"
+            :label="ADMIN_PAPER_TEXT.partAudioUrl"
+            :error="fieldError('audioUrl')"
             data-testid="part-audio-url"
-            @input="clearLocalError('audioUrl')"
+            @update:model-value="clearLocalError('audioUrl')"
           />
-          <p v-if="fieldError('audioUrl')" class="app-field__error" role="alert">
-            {{ fieldError('audioUrl') }}
-          </p>
         </div>
 
         <div

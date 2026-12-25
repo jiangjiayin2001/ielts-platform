@@ -36,61 +36,69 @@ export const SKILL_GOAL_FIELDS: Record<
 }
 
 export const DASHBOARD_TEXT = {
-  countdownEmpty: '设置目标后这里会显示考试倒计时',
-  countdownLink: '去设置',
-  countdownDays: (days: number) =>
-    days >= 0 ? `距离考试还有 ${days} 天` : `考试日期已过去 ${Math.abs(days)} 天`,
-  countdownLabel: '考试倒计时',
+  greetingMorning: '早上好',
+  greetingAfternoon: '下午好',
+  greetingEvening: '晚上好',
+  greetingFallbackName: '同学',
+  goalHintSet: (target: string, examDate: string) => `目标分 ${target} · 考试日期 ${examDate}`,
+  goalHintEmpty: '还没设学习目标',
+  todayTitle: '今日学习',
+  todayPracticeLabel: '今日练习',
+  todayDoneLabel: '今日完成题数',
+  todayStreakLabel: '连续学习天数',
+  todayCount: (count: number) => `${count} 题`,
+  planTitle: '学习计划',
+  planDesc: '设定目标分、考试日期和每周学习时长',
+  planGo: '去设置 ›',
+  planView: '查看计划 ›',
+  skillTitle: '四科技能',
+  skillPracticeAction: '去练习',
+  noAccuracy: '还没有可判分的作答',
+  subjectiveNoScore: '主观题，无自动判分',
+  notSet: '未设置',
   noPaperBand: '还没有整卷成绩',
   noSkillScore: '还没有成绩',
-  subjectiveNoScore: '主观题，无自动判分',
-  noAccuracy: '还没有可判分的作答',
-  notSet: '未设置',
-  noDiff: '—',
   metTarget: '已达标',
   gapToTarget: (diff: number) => `还差 ${diff.toFixed(1)}`,
-  tasksTitle: '今日任务',
-  vocabTask: '背单词',
-  vocabDetail: (reviewed: number, target: number) => `已背 ${reviewed} / ${target}`,
-  vocabAction: '去背单词',
-  practiceTask: '做一套题',
-  practiceDetail: (answered: number) => `今日已作答 ${answered} 题`,
-  practicePending: '今天还没做题',
-  practiceAction: '去真题模拟',
-  writingTask: '写作提交',
-  writingDone: '今天已提交写作',
-  writingPending: '今天还没提交写作',
-  speakingTask: '口语提交',
-  speakingDone: '今天已提交口语',
-  speakingPending: '今天还没提交口语',
-  practiceLink: '去练习',
-  goalProgressTitle: '目标进度',
-  overallGoalLabel: '总分目标',
-  latestBandLabel: '最近一次整卷预估 Band',
-  bandDisclaimer: '练习参考，非官方',
-  goalTableSkill: '技能',
-  goalTableTarget: '目标',
-  goalTableRecent: '最近',
-  goalTableDiff: '差值',
-  skillStatsTitle: '四科统计',
   statAnswered: (count: number) => `作答 ${count} 题`,
   statSubmitted: (count: number) => (count > 0 ? `已提交 ${count} 套` : '还没提交过'),
   statAccuracy: (accuracy: number) => `正确率 ${Math.round(accuracy * 100)}%`,
-  recentTitle: '最近记录',
-  recentEmpty: '还没有练习记录',
+  recentTitle: '最近练习',
+  recentEmpty: '还没有练习记录，去真题模拟开始第一次',
+  recentEmptyAction: '去真题模拟',
   recentDrillTag: '题型精练',
   recentPending: '待评分',
   recentScore: (correct: number, total: number) => `${correct} / ${total} 题`,
-  overallTitle: '学习总览',
-  papersCompleted: (count: number) => `已完成整卷 ${count} 套`,
-  totalAnswered: (count: number) => `累计作答 ${count} 题`,
-  correctRate: (rate: number | null) =>
-    rate === null ? '还没有可判分的作答' : `可判分题目正确率 ${Math.round(rate * 100)}%`,
+  accountTitle: '账号',
+  accountEmail: '邮箱',
+  accountRole: '角色',
+  accountCreatedAt: '注册时间',
+  accountTimezone: '时区',
+  changePassword: '修改密码',
+  logout: '退出登录',
   unavailable: '暂时取不到数据，可稍后刷新',
   retry: '重试',
   loading: '加载中…',
-  accountTitle: '我的账号',
 } as const
+
+/** 今日日期（本地时区），例如「2026年12月25日星期五」。 */
+export function formatTodayDate(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }).formatToParts(date)
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? ''
+  return `${part('year')}年${part('month')}${part('day')}${part('weekday')}`
+}
+
+/** 按本地时间给出问候语，例如 08:00 →「早上好」。 */
+export function greetingLabel(hour: number): string {
+  if (hour < 12) return DASHBOARD_TEXT.greetingMorning
+  if (hour < 18) return DASHBOARD_TEXT.greetingAfternoon
+  return DASHBOARD_TEXT.greetingEvening
+}
 
 export function formatGoalScore(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return DASHBOARD_TEXT.notSet

@@ -199,7 +199,7 @@ export const ADMIN_PRACTICE_TEXT = {
   shortAnswerRequired: '请填写正确答案',
   shortAnswerTooLong: '正确答案不能超过 500 字',
   explanationTooLong: '解析不能超过 2000 个字',
-  audioUrlLabel: '听力音频地址（可选）',
+  audioUrlLabel: '听力音频（上传文件）',
   audioUrlPlaceholder: '例如 /audio/listening-sample.wav',
   audioUrlTooLong: '音频地址不能超过 512 个字符',
   audioUrlHint: '只填仓库内自制音频的相对地址，不在这里上传音频文件',

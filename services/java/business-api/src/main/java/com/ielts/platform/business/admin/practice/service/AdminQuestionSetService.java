@@ -5,11 +5,16 @@ import com.ielts.platform.business.admin.domain.LikePattern;
 import com.ielts.platform.business.admin.practice.domain.AdminPracticeErrorCodes;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetLevel;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetListRow;
+import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetWriteRow;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionBody;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionCreatedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetItemDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetLibraryDetailDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetPagedDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetQuestionBriefDto;
+import com.ielts.platform.business.admin.practice.dto.CreateQuestionSetWithQuestionsRequest;
 import com.ielts.platform.business.admin.practice.dto.PatchAdminQuestionSetRequest;
 import com.ielts.platform.business.admin.practice.repository.AdminQuestionSetRepository;
 import com.ielts.platform.business.identity.domain.AuditEntry;
@@ -19,20 +24,30 @@ import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.practice.cache.QuestionSetCache;
 import com.ielts.platform.business.practice.domain.PracticeSkill;
+import com.ielts.platform.business.practice.domain.QuestionAnswer;
+import com.ielts.platform.business.practice.domain.QuestionContent;
+import com.ielts.platform.business.practice.domain.QuestionExplanation;
+import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
 import com.ielts.platform.business.practice.domain.QuestionTypeLabels;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -50,6 +65,10 @@ public class AdminQuestionSetService {
 
     public static final String ACTION_QUESTION_SET_UPDATE = "ADMIN_QUESTION_SET_UPDATE";
     public static final String ACTION_QUESTION_SET_DELETE = "ADMIN_QUESTION_SET_DELETE";
+    public static final String ACTION_QUESTION_SET_CREATE = "ADMIN_QUESTION_SET_CREATE";
+    public static final String ACTION_QUESTION_CREATE = "ADMIN_QUESTION_CREATE";
+    public static final String ACTION_QUESTION_UPDATE = "ADMIN_QUESTION_UPDATE";
+    public static final String ACTION_QUESTION_DELETE = "ADMIN_QUESTION_DELETE";
 
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
@@ -66,6 +85,9 @@ public class AdminQuestionSetService {
     private static final int MAX_PASSAGE_TEXT_LENGTH = 20000;
     private static final int MAX_SOURCE_LABEL_LENGTH = 64;
     private static final int MAX_AUDIO_URL_LENGTH = 512;
+    private static final int MAX_CREATE_TITLE_LENGTH = 200;
+    private static final int MAX_DURATION_SECONDS = 86_400;
+    private static final int MAX_QUESTIONS_PER_SET = 200;
     private static final int MAX_INSTRUCTIONS_PREVIEW_LENGTH = 80;
     private static final int MAX_PROMPT_PREVIEW_LENGTH = 60;
     private static final DateTimeFormatter UTC_SECONDS =
@@ -74,15 +96,29 @@ public class AdminQuestionSetService {
     private final AdminQuestionSetRepository repository;
     private final AuditLogRepository auditLogRepository;
     private final QuestionSetCache questionSetCache;
+    private final QuestionPayloadCodec payloadCodec;
+    private final QuestionShapeValidator shapeValidator;
 
     public AdminQuestionSetService(
             AdminQuestionSetRepository repository,
             AuditLogRepository auditLogRepository,
             QuestionSetCache questionSetCache
     ) {
+        this(repository, auditLogRepository, questionSetCache, new ObjectMapper());
+    }
+
+    @Autowired
+    public AdminQuestionSetService(
+            AdminQuestionSetRepository repository,
+            AuditLogRepository auditLogRepository,
+            QuestionSetCache questionSetCache,
+            ObjectMapper objectMapper
+    ) {
         this.repository = repository;
         this.auditLogRepository = auditLogRepository;
         this.questionSetCache = questionSetCache;
+        this.payloadCodec = new QuestionPayloadCodec(objectMapper);
+        this.shapeValidator = new QuestionShapeValidator(objectMapper);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -151,6 +187,168 @@ public class AdminQuestionSetService {
                 row.questionCount(),
                 formatUtc(row.updatedAt()),
                 questions);
+    }
+
+    /** T58: create a standalone library set with optional inline questions. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionSetLibraryDetailDto createQuestionSet(
+            CreateQuestionSetWithQuestionsRequest request,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        if (request == null) {
+            throw AuthException.validation("request", "请求不能为空");
+        }
+        PracticeSkill skill = requireCreateSkill(request.skill());
+        String title = requireCreateTitle(request.title());
+        String level = resolveCreateLevel(request.level());
+        String instructions = normalizeOptionalText(request.instructions(), "instructions", MAX_INSTRUCTIONS_LENGTH);
+        String passageText = optionalMultilineText(request.passageText());
+        String audioUrl = normalizeOptionalText(request.audioUrl(), "audioUrl", MAX_AUDIO_URL_LENGTH);
+        Integer durationSeconds = normalizeDuration(request.durationSeconds());
+        String scene = normalizeOptionalText(request.topic(), "topic", MAX_SCENE_LENGTH);
+        List<PreparedSetQuestion> prepared = prepareSetQuestions(request.questions());
+
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        AdminQuestionSetWriteRow row = new AdminQuestionSetWriteRow(
+                id, title, skill, level, audioUrl, instructions, passageText,
+                durationSeconds, scene, null, now);
+        repository.createQuestionSet(row);
+        for (PreparedSetQuestion question : prepared) {
+            repository.createQuestion(id, question.toRow(), now);
+        }
+        recordAudit(ACTION_QUESTION_SET_CREATE, actorUserId, clientIp, id, List.of());
+        questionSetCache.evict();
+        return toCreatedDetail(row, prepared);
+    }
+
+    /** T58: append one question to a standalone library set; blank number appends last. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionCreatedDto addQuestion(
+            String rawQuestionSetId,
+            AdminQuestionBody body,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");
+        repository.findQuestionSet(questionSetId)
+                .orElseThrow(AdminQuestionSetService::questionSetNotFound);
+        PreparedSetQuestion prepared = prepareSetQuestion(body);
+        List<QuestionRow> existing = repository.findQuestions(questionSetId);
+        int number;
+        if (body.number() == null) {
+            number = existing.stream().mapToInt(QuestionRow::seq).max().orElse(0) + 1;
+        } else {
+            number = requirePositiveNumber(body.number());
+            boolean duplicate = existing.stream().anyMatch(question -> question.seq() == number);
+            if (duplicate) {
+                throw numberDuplicated();
+            }
+        }
+        QuestionRow row = prepared.withNumber(number).toRow();
+        repository.createQuestion(questionSetId, row, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        repository.touchQuestionSet(questionSetId, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        recordAudit(ACTION_QUESTION_CREATE, actorUserId, clientIp, questionSetId, List.of());
+        questionSetCache.evict();
+        return toCreatedQuestion(row, number);
+    }
+
+    /** T58: edit one question of a library set (number/content/answer/explanation/type). */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionCreatedDto updateQuestion(
+            String rawQuestionSetId,
+            String rawQuestionId,
+            AdminQuestionBody body,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        if (body == null) {
+            throw AuthException.validation("request", "请求不能为空");
+        }
+        repository.findQuestionSet(questionSetId)
+                .orElseThrow(AdminQuestionSetService::questionSetNotFound);
+        QuestionRow existing = repository.findQuestion(questionSetId, questionId)
+                .orElseThrow(AdminQuestionSetService::questionNotFound);
+
+        QuestionType type = body.type() == null || body.type().isBlank()
+                ? existing.type()
+                : parseQuestionType(body.type());
+        QuestionContent content = body.content() != null
+                ? body.content()
+                : payloadCodec.readContent(existing.contentJson());
+        QuestionAnswer answer = body.answer() != null
+                ? body.answer()
+                : payloadCodec.readAnswer(existing.answerJson());
+        boolean explicitPayload = body.content() != null || body.answer() != null
+                || body.type() != null || body.explanation() != null;
+        QuestionExplanation explanation = explicitPayload
+                ? body.explanation()
+                : payloadCodec.readExplanation(existing.explanationJson());
+        QuestionShapeValidator.ValidatedQuestion validated =
+                shapeValidator.validate(type, content, answer, explanation);
+
+        int seq = existing.seq();
+        if (body.number() != null) {
+            int nextSeq = requirePositiveNumber(body.number());
+            if (nextSeq != existing.seq()) {
+                List<QuestionRow> all = repository.findQuestions(questionSetId);
+                boolean duplicate = all.stream()
+                        .anyMatch(question -> !question.id().equals(questionId) && question.seq() == nextSeq);
+                if (duplicate) {
+                    throw numberDuplicated();
+                }
+            }
+            seq = nextSeq;
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        repository.updateQuestion(
+                questionSetId, questionId, validated.type(), validated.contentJson(),
+                validated.answerJson(), validated.explanationJson(), seq, now);
+        recordAudit(ACTION_QUESTION_UPDATE, actorUserId, clientIp, questionSetId, List.of());
+        questionSetCache.evict();
+        QuestionRow saved = new QuestionRow(
+                questionId, seq, validated.type(), validated.contentJson(),
+                validated.answerJson(), validated.explanationJson());
+        return toCreatedQuestion(saved, seq);
+    }
+
+    /** T58: delete one question and compact the remaining seq values into 1..n. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionDeletedDto deleteQuestion(
+            String rawQuestionSetId,
+            String rawQuestionId,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        repository.findQuestionSet(questionSetId)
+                .orElseThrow(AdminQuestionSetService::questionSetNotFound);
+        List<QuestionRow> questions = repository.findQuestions(questionSetId);
+        QuestionRow target = questions.stream()
+                .filter(question -> question.id().equals(questionId))
+                .findFirst()
+                .orElseThrow(AdminQuestionSetService::questionNotFound);
+        int maxSeq = questions.stream().mapToInt(QuestionRow::seq).max().orElse(target.seq());
+        try {
+            repository.deleteQuestion(questionSetId, questionId);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw AdminException.of(HttpStatus.CONFLICT,
+                    AdminPracticeErrorCodes.QUESTION_IN_USE,
+                    AdminPracticeErrorCodes.MESSAGE_QUESTION_IN_USE);
+        }
+        repository.compactSeqsAfterDelete(questionSetId, target.seq(), maxSeq + 1);
+        repository.touchQuestionSet(questionSetId, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        recordAudit(ACTION_QUESTION_DELETE, actorUserId, clientIp, questionSetId, List.of());
+        questionSetCache.evict();
+        return new AdminQuestionDeletedDto(true);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -280,6 +478,213 @@ public class AdminQuestionSetService {
         recordAudit(ACTION_QUESTION_SET_DELETE, actorUserId, clientIp, questionSetId, List.of());
         questionSetCache.evict();
         return new AdminQuestionSetDeletedDto(true);
+    }
+
+    private static AdminException questionNotFound() {
+        return AdminException.of(HttpStatus.NOT_FOUND,
+                AdminPracticeErrorCodes.QUESTION_NOT_FOUND,
+                AdminPracticeErrorCodes.MESSAGE_QUESTION_NOT_FOUND);
+    }
+
+    private static AdminException numberDuplicated() {
+        return AdminException.of(HttpStatus.BAD_REQUEST,
+                AdminPracticeErrorCodes.PAPER_QUESTION_NUMBER_DUPLICATED,
+                AdminPracticeErrorCodes.MESSAGE_PAPER_QUESTION_NUMBER_DUPLICATED);
+    }
+
+    private List<PreparedSetQuestion> prepareSetQuestions(List<AdminQuestionBody> rawQuestions) {
+        if (rawQuestions == null || rawQuestions.isEmpty()) {
+            return List.of();
+        }
+        if (rawQuestions.size() > MAX_QUESTIONS_PER_SET) {
+            throw AuthException.validation("questions", "题目数量不能超过 200 道");
+        }
+        Set<Integer> used = new HashSet<>();
+        List<PreparedSetQuestion> prepared = new ArrayList<>(rawQuestions.size());
+        int next = 1;
+        for (AdminQuestionBody body : rawQuestions) {
+            if (body == null) {
+                throw AuthException.validation("questions", "题目不能为空");
+            }
+            int number;
+            if (body.number() == null) {
+                while (used.contains(next)) {
+                    next++;
+                }
+                number = next;
+                used.add(number);
+                next++;
+            } else {
+                number = requirePositiveNumber(body.number());
+                if (!used.add(number)) {
+                    throw numberDuplicated();
+                }
+            }
+            prepared.add(prepareSetQuestion(body).withNumber(number));
+        }
+        return prepared;
+    }
+
+    private PreparedSetQuestion prepareSetQuestion(AdminQuestionBody body) {
+        if (body == null) {
+            throw AuthException.validation("questions", "题目不能为空");
+        }
+        QuestionType type = parseQuestionType(body.type());
+        QuestionShapeValidator.ValidatedQuestion validated =
+                shapeValidator.validate(type, body.content(), body.answer(), body.explanation());
+        return new PreparedSetQuestion(
+                UUID.randomUUID(),
+                0,
+                validated.type(),
+                validated.content(),
+                validated.answer(),
+                validated.explanation(),
+                validated.contentJson(),
+                validated.answerJson(),
+                validated.explanationJson());
+    }
+
+    private static QuestionType parseQuestionType(String rawType) {
+        String value = trimToNull(rawType);
+        if (value == null) {
+            throw AuthException.validation("type", "题型不能为空");
+        }
+        try {
+            return QuestionType.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("type", "题型不受支持");
+        }
+    }
+
+    private static int requirePositiveNumber(Integer rawNumber) {
+        if (rawNumber == null || rawNumber < 1) {
+            throw AuthException.validation("number", "题号必须是大于等于 1 的整数");
+        }
+        return rawNumber;
+    }
+
+    private static PracticeSkill requireCreateSkill(String rawSkill) {
+        String value = trimToNull(rawSkill);
+        if (value == null) {
+            throw AuthException.validation("skill", "技能不能为空");
+        }
+        try {
+            return PracticeSkill.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("skill", "技能只能是 LISTENING、READING、WRITING 或 SPEAKING");
+        }
+    }
+
+    private static String requireCreateTitle(String rawTitle) {
+        String title = trimToNull(rawTitle);
+        if (title == null) {
+            throw AuthException.validation("title", "标题不能为空");
+        }
+        if (title.length() > MAX_CREATE_TITLE_LENGTH) {
+            throw AuthException.validation("title", "标题不能超过 200 个字");
+        }
+        return title;
+    }
+
+    private static String resolveCreateLevel(String rawLevel) {
+        String value = trimToNull(rawLevel);
+        if (value == null) {
+            return AdminQuestionSetLevel.B1.name();
+        }
+        try {
+            return AdminQuestionSetLevel.valueOf(value).name();
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("level",
+                    "等级必须是 " + AdminQuestionSetLevel.allowedValues() + " 之一");
+        }
+    }
+
+    private static Integer normalizeDuration(Integer rawDuration) {
+        if (rawDuration == null) {
+            return null;
+        }
+        if (rawDuration < 0 || rawDuration > MAX_DURATION_SECONDS) {
+            throw AuthException.validation("durationSeconds", "时长必须在 0 到 86400 秒之间");
+        }
+        return rawDuration;
+    }
+
+    private static String optionalMultilineText(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String stripped = raw.strip();
+        if (stripped.isEmpty()) {
+            return null;
+        }
+        if (stripped.length() > MAX_PASSAGE_TEXT_LENGTH) {
+            throw AuthException.validation("passageText", "阅读原文不能超过 20000 个字");
+        }
+        return stripped;
+    }
+
+    private static AdminQuestionSetLibraryDetailDto toCreatedDetail(
+            AdminQuestionSetWriteRow row,
+            List<PreparedSetQuestion> prepared
+    ) {
+        List<AdminQuestionSetQuestionBriefDto> briefs = prepared.stream()
+                .map(question -> new AdminQuestionSetQuestionBriefDto(
+                        question.number(),
+                        question.type().name(),
+                        QuestionTypeLabels.labelOf(question.type()),
+                        truncate(question.content().prompt(), MAX_PROMPT_PREVIEW_LENGTH)))
+                .toList();
+        return new AdminQuestionSetLibraryDetailDto(
+                row.id().toString(),
+                row.title(),
+                row.skill().name(),
+                row.level(),
+                null,
+                row.instructions(),
+                row.passageText(),
+                row.audioUrl(),
+                row.scene(),
+                null,
+                true,
+                0,
+                row.sourceLabel(),
+                null,
+                prepared.size(),
+                formatUtc(row.createdAt()),
+                briefs);
+    }
+
+    private AdminQuestionCreatedDto toCreatedQuestion(QuestionRow row, int number) {
+        return new AdminQuestionCreatedDto(
+                row.id().toString(),
+                number,
+                row.seq(),
+                row.type().name(),
+                payloadCodec.readContent(row.contentJson()),
+                payloadCodec.readAnswer(row.answerJson()),
+                payloadCodec.readExplanation(row.explanationJson()));
+    }
+
+    private record PreparedSetQuestion(
+            UUID id,
+            int number,
+            QuestionType type,
+            QuestionContent content,
+            QuestionAnswer answer,
+            QuestionExplanation explanation,
+            String contentJson,
+            String answerJson,
+            String explanationJson
+    ) {
+        private QuestionRow toRow() {
+            return new QuestionRow(id, number, type, contentJson, answerJson, explanationJson);
+        }
+
+        private PreparedSetQuestion withNumber(int newNumber) {
+            return new PreparedSetQuestion(
+                    id, newNumber, type, content, answer, explanation,
+                    contentJson, answerJson, explanationJson);
+        }
     }
 
     private void recordAudit(

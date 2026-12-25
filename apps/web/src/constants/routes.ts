@@ -15,18 +15,30 @@ export const ROUTES = {
   STUDENT_PAPER_EXAM: '/app/papers/:paperId/:skill',
   STUDENT_PAPER_RESULT: '/app/papers/:paperId/:skill/result',
   STUDENT_VOCABULARY: '/app/vocabulary',
+  STUDENT_VOCABULARY_LIBRARY: '/app/vocabulary/library',
   STUDENT_VOCABULARY_NOTEBOOK: '/app/vocabulary/notebook',
   /** 写作批改列表与详情（T39），仅学员可见。 */
   STUDENT_WRITING_REVIEWS: '/app/writing/reviews',
+  /** 全站共用改密页（学员 / 管理员 / 运维），登录后即可访问。 */
+  CHANGE_PASSWORD: '/change-password',
   ADMIN_HOME: '/admin',
+  ADMIN_ACCOUNTS: '/admin/accounts',
   ADMIN_STUDENTS: '/admin/students',
   ADMIN_PRACTICE: '/admin/practice',
   ADMIN_PRACTICE_DETAIL: '/admin/practice/:id',
   ADMIN_PAPERS: '/admin/papers',
   ADMIN_PAPER_DETAIL: '/admin/papers/:id',
   ADMIN_QUESTION_SETS: '/admin/question-sets',
+  /** 管理端「题库与试卷」合并页；顶部页签用 query `tab=papers|bank` 控制。 */
+  ADMIN_CONTENT: '/admin/content',
   ADMIN_VOCABULARY: '/admin/vocabulary',
-  /** 接口文档（Swagger UI），公开可读，内容来自 contracts/openapi/platform.yaml。 */
+  ADMIN_ASSETS: '/admin/assets',
+  /** 运维中心（T52）：仅 OPS 角色可访问。 */
+  OPS_HOME: '/ops',
+  OPS_EVENTS: '/ops/events',
+  OPS_HEALTH: '/ops/health',
+  OPS_API_DOCS: '/ops/api-docs',
+  /** 接口文档旧地址：重定向到运维端文档页（需登录且为 OPS）。 */
   API_DOCS: '/docs',
   FORBIDDEN: '/403',
   NOT_FOUND: '/not-found',
@@ -42,6 +54,10 @@ export function adminPracticeDetailPath(questionSetId: string): string {
 
 export function adminPaperDetailPath(paperId: string): string {
   return `${ROUTES.ADMIN_PAPERS}/${encodeURIComponent(paperId)}`
+}
+
+export function adminContentPath(tab: 'papers' | 'bank' = 'papers'): string {
+  return `${ROUTES.ADMIN_CONTENT}?tab=${tab}`
 }
 
 export function paperExamPath(paperId: string, skill: string): string {

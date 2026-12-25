@@ -132,7 +132,7 @@ export const ADMIN_PAPER_TEXT = {
   partInstructionsPlaceholder: '给学员看的答题说明',
   partPassageText: '阅读原文（可选）',
   partPassageTextPlaceholder: '阅读类 Part 的原文内容',
-  partAudioUrl: '音频地址（可选）',
+  partAudioUrl: '听力音频（上传文件）',
   partAudioUrlPlaceholder: '例如 /audio/listening-part1.wav',
   partDuration: '时长（秒，可选）',
   partDurationPlaceholder: '例如 1200',

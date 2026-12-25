@@ -11,6 +11,8 @@ public record VocabularyNotebookRow(
         String meaningZh,
         String source,
         int stage,
-        Instant lastReviewedAt
+        Instant lastReviewedAt,
+        String state,
+        Double stability
 ) {
 }

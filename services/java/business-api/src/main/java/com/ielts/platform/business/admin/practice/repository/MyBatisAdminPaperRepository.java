@@ -1,10 +1,12 @@
 package com.ielts.platform.business.admin.practice.repository;
 
+import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetWriteRow;
 import com.ielts.platform.business.admin.practice.mapper.AdminPaperMapper;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -133,5 +135,76 @@ public class MyBatisAdminPaperRepository implements AdminPaperRepository {
                 question.answerJson(),
                 question.explanationJson(),
                 createdAt);
+    }
+
+    @Override
+    public void updatePartQuestion(
+            UUID partId,
+            UUID questionId,
+            Integer number,
+            int seq,
+            QuestionType type,
+            String contentJson,
+            String answerJson,
+            String explanationJson
+    ) {
+        mapper.updatePartQuestion(
+                partId.toString(),
+                questionId.toString(),
+                number,
+                seq,
+                type.name(),
+                contentJson,
+                answerJson,
+                explanationJson);
+    }
+
+    @Override
+    public void deletePartQuestion(UUID partId, UUID questionId) {
+        mapper.deletePartQuestion(partId.toString(), questionId.toString());
+    }
+
+    @Override
+    public void updatePartQuestionPosition(UUID partId, UUID questionId, int number, int seq) {
+        mapper.updatePartQuestionPosition(partId.toString(), questionId.toString(), number, seq);
+    }
+
+    @Override
+    public List<PaperQuestionRow> findBankQuestions(List<UUID> questionIds) {
+        if (questionIds == null || questionIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectBankQuestions(questionIds.stream().map(UUID::toString).toList());
+    }
+
+    @Override
+    public void createStandaloneQuestionSet(AdminQuestionSetWriteRow row) {
+        mapper.insertStandaloneQuestionSet(
+                row.id().toString(),
+                row.title(),
+                row.skill().name(),
+                row.level(),
+                row.audioUrl(),
+                row.instructions(),
+                row.passageText(),
+                row.durationSeconds(),
+                row.scene(),
+                row.sourceLabel(),
+                1,
+                "UNRATED",
+                row.createdAt(),
+                row.createdAt());
+    }
+
+    @Override
+    public int deletePart(UUID paperId, UUID partId) {
+        return mapper.deletePart(paperId.toString(), partId.toString());
+    }
+
+    @Override
+    public void compactPartOrdersAfterDelete(
+            UUID paperId, String skill, int deletedPartOrder, int offset) {
+        mapper.shiftPartOrdersUp(paperId.toString(), skill, deletedPartOrder, offset);
+        mapper.shiftPartOrdersDown(paperId.toString(), skill, deletedPartOrder, offset);
     }
 }

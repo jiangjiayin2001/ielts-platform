@@ -158,7 +158,8 @@ public class PaperService {
                     last.total(),
                     percent,
                     band,
-                    formatUtc(last.submittedAt()));
+                    formatUtc(last.submittedAt()),
+                    last.sessionId() == null ? null : last.sessionId().toString());
         }
         return new PaperSkillSummaryDto(
                 skill.name(),

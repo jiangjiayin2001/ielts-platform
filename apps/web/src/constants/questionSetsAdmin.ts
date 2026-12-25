@@ -166,7 +166,7 @@ export const ADMIN_QUESTION_SET_TEXT = {
   formPassageText: '篇章原文',
   formPassageTextPlaceholder: '粘贴文章原文',
   formPassageTextHint: '阅读题组在这里粘贴文章原文',
-  formAudioUrl: '音频地址',
+  formAudioUrl: '听力音频（上传文件）',
   formAudioUrlPlaceholder: '/audio/xxx.wav',
   formAudioUrlHint: '只填仓库内自制音频的相对地址，不在这里上传音频文件',
   formCreateSubmit: '创建题组',

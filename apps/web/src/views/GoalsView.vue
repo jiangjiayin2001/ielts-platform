@@ -23,6 +23,7 @@ const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAILY_RANGE_ERROR = '每日可学时长需为 15 到 720 分钟之间的整数'
 const DAILY_REQUIRED_ERROR = '请填写每日可学时长（15–720 分钟）'
 const EXAM_DATE_ERROR = '请选择有效的考试日期'
+const PAST_EXAM_DATE_ERROR = '考试日期不能早于今天，请选择今天或之后的日期'
 
 const scoreOptions = GOAL_SCORE_VALUES.map((value) => ({
   value: value.toFixed(1),
@@ -79,11 +80,20 @@ const daysUntilExam = computed<number | null>(() => {
   return Math.round((exam.getTime() - today.getTime()) / 86_400_000)
 })
 
+/** 考试日期最早只能选今天（本地时区的 YYYY-MM-DD），避免设成过去的时间。 */
+const minExamDate = computed(() => {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+})
+
 const countdownText = computed(() => {
   const days = daysUntilExam.value
   if (days === null) return '还没填考试日期'
   if (days >= 0) return `距离考试还有 ${days} 天`
-  return `考试日期已过去 ${Math.abs(days)} 天`
+  return '考试日期已过期，请重新设置'
 })
 
 const updatedText = computed(() => {
@@ -193,6 +203,8 @@ async function saveGoals(): Promise<void> {
     payload.examDate = null
   } else if (parseExamDate(trimmedDate) === null) {
     errors.examDate = EXAM_DATE_ERROR
+  } else if (trimmedDate < minExamDate.value) {
+    errors.examDate = PAST_EXAM_DATE_ERROR
   } else {
     payload.examDate = trimmedDate
   }
@@ -297,6 +309,7 @@ onMounted(() => {
             v-model="examDate"
             class="app-field__input"
             type="date"
+            :min="minExamDate"
             data-testid="goal-exam-date"
           />
           <span v-if="fieldErrors.examDate" class="app-field__error">

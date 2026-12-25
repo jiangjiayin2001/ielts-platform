@@ -12,6 +12,11 @@ spring:
     import: ${SPRING_CONFIG_IMPORT:optional:configtree:/run/secrets/}
   flyway:
     enabled: false
+  servlet:
+    multipart:
+      # 单个文件上限按最大允许的音频/PDF 体积设置；按文件类型更细的上限在 AssetService 校验。
+      max-file-size: 50MB
+      max-request-size: 55MB
   data:
     redis:
       host: ${REDIS_HOST:redis}
@@ -74,12 +79,29 @@ app:
       issuer: ielts-platform
       audience: ielts-web
       access-ttl-seconds: 900
+    account:
+      lock-threshold: 5
+      lock-duration-minutes: 15
   admin:
     page-size:
       default: 20
       max: 100
     export:
       max-rows: 5000
+  ops:
+    monitor:
+      enabled: true
+      slow-threshold-ms: 800
+      include-successful-reads: true
+      retention-days: 7
+      queue-capacity: 1000
+  storage:
+    # 上传文件落盘根目录（容器内是命名卷 uploads 的挂载点），文件按 yyyy/MM/{uuid}.{ext} 存放。
+    root: ${APP_STORAGE_ROOT:/data/uploads}
+    public-base-path: /media
+    max-audio-bytes: 52428800
+    max-image-bytes: 8388608
+    max-pdf-bytes: 52428800
 
 mybatis:
   mapper-locations: classpath:mappers/**/*.xml

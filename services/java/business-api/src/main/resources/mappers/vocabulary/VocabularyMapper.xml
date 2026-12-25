@@ -111,8 +111,119 @@
             <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
             <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
             <arg column="last_reviewed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewedAt"/>
+            <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
+            <arg column="stability" javaType="java.lang.Double" jdbcType="DOUBLE" name="stability"/>
         </constructor>
     </resultMap>
+
+    <resultMap id="VocabularyReviewResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
+            <arg column="stability" javaType="_double" jdbcType="DOUBLE" name="stability"/>
+            <arg column="difficulty" javaType="_double" jdbcType="DOUBLE" name="difficulty"/>
+            <arg column="reps" javaType="_int" jdbcType="INTEGER" name="reps"/>
+            <arg column="lapses" javaType="_int" jdbcType="INTEGER" name="lapses"/>
+            <arg column="last_review_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewAt"/>
+            <arg column="due_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="dueAt"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularySettingsResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="new_per_day" javaType="_int" jdbcType="INTEGER" name="newPerDay"/>
+            <arg column="target_retention" javaType="_double" jdbcType="DOUBLE" name="targetRetention"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyStudyWordResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="phonetic_uk" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUk"/>
+            <arg column="phonetic_us" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUs"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+            <arg column="meaning_en" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningEn"/>
+            <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
+            <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="topic" javaType="java.lang.String" jdbcType="VARCHAR" name="topic"/>
+            <arg column="cefr" javaType="java.lang.String" jdbcType="VARCHAR" name="cefr"/>
+            <arg column="collocation" javaType="java.lang.String" jdbcType="VARCHAR" name="collocation"/>
+            <arg column="illustration_url" javaType="java.lang.String" jdbcType="VARCHAR" name="illustrationUrl"/>
+            <arg column="audio_uk_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUkUrl"/>
+            <arg column="audio_us_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUsUrl"/>
+            <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
+            <arg column="stability" javaType="java.lang.Double" jdbcType="DOUBLE" name="stability"/>
+            <arg column="due_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="dueAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyDistractorResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyStateCountResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
+            <arg column="state_count" javaType="_int" jdbcType="INTEGER" name="count"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyTopicStatResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="topic" javaType="java.lang.String" jdbcType="VARCHAR" name="topic"/>
+            <arg column="total" javaType="_int" jdbcType="INTEGER" name="total"/>
+            <arg column="mastered" javaType="_int" jdbcType="INTEGER" name="mastered"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="StudyWord_Columns">
+        w.id AS word_id,
+        w.word,
+        COALESCE(w.phonetic_uk, w.phonetic) AS phonetic_uk,
+        COALESCE(w.phonetic_us, w.phonetic) AS phonetic_us,
+        w.part_of_speech,
+        w.meaning_cn,
+        w.meaning_en,
+        w.example_sentence,
+        w.example_translation,
+        w.topic,
+        w.cefr,
+        w.collocation,
+        w.illustration_url,
+        w.audio_uk_url,
+        w.audio_us_url
+    </sql>
 
     <sql id="Word_Columns">
         w.id, w.word, w.phonetic, w.part_of_speech, w.meaning_cn, w.meaning_en,
@@ -321,12 +432,17 @@
             w.meaning_cn AS meaning_zh,
             'FAVORITE' AS source,
             COALESCE(p.stage, 0) AS stage,
-            f.created_at AS touched_at
+            f.created_at AS touched_at,
+            rv.state AS state,
+            rv.stability AS stability
         FROM vocab_favorites f
         INNER JOIN vocab_words w ON w.id = f.word_id
         LEFT JOIN vocab_progress p
             ON p.user_id = f.user_id
            AND p.word_id = f.word_id
+        LEFT JOIN vocab_reviews rv
+            ON rv.user_id = f.user_id
+           AND rv.word_id = f.word_id
         WHERE f.user_id = #{userId, jdbcType=CHAR}
         UNION ALL
         SELECT
@@ -336,9 +452,14 @@
             w.meaning_cn AS meaning_zh,
             'FORGOT' AS source,
             p.stage AS stage,
-            p.updated_at AS touched_at
+            p.updated_at AS touched_at,
+            rv.state AS state,
+            rv.stability AS stability
         FROM vocab_progress p
         INNER JOIN vocab_words w ON w.id = p.word_id
+        LEFT JOIN vocab_reviews rv
+            ON rv.user_id = p.user_id
+           AND rv.word_id = p.word_id
         WHERE p.user_id = #{userId, jdbcType=CHAR}
           AND p.last_result = 'FORGOT'
     </sql>
@@ -354,7 +475,9 @@
                 ELSE 'FORGOT'
             END AS source,
             MAX(t.stage) AS stage,
-            MAX(t.touched_at) AS last_reviewed_at
+            MAX(t.touched_at) AS last_reviewed_at,
+            MAX(t.state) AS state,
+            MAX(t.stability) AS stability
         FROM (
             <include refid="Notebook_Union"/>
         ) t
@@ -368,6 +491,214 @@
         FROM (
             <include refid="Notebook_Union"/>
         ) t
+    </select>
+
+    <!-- T57 FSRS study queries -->
+
+    <select id="selectReview" resultMap="VocabularyReviewResultMap">
+        SELECT
+            r.id, r.user_id, r.word_id, r.state, r.stability, r.difficulty, r.reps, r.lapses,
+            r.last_review_at, r.due_at, r.created_at, r.updated_at
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.word_id = #{wordId, jdbcType=CHAR}
+    </select>
+
+    <insert id="upsertReview">
+        INSERT INTO vocab_reviews
+            (id, user_id, word_id, state, stability, difficulty, reps, lapses,
+             last_review_at, due_at, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{userId, jdbcType=CHAR},
+             #{wordId, jdbcType=CHAR},
+             #{state, jdbcType=VARCHAR},
+             #{stability, jdbcType=DOUBLE},
+             #{difficulty, jdbcType=DOUBLE},
+             #{reps, jdbcType=INTEGER},
+             #{lapses, jdbcType=INTEGER},
+             #{lastReviewAt, jdbcType=TIMESTAMP},
+             #{dueAt, jdbcType=TIMESTAMP},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+            state = #{state, jdbcType=VARCHAR},
+            stability = #{stability, jdbcType=DOUBLE},
+            difficulty = #{difficulty, jdbcType=DOUBLE},
+            reps = #{reps, jdbcType=INTEGER},
+            lapses = #{lapses, jdbcType=INTEGER},
+            last_review_at = #{lastReviewAt, jdbcType=TIMESTAMP},
+            due_at = #{dueAt, jdbcType=TIMESTAMP},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+    </insert>
+
+    <select id="selectSettings" resultMap="VocabularySettingsResultMap">
+        SELECT s.user_id, s.new_per_day, s.target_retention, s.created_at, s.updated_at
+        FROM vocab_settings s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <insert id="upsertSettings">
+        INSERT INTO vocab_settings
+            (user_id, new_per_day, target_retention, created_at, updated_at)
+        VALUES
+            (#{userId, jdbcType=CHAR},
+             #{newPerDay, jdbcType=INTEGER},
+             #{targetRetention, jdbcType=DOUBLE},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+            new_per_day = #{newPerDay, jdbcType=INTEGER},
+            target_retention = #{targetRetention, jdbcType=DOUBLE},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+    </insert>
+
+    <select id="selectDueReviewWords" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            r.state,
+            r.stability,
+            r.due_at
+        FROM vocab_reviews r
+        INNER JOIN vocab_words w ON w.id = r.word_id
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+        ORDER BY r.due_at ASC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectNewStudyWords" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            NULL AS state,
+            NULL AS stability,
+            NULL AS due_at
+        FROM vocab_words w
+        WHERE NOT EXISTS (
+            SELECT 1 FROM vocab_reviews r
+            WHERE r.user_id = #{userId, jdbcType=CHAR}
+              AND r.word_id = w.id
+        )
+        ORDER BY (w.cefr IS NULL) ASC, w.cefr ASC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectDistractors" resultMap="VocabularyDistractorResultMap">
+        SELECT w.id AS word_id, w.word, w.meaning_cn
+        FROM vocab_words w
+        WHERE w.id != #{wordId, jdbcType=CHAR}
+        <if test="excludeIds != null and excludeIds.size() > 0">
+            AND w.id NOT IN
+            <foreach collection="excludeIds" item="excludeId" open="(" separator="," close=")">
+                #{excludeId, jdbcType=CHAR}
+            </foreach>
+        </if>
+        ORDER BY CASE
+            WHEN #{topic, jdbcType=VARCHAR} IS NOT NULL
+             AND w.topic = #{topic, jdbcType=VARCHAR} THEN 0
+            ELSE 1
+        END ASC, RAND()
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="countReviews" resultType="int">
+        SELECT COUNT(*) FROM vocab_reviews r WHERE r.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <select id="countMasteredReviews" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.state = 'REVIEW'
+          AND r.stability &gt;= 21
+    </select>
+
+    <select id="countDueReviews" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="countReviewsCreatedBetween" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.created_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND r.created_at &lt; #{end, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="countReviewsByState" resultMap="VocabularyStateCountResultMap">
+        SELECT r.state AS state, COUNT(*) AS state_count
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+        GROUP BY r.state
+    </select>
+
+    <select id="countTopicStats" resultMap="VocabularyTopicStatResultMap">
+        SELECT
+            w.topic AS topic,
+            COUNT(*) AS total,
+            CAST(COALESCE(SUM(CASE
+                WHEN r.state = 'REVIEW' AND r.stability &gt;= 21 THEN 1 ELSE 0
+            END), 0) AS SIGNED) AS mastered
+        FROM vocab_words w
+        LEFT JOIN vocab_reviews r
+            ON r.word_id = w.id
+           AND r.user_id = #{userId, jdbcType=CHAR}
+        WHERE w.topic IS NOT NULL
+        GROUP BY w.topic
+    </select>
+
+    <select id="selectLastReviewTimes" resultType="java.time.Instant">
+        SELECT r.last_review_at
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.last_review_at IS NOT NULL
+    </select>
+
+    <select id="selectUserTimezone" resultType="java.lang.String">
+        SELECT p.`timezone`
+        FROM user_profiles p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <sql id="Library_Filters">
+        <where>
+            <if test="pattern != null">
+                AND (
+                    LOWER(w.word) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                    OR LOWER(w.meaning_cn) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                )
+            </if>
+            <if test="topic != null">
+                AND w.topic = #{topic, jdbcType=VARCHAR}
+            </if>
+            <if test="cefr != null">
+                AND w.cefr = #{cefr, jdbcType=VARCHAR}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectLibraryWords" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            r.state,
+            r.stability,
+            r.due_at
+        FROM vocab_words w
+        LEFT JOIN vocab_reviews r
+            ON r.word_id = w.id
+           AND r.user_id = #{userId, jdbcType=CHAR}
+        <include refid="Library_Filters"/>
+        ORDER BY w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="countLibraryWords" resultType="long">
+        SELECT COUNT(*)
+        FROM vocab_words w
+        <include refid="Library_Filters"/>
     </select>
 
 </mapper>

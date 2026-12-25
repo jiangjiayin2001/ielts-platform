@@ -89,10 +89,11 @@ class PaperServiceProgressTest {
                 new PaperSkillSummaryRow(PAPER_ID, PracticeSkill.WRITING, 1, 1, null)));
         UUID olderInProgress = UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001");
         UUID newerInProgress = UUID.fromString("aaaaaaaa-0000-4000-8000-000000000002");
+        UUID latestSubmitted = UUID.fromString("aaaaaaaa-0000-4000-8000-000000000003");
         when(repository.findPaperSessionProgress(STUDENT_ID)).thenReturn(List.of(
                 progress(UUID.randomUUID(), "READING", PracticeSessionStatus.SUBMITTED, 10, 2, 10,
                         "2026-12-23T01:00:00Z", "2026-12-23T02:00:00Z"),
-                progress(UUID.randomUUID(), "READING", PracticeSessionStatus.SUBMITTED, 10, 5, 10,
+                progress(latestSubmitted, "READING", PracticeSessionStatus.SUBMITTED, 10, 5, 10,
                         "2026-12-24T01:00:00Z", "2026-12-24T02:00:00Z"),
                 progress(olderInProgress, "READING", PracticeSessionStatus.IN_PROGRESS, 10, null, 0,
                         "2026-12-25T01:00:00Z", null),
@@ -115,6 +116,7 @@ class PaperServiceProgressTest {
             assertThat(reading.lastResult().band())
                     .isEqualTo(EstimatedBandTable.estimate(PracticeSkill.READING, 5, 10));
             assertThat(reading.lastResult().submittedAt()).isEqualTo("2026-12-24T02:00:00Z");
+            assertThat(reading.lastResult().sessionId()).isEqualTo(latestSubmitted.toString());
             assertThat(reading.inProgressSessionId()).isEqualTo(newerInProgress.toString());
 
             var writing = item.skills().get(2);

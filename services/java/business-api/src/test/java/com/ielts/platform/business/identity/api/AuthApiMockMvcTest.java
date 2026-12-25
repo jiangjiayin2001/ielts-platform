@@ -152,7 +152,7 @@ class AuthApiMockMvcTest {
 
         DocumentContext json = assertErrorEnvelope(result, "VALIDATION_ERROR", 400);
         assertThat((String) json.read("$.error.details[0].field")).isEqualTo("password");
-        assertThat((String) json.read("$.error.details[0].reason")).isEqualTo("Must be between 8 and 72 bytes.");
+        assertThat((String) json.read("$.error.details[0].reason")).isEqualTo("密码需 8–72 个字符");
         assertNoStore(result);
         assertNoSecrets(result.getResponse().getContentAsString(), "Abcdefg");
     }

@@ -5,18 +5,28 @@ import com.ielts.platform.business.admin.domain.LikePattern;
 import com.ielts.platform.business.admin.dto.PageMetaDto;
 import com.ielts.platform.business.admin.practice.domain.AdminPracticeErrorCodes;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetLevel;
+import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetWriteRow;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperDetailDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperImportResultDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperListDataDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPackageDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperPartCreatedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPartDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperPartDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPartQuestionsAddedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperQuestionDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperSummaryDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperTypeCountDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionBody;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionCreatedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.BankQuestionSelectionRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateAdminPaperPartRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateAdminPaperQuestionRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateAdminPaperRequest;
+import com.ielts.platform.business.admin.practice.dto.ExtractQuestionResultDto;
 import com.ielts.platform.business.admin.practice.dto.PatchAdminPaperRequest;
 import com.ielts.platform.business.admin.practice.repository.AdminPaperRepository;
 import com.ielts.platform.business.identity.domain.AuditEntry;
@@ -31,9 +41,13 @@ import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
 import com.ielts.platform.business.practice.domain.PracticeSkill;
+import com.ielts.platform.business.practice.domain.QuestionAnswer;
+import com.ielts.platform.business.practice.domain.QuestionContent;
+import com.ielts.platform.business.practice.domain.QuestionExplanation;
 import com.ielts.platform.business.practice.domain.QuestionType;
 import com.ielts.platform.business.practice.dto.PaperSkillSummaryDto;
 import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -47,10 +61,13 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -69,8 +86,15 @@ public class AdminPaperService {
 
     public static final String ACTION_PAPER_CREATE = "ADMIN_PAPER_CREATE";
     public static final String ACTION_PAPER_PART_CREATE = "ADMIN_PAPER_PART_CREATE";
+    public static final String ACTION_PAPER_PART_DELETE = "ADMIN_PAPER_PART_DELETE";
     public static final String ACTION_PAPER_UPDATE = "ADMIN_PAPER_UPDATE";
     public static final String ACTION_PAPER_DELETE = "ADMIN_PAPER_DELETE";
+    public static final String ACTION_PAPER_QUESTION_CREATE = "ADMIN_PAPER_QUESTION_CREATE";
+    public static final String ACTION_PAPER_QUESTION_UPDATE = "ADMIN_PAPER_QUESTION_UPDATE";
+    public static final String ACTION_PAPER_QUESTION_DELETE = "ADMIN_PAPER_QUESTION_DELETE";
+    public static final String ACTION_PAPER_QUESTIONS_FROM_BANK = "ADMIN_PAPER_QUESTIONS_FROM_BANK";
+    public static final String ACTION_PAPER_QUESTION_EXTRACT = "ADMIN_PAPER_QUESTION_EXTRACT";
+    public static final String ACTION_PAPER_IMPORT = "ADMIN_PAPER_IMPORT";
 
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
@@ -85,6 +109,10 @@ public class AdminPaperService {
     private static final int MAX_TRACE_ID_LENGTH = 32;
     private static final int MAX_QUESTIONS_PER_PART = 200;
     private static final int MAX_DURATION_SECONDS = 86_400;
+    private static final int MAX_IMPORT_QUESTIONS = 500;
+    private static final int FORMAT_VERSION = 1;
+    private static final Set<String> PAPER_SOURCES =
+            Set.of("CAMBRIDGE", "OFFICIAL", "MOCK", "CUSTOM");
     private static final int DEFAULT_LISTENING_SECONDS = 2400;
     private static final int DEFAULT_READING_SECONDS = 3600;
     private static final int DEFAULT_WRITING_SECONDS = 3600;
@@ -95,6 +123,8 @@ public class AdminPaperService {
     private final AdminPaperRepository repository;
     private final AuditLogRepository auditLogRepository;
     private final QuestionPayloadValidator payloadValidator;
+    private final QuestionShapeValidator shapeValidator;
+    private final QuestionPayloadCodec payloadCodec;
 
     public AdminPaperService(
             AdminPaperRepository repository,
@@ -104,6 +134,8 @@ public class AdminPaperService {
         this.repository = repository;
         this.auditLogRepository = auditLogRepository;
         this.payloadValidator = new QuestionPayloadValidator(objectMapper);
+        this.shapeValidator = new QuestionShapeValidator(objectMapper);
+        this.payloadCodec = new QuestionPayloadCodec(objectMapper);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -347,7 +379,917 @@ public class AdminPaperService {
         return new AdminPaperDeletedDto(paperId.toString());
     }
 
+    // --- T58 paper question operations ---
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionCreatedDto addQuestion(
+            String rawPaperId,
+            String rawPartId,
+            AdminQuestionBody body,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        requirePart(paperId, partId);
+        if (body == null) {
+            throw AuthException.validation("request", "请求不能为空");
+        }
+        QuestionType type = parseQuestionType(body.type());
+        QuestionShapeValidator.ValidatedQuestion validated =
+                shapeValidator.validate(type, body.content(), body.answer(), body.explanation());
+        List<PaperQuestionRow> existing = partQuestions(paperId, partId);
+        int maxNumber = existing.stream()
+                .mapToInt(AdminPaperService::questionNumber).max().orElse(0);
+        int maxSeq = existing.stream().mapToInt(PaperQuestionRow::seq).max().orElse(0);
+        int number;
+        if (body.number() == null) {
+            number = maxNumber + 1;
+        } else {
+            number = requirePositiveNumber(body.number());
+            final int candidate = number;
+            if (existing.stream().anyMatch(q -> questionNumber(q) == candidate)) {
+                throw numberDuplicated();
+            }
+        }
+        int seq = maxSeq + 1;
+        UUID questionId = UUID.randomUUID();
+        repository.createQuestion(partId, new PaperQuestionRow(
+                questionId,
+                partId,
+                number,
+                seq,
+                validated.type(),
+                validated.contentJson(),
+                validated.answerJson(),
+                validated.explanationJson()), Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        recordAudit(ACTION_PAPER_QUESTION_CREATE, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId + ";questionId=" + questionId);
+        return new AdminQuestionCreatedDto(
+                questionId.toString(), number, seq, validated.type().name(),
+                validated.content(), validated.answer(), validated.explanation());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionCreatedDto updateQuestion(
+            String rawPaperId,
+            String rawPartId,
+            String rawQuestionId,
+            AdminQuestionBody body,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        requirePart(paperId, partId);
+        if (body == null) {
+            throw AuthException.validation("request", "请求不能为空");
+        }
+        List<PaperQuestionRow> questions = partQuestions(paperId, partId);
+        PaperQuestionRow existing = questions.stream()
+                .filter(question -> question.id().equals(questionId))
+                .findFirst()
+                .orElseThrow(AdminPaperService::questionNotFound);
+
+        QuestionType type = body.type() == null || body.type().isBlank()
+                ? existing.type()
+                : parseQuestionType(body.type());
+        QuestionContent content = body.content() != null
+                ? body.content()
+                : payloadCodec.readContent(existing.contentJson());
+        QuestionAnswer answer = body.answer() != null
+                ? body.answer()
+                : payloadCodec.readAnswer(existing.answerJson());
+        boolean explicitPayload = body.content() != null || body.answer() != null
+                || body.type() != null || body.explanation() != null;
+        QuestionExplanation explanation = explicitPayload
+                ? body.explanation()
+                : payloadCodec.readExplanation(existing.explanationJson());
+        QuestionShapeValidator.ValidatedQuestion validated =
+                shapeValidator.validate(type, content, answer, explanation);
+
+        int currentNumber = questionNumber(existing);
+        int number = currentNumber;
+        if (body.number() != null) {
+            number = requirePositiveNumber(body.number());
+            if (number != currentNumber) {
+                final int candidate = number;
+                boolean duplicate = questions.stream()
+                        .anyMatch(question -> !question.id().equals(questionId)
+                                && questionNumber(question) == candidate);
+                if (duplicate) {
+                    throw numberDuplicated();
+                }
+            }
+        }
+        repository.updatePartQuestion(
+                partId,
+                questionId,
+                number,
+                existing.seq(),
+                validated.type(),
+                validated.contentJson(),
+                validated.answerJson(),
+                validated.explanationJson());
+        recordAudit(ACTION_PAPER_QUESTION_UPDATE, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId + ";questionId=" + questionId);
+        return new AdminQuestionCreatedDto(
+                questionId.toString(), number, existing.seq(), validated.type().name(),
+                validated.content(), validated.answer(), validated.explanation());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminQuestionDeletedDto deleteQuestion(
+            String rawPaperId,
+            String rawPartId,
+            String rawQuestionId,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        requirePart(paperId, partId);
+        List<PaperQuestionRow> questions = partQuestions(paperId, partId);
+        questions.stream()
+                .filter(question -> question.id().equals(questionId))
+                .findFirst()
+                .orElseThrow(AdminPaperService::questionNotFound);
+        repository.deletePartQuestion(partId, questionId);
+        List<PaperQuestionRow> remaining = questions.stream()
+                .filter(question -> !question.id().equals(questionId))
+                .sorted(Comparator.comparingInt((PaperQuestionRow q) -> questionNumber(q))
+                        .thenComparingInt(PaperQuestionRow::seq))
+                .toList();
+        int index = 1;
+        for (PaperQuestionRow question : remaining) {
+            if (questionNumber(question) != index || question.seq() != index) {
+                repository.updatePartQuestionPosition(partId, question.id(), index, index);
+            }
+            index++;
+        }
+        recordAudit(ACTION_PAPER_QUESTION_DELETE, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId + ";questionId=" + questionId);
+        return new AdminQuestionDeletedDto(true);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminPaperPartQuestionsAddedDto addQuestionsFromBank(
+            String rawPaperId,
+            String rawPartId,
+            BankQuestionSelectionRequest request,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        PaperPartRow part = requirePart(paperId, partId);
+        if (request == null) {
+            throw AuthException.validation("request", "请求不能为空");
+        }
+        List<String> rawIds = request.questionIds();
+        if (rawIds == null || rawIds.isEmpty()) {
+            throw AuthException.validation("questionIds", "请至少选择一道题目");
+        }
+        if (rawIds.size() > MAX_QUESTIONS_PER_PART) {
+            throw AuthException.validation("questionIds", "一次最多选择 200 道题目");
+        }
+        UUID expectedSetId = request.questionSetId() == null || request.questionSetId().isBlank()
+                ? null : requireUuid(request.questionSetId(), "questionSetId");
+        List<UUID> questionIds = new ArrayList<>(rawIds.size());
+        Set<UUID> seenIds = new HashSet<>();
+        for (String rawId : rawIds) {
+            UUID id = requireUuid(rawId, "questionIds");
+            if (!seenIds.add(id)) {
+                throw AuthException.validation("questionIds", "选择的题目不能重复");
+            }
+            questionIds.add(id);
+        }
+        List<PaperQuestionRow> sources = repository.findBankQuestions(questionIds);
+        Map<UUID, PaperQuestionRow> sourcesById = new HashMap<>();
+        for (PaperQuestionRow source : sources) {
+            sourcesById.put(source.id(), source);
+        }
+        List<PaperQuestionRow> ordered = new ArrayList<>(questionIds.size());
+        for (UUID id : questionIds) {
+            PaperQuestionRow source = sourcesById.get(id);
+            if (source == null) {
+                throw AuthException.validation("questionIds", "选择的题目不存在或已被删除");
+            }
+            if (expectedSetId != null && !expectedSetId.equals(source.questionSetId())) {
+                throw AuthException.validation("questionIds", "选择的题目不属于指定的题组");
+            }
+            ordered.add(source);
+        }
+
+        List<PaperQuestionRow> existing = partQuestions(paperId, partId);
+        int maxNumber = existing.stream()
+                .mapToInt(AdminPaperService::questionNumber).max().orElse(0);
+        int maxSeq = existing.stream().mapToInt(PaperQuestionRow::seq).max().orElse(0);
+        Set<String> usedGroupKeys = new HashSet<>();
+        for (PaperQuestionRow question : existing) {
+            QuestionContent content = payloadCodec.readContent(question.contentJson());
+            if (content.groupKey() != null && !content.groupKey().isBlank()) {
+                usedGroupKeys.add(content.groupKey());
+            }
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        List<PaperQuestionRow> created = new ArrayList<>(ordered.size());
+        int added = 0;
+        for (PaperQuestionRow source : ordered) {
+            added++;
+            QuestionContent content = payloadCodec.readContent(source.contentJson());
+            String groupKey = content.groupKey();
+            if (groupKey != null && !groupKey.isBlank()) {
+                String unique = groupKey;
+                while (usedGroupKeys.contains(unique)) {
+                    unique = unique + "-copy";
+                }
+                usedGroupKeys.add(unique);
+                if (!unique.equals(groupKey)) {
+                    content = withGroupKey(content, unique);
+                }
+            }
+            PaperQuestionRow question = new PaperQuestionRow(
+                    UUID.randomUUID(),
+                    partId,
+                    maxNumber + added,
+                    maxSeq + added,
+                    source.type(),
+                    payloadCodec.writeContent(content),
+                    source.answerJson(),
+                    source.explanationJson());
+            repository.createQuestion(partId, question, now);
+            created.add(question);
+        }
+        recordAudit(ACTION_PAPER_QUESTIONS_FROM_BANK, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId + ";added=" + added);
+        List<PaperQuestionRow> updatedQuestions = new ArrayList<>(existing);
+        updatedQuestions.addAll(created);
+        return new AdminPaperPartQuestionsAddedDto(added, buildPartDto(part, updatedQuestions));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public ExtractQuestionResultDto extractQuestion(
+            String rawPaperId,
+            String rawPartId,
+            String rawQuestionId,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        PaperPartRow part = requirePart(paperId, partId);
+        PaperQuestionRow target = partQuestions(paperId, partId).stream()
+                .filter(question -> question.id().equals(questionId))
+                .findFirst()
+                .orElseThrow(AdminPaperService::questionNotFound);
+        String baseTitle = part.title() == null ? "" : part.title();
+        String rawTitle = baseTitle + " · 第 " + questionNumber(target) + " 题";
+        String title = rawTitle.length() > MAX_TITLE_LENGTH
+                ? rawTitle.substring(0, MAX_TITLE_LENGTH)
+                : rawTitle;
+        UUID newSetId = UUID.randomUUID();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        repository.createStandaloneQuestionSet(new AdminQuestionSetWriteRow(
+                newSetId,
+                title,
+                part.skill(),
+                part.level(),
+                part.audioUrl(),
+                part.instructions(),
+                part.passageText(),
+                part.durationSeconds(),
+                null,
+                null,
+                now));
+        repository.createQuestion(newSetId, new PaperQuestionRow(
+                UUID.randomUUID(),
+                newSetId,
+                1,
+                1,
+                target.type(),
+                target.contentJson(),
+                target.answerJson(),
+                target.explanationJson()), now);
+        recordAudit(ACTION_PAPER_QUESTION_EXTRACT, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId + ";questionId=" + questionId
+                        + ";questionSetId=" + newSetId);
+        return new ExtractQuestionResultDto(newSetId.toString(), title);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminPaperPartDeletedDto deletePart(
+            String rawPaperId,
+            String rawPartId,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        UUID partId = requireUuid(rawPartId, "partId");
+        repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        List<PaperPartRow> parts = repository.findParts(paperId);
+        PaperPartRow target = parts.stream()
+                .filter(part -> part.id().equals(partId))
+                .findFirst()
+                .orElseThrow(AdminPaperService::partNotFound);
+        int deleted = repository.deletePart(paperId, partId);
+        if (deleted == 0) {
+            throw partNotFound();
+        }
+        int offset = parts.stream()
+                .filter(part -> part.skill() == target.skill())
+                .mapToInt(PaperPartRow::partOrder)
+                .max()
+                .orElse(target.partOrder());
+        repository.compactPartOrdersAfterDelete(
+                paperId, target.skill().name(), target.partOrder(), Math.max(offset, 1));
+        recordAudit(ACTION_PAPER_PART_DELETE, actorUserId, clientIp,
+                "paperId=" + paperId + ";partId=" + partId);
+        return new AdminPaperPartDeletedDto(partId.toString(), true);
+    }
+
+    // --- T58 paper package import / export ---
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminPaperImportResultDto importPaper(
+            AdminPaperPackageDto packageDto,
+            boolean dryRun,
+            String clientIp
+    ) {
+        UUID actorUserId = requireAdmin();
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        Map<String, Integer> bySkill = new LinkedHashMap<>();
+        Map<String, Integer> byType = new LinkedHashMap<>();
+        PreparedImport prepared = validatePackage(packageDto, errors, warnings, bySkill, byType);
+        int totalParts = 0;
+        int totalQuestions = 0;
+        if (packageDto != null && packageDto.parts() != null) {
+            totalParts = packageDto.parts().size();
+            for (AdminPaperPackageDto.Part part : packageDto.parts()) {
+                if (part != null && part.questions() != null) {
+                    totalQuestions += part.questions().size();
+                }
+            }
+        }
+        AdminPaperImportResultDto.Summary summary =
+                new AdminPaperImportResultDto.Summary(totalParts, totalQuestions, bySkill, byType);
+        if (dryRun) {
+            return AdminPaperImportResultDto.dryRun(errors.isEmpty(), errors, warnings, summary);
+        }
+        if (!errors.isEmpty() || prepared == null) {
+            throw importInvalid();
+        }
+        UUID paperId = UUID.randomUUID();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        ExamPaperRow paperRow = new ExamPaperRow(
+                paperId,
+                prepared.title(),
+                prepared.module(),
+                PaperLicenseStatus.UNRATED,
+                prepared.description(),
+                prepared.sourceLabel(),
+                now);
+        repository.createPaper(paperRow);
+        int questionCount = 0;
+        for (ImportedPart part : prepared.parts()) {
+            UUID partId = UUID.randomUUID();
+            repository.createPart(
+                    new PaperPartRow(
+                            partId,
+                            paperId,
+                            PracticeSkill.valueOf(part.skill()),
+                            part.partOrder(),
+                            part.partLabel(),
+                            part.title(),
+                            part.level(),
+                            part.instructions(),
+                            part.passageText(),
+                            part.audioUrl(),
+                            part.durationSeconds()),
+                    paperRow.licenseStatus().name(),
+                    1,
+                    now);
+            int seq = 1;
+            for (ImportedQuestion question : part.questions()) {
+                repository.createQuestion(partId, new PaperQuestionRow(
+                        UUID.randomUUID(),
+                        partId,
+                        question.number(),
+                        seq,
+                        question.type(),
+                        question.contentJson(),
+                        question.answerJson(),
+                        question.explanationJson()), now);
+                seq++;
+                questionCount++;
+            }
+        }
+        recordAudit(ACTION_PAPER_IMPORT, actorUserId, clientIp,
+                "paperId=" + paperId + ";parts=" + prepared.parts().size()
+                        + ";questions=" + questionCount);
+        return AdminPaperImportResultDto.imported(
+                paperId.toString(), prepared.parts().size(), questionCount);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public AdminPaperPackageDto exportPaper(String rawPaperId, String clientIp) {
+        requireAdmin();
+        UUID paperId = requireUuid(rawPaperId, "paperId");
+        ExamPaperRow paper = repository.findPaper(paperId).orElseThrow(AdminPaperService::paperNotFound);
+        List<PaperPartRow> parts = repository.findParts(paperId);
+        List<PaperQuestionRow> questions = repository.findQuestions(paperId);
+        Map<UUID, List<PaperQuestionRow>> questionsByPart = new LinkedHashMap<>();
+        for (PaperQuestionRow question : questions) {
+            questionsByPart.computeIfAbsent(question.questionSetId(), ignored -> new ArrayList<>())
+                    .add(question);
+        }
+        String source = "CUSTOM";
+        String sourceRef = null;
+        String label = trimToNull(paper.sourceLabel());
+        if (label != null) {
+            int separator = label.indexOf(" · ");
+            if (separator > 0 && PAPER_SOURCES.contains(label.substring(0, separator))) {
+                source = label.substring(0, separator);
+                sourceRef = trimToNull(label.substring(separator + 3));
+            } else if (PAPER_SOURCES.contains(label)) {
+                source = label;
+            } else {
+                sourceRef = label;
+            }
+        }
+        AdminPaperPackageDto.Paper paperDto = new AdminPaperPackageDto.Paper(
+                paper.title(),
+                paper.module().name(),
+                source,
+                sourceRef,
+                null,
+                paper.description());
+        List<AdminPaperPackageDto.Part> partDtos = new ArrayList<>(parts.size());
+        for (PaperPartRow part : parts) {
+            List<PaperQuestionRow> partQuestions =
+                    questionsByPart.getOrDefault(part.id(), List.of());
+            List<AdminQuestionBody> questionDtos = new ArrayList<>(partQuestions.size());
+            for (PaperQuestionRow question : partQuestions) {
+                questionDtos.add(new AdminQuestionBody(
+                        questionNumber(question),
+                        question.type().name(),
+                        payloadCodec.readContent(question.contentJson()),
+                        payloadCodec.readAnswer(question.answerJson()),
+                        payloadCodec.readExplanation(question.explanationJson())));
+            }
+            partDtos.add(new AdminPaperPackageDto.Part(
+                    part.skill().name(),
+                    part.partOrder(),
+                    part.partLabel(),
+                    part.title(),
+                    part.level(),
+                    part.instructions(),
+                    part.passageText(),
+                    part.audioUrl(),
+                    part.durationSeconds(),
+                    questionDtos));
+        }
+        return new AdminPaperPackageDto(FORMAT_VERSION, paperDto, partDtos);
+    }
+
     // --- helpers ---
+
+    private PreparedImport validatePackage(
+            AdminPaperPackageDto packageDto,
+            List<String> errors,
+            List<String> warnings,
+            Map<String, Integer> bySkill,
+            Map<String, Integer> byType
+    ) {
+        if (packageDto == null) {
+            errors.add("request: 试卷包内容不能为空");
+            return null;
+        }
+        if (packageDto.formatVersion() == null || packageDto.formatVersion() != FORMAT_VERSION) {
+            errors.add("formatVersion: 格式版本必须是 1");
+        }
+        String title = null;
+        ExamModule module = null;
+        String description = null;
+        String sourceLabel = null;
+        AdminPaperPackageDto.Paper rawPaper = packageDto.paper();
+        if (rawPaper == null) {
+            errors.add("paper: 试卷信息不能为空");
+        } else {
+            title = trimToNull(rawPaper.title());
+            if (title == null) {
+                errors.add("paper.title: 试卷标题不能为空");
+            } else if (title.length() > MAX_TITLE_LENGTH) {
+                errors.add("paper.title: 试卷标题不能超过 200 个字");
+            }
+            String moduleToken = trimToNull(rawPaper.module());
+            if (moduleToken == null) {
+                errors.add("paper.module: 考试类型只能是 ACADEMIC 或 GENERAL_TRAINING");
+            } else {
+                try {
+                    module = ExamModule.valueOf(moduleToken);
+                } catch (IllegalArgumentException ex) {
+                    errors.add("paper.module: 考试类型只能是 ACADEMIC 或 GENERAL_TRAINING");
+                }
+            }
+            String source = trimToNull(rawPaper.source());
+            String sourceRef = trimToNull(rawPaper.sourceRef());
+            if (source == null) {
+                source = "CUSTOM";
+            } else if (!PAPER_SOURCES.contains(source)) {
+                errors.add("paper.source: 来源只能是 CAMBRIDGE、OFFICIAL、MOCK 或 CUSTOM");
+                source = null;
+            }
+            if (sourceRef != null && sourceRef.length() > MAX_SOURCE_LABEL_LENGTH) {
+                errors.add("paper.sourceRef: 来源编号不能超过 120 个字");
+                sourceRef = null;
+            }
+            String difficulty = trimToNull(rawPaper.difficulty());
+            if (difficulty != null && !"EASY".equals(difficulty)
+                    && !"MEDIUM".equals(difficulty) && !"HARD".equals(difficulty)) {
+                errors.add("paper.difficulty: 难度只能是 EASY、MEDIUM 或 HARD");
+            }
+            String rawDescription = trimToNull(rawPaper.description());
+            if (rawDescription != null && rawDescription.length() > MAX_DESCRIPTION_LENGTH) {
+                errors.add("paper.description: 试卷说明不能超过 500 个字");
+            } else {
+                description = rawDescription;
+            }
+            if (source != null) {
+                sourceLabel = sourceRef == null ? source : source + " · " + sourceRef;
+                if (sourceLabel.length() > MAX_SOURCE_LABEL_LENGTH) {
+                    errors.add("paper.sourceRef: 来源编号不能超过 120 个字");
+                    sourceLabel = null;
+                }
+            }
+        }
+
+        List<AdminPaperPackageDto.Part> rawParts = packageDto.parts();
+        List<ImportedPart> preparedParts = new ArrayList<>();
+        if (rawParts == null || rawParts.isEmpty()) {
+            errors.add("parts: 试卷至少需要 1 个部分");
+        } else {
+            Set<String> partKeys = new HashSet<>();
+            int totalQuestions = 0;
+            for (int i = 0; i < rawParts.size(); i++) {
+                AdminPaperPackageDto.Part rawPart = rawParts.get(i);
+                String partPath = "parts[" + i + "]";
+                if (rawPart == null) {
+                    errors.add(partPath + ": 部分不能为空");
+                    continue;
+                }
+                PracticeSkill skill = null;
+                String rawSkill = trimToNull(rawPart.skill());
+                if (rawSkill == null) {
+                    errors.add(partPath + ".skill: 技能只能是 LISTENING、READING、WRITING 或 SPEAKING");
+                } else {
+                    try {
+                        skill = PracticeSkill.valueOf(rawSkill);
+                    } catch (IllegalArgumentException ex) {
+                        errors.add(partPath
+                                + ".skill: 技能只能是 LISTENING、READING、WRITING 或 SPEAKING");
+                    }
+                }
+                int partOrder = 0;
+                if (rawPart.partOrder() == null || rawPart.partOrder() < 1) {
+                    errors.add(partPath + ".partOrder: 部分顺序必须是大于等于 1 的整数");
+                } else {
+                    partOrder = rawPart.partOrder();
+                    if (skill != null && !partKeys.add(skill.name() + "#" + partOrder)) {
+                        errors.add(partPath + ".partOrder: 同一技能下的部分顺序不能重复");
+                    }
+                }
+                String partTitle = trimToNull(rawPart.title());
+                if (partTitle == null) {
+                    errors.add(partPath + ".title: 部分标题不能为空");
+                } else if (partTitle.length() > MAX_TITLE_LENGTH) {
+                    errors.add(partPath + ".title: 部分标题不能超过 200 个字");
+                }
+                String level = null;
+                String rawLevel = trimToNull(rawPart.level());
+                if (rawLevel == null) {
+                    level = AdminQuestionSetLevel.B1.name();
+                } else {
+                    try {
+                        level = AdminQuestionSetLevel.valueOf(rawLevel).name();
+                    } catch (IllegalArgumentException ex) {
+                        errors.add(partPath + ".level: 等级必须是 "
+                                + AdminQuestionSetLevel.allowedValues() + " 之一");
+                    }
+                }
+                String partLabel = trimToNull(rawPart.partLabel());
+                if (partLabel != null && partLabel.length() > MAX_LABEL_LENGTH) {
+                    errors.add(partPath + ".partLabel: 部分标签不能超过 32 个字");
+                    partLabel = null;
+                }
+                String instructions = trimToNull(rawPart.instructions());
+                if (instructions != null && instructions.length() > MAX_INSTRUCTIONS_LENGTH) {
+                    errors.add(partPath + ".instructions: 部分说明不能超过 1000 个字");
+                    instructions = null;
+                }
+                String passageText = optionalMultilineText(rawPart.passageText());
+                if (passageText != null && passageText.length() > 20000) {
+                    errors.add(partPath + ".passageText: 阅读原文不能超过 20000 个字");
+                    passageText = null;
+                }
+                String audioUrl = trimToNull(rawPart.audioUrl());
+                if (audioUrl != null && audioUrl.length() > MAX_AUDIO_URL_LENGTH) {
+                    errors.add(partPath + ".audioUrl: 音频地址不能超过 512 个字");
+                    audioUrl = null;
+                }
+                Integer durationSeconds = rawPart.durationSeconds();
+                if (durationSeconds != null
+                        && (durationSeconds < 0 || durationSeconds > MAX_DURATION_SECONDS)) {
+                    errors.add(partPath + ".durationSeconds: 时长必须在 0 到 86400 秒之间");
+                    durationSeconds = null;
+                }
+
+                List<AdminQuestionBody> rawQuestions = rawPart.questions();
+                List<ImportedQuestion> preparedQuestions = new ArrayList<>();
+                if (rawQuestions == null || rawQuestions.isEmpty()) {
+                    errors.add(partPath + ".questions: 每个部分至少需要 1 道题");
+                } else {
+                    if (rawQuestions.size() > MAX_QUESTIONS_PER_PART) {
+                        errors.add(partPath + ".questions: 每个部分最多 200 道题");
+                    }
+                    totalQuestions += rawQuestions.size();
+                    Set<Integer> usedNumbers = new HashSet<>();
+                    for (int j = 0; j < rawQuestions.size(); j++) {
+                        AdminQuestionBody rawQuestion = rawQuestions.get(j);
+                        if (rawQuestion == null) {
+                            errors.add(partPath + ".questions[" + j + "]: 题目不能为空");
+                            continue;
+                        }
+                        if (rawQuestion.number() != null) {
+                            if (rawQuestion.number() < 1) {
+                                errors.add(partPath + ".questions[" + j
+                                        + "].number: 题号必须是大于等于 1 的整数");
+                            } else if (!usedNumbers.add(rawQuestion.number())) {
+                                errors.add(partPath + ".questions[" + j + "].number: 题号不能重复");
+                            }
+                        }
+                    }
+                    int nextAutoNumber = 1;
+                    for (int j = 0; j < rawQuestions.size(); j++) {
+                        AdminQuestionBody rawQuestion = rawQuestions.get(j);
+                        if (rawQuestion == null) {
+                            continue;
+                        }
+                        String questionPath = partPath + ".questions[" + j + "]";
+                        int number;
+                        if (rawQuestion.number() != null) {
+                            number = rawQuestion.number() >= 1
+                                    ? rawQuestion.number()
+                                    : j + 1;
+                        } else {
+                            while (usedNumbers.contains(nextAutoNumber)) {
+                                nextAutoNumber++;
+                            }
+                            number = nextAutoNumber;
+                            usedNumbers.add(number);
+                        }
+                        QuestionType type = null;
+                        String rawType = trimToNull(rawQuestion.type());
+                        if (rawType == null) {
+                            errors.add(questionPath + ".type: 题型不能为空");
+                        } else {
+                            try {
+                                type = QuestionType.valueOf(rawType);
+                            } catch (IllegalArgumentException ex) {
+                                errors.add(questionPath + ".type: 题型不受支持");
+                            }
+                        }
+                        if (type == null) {
+                            continue;
+                        }
+                        byType.merge(type.name(), 1, Integer::sum);
+                        List<String> questionErrors = shapeValidator.collectErrors(
+                                type,
+                                rawQuestion.content(),
+                                rawQuestion.answer(),
+                                rawQuestion.explanation(),
+                                questionPath);
+                        errors.addAll(questionErrors);
+                        if (rawQuestion.explanation() == null
+                                || trimToNull(rawQuestion.explanation().text()) == null) {
+                            int labelOrder = partOrder > 0 ? partOrder : i + 1;
+                            String partName = partLabel != null
+                                    ? partLabel : "Part " + labelOrder;
+                            warnings.add(partName + " 第 " + number + " 题没有解析");
+                        }
+                        if (questionErrors.isEmpty()) {
+                            try {
+                                QuestionShapeValidator.ValidatedQuestion validated =
+                                        shapeValidator.validate(
+                                                type,
+                                                rawQuestion.content(),
+                                                rawQuestion.answer(),
+                                                rawQuestion.explanation());
+                                preparedQuestions.add(new ImportedQuestion(
+                                        number,
+                                        validated.type(),
+                                        validated.contentJson(),
+                                        validated.answerJson(),
+                                        validated.explanationJson()));
+                            } catch (AuthException ex) {
+                                String reason = ex.details().isEmpty()
+                                        ? "题目内容格式不正确"
+                                        : ex.details().get(0).reason();
+                                errors.add(questionPath + ": " + reason);
+                            }
+                        }
+                    }
+                    if (skill != null) {
+                        bySkill.merge(skill.name(), rawQuestions.size(), Integer::sum);
+                    }
+                }
+                if (skill != null && partOrder > 0 && partTitle != null && level != null) {
+                    preparedParts.add(new ImportedPart(
+                            skill.name(),
+                            partOrder,
+                            partLabel,
+                            partTitle,
+                            level,
+                            instructions,
+                            passageText,
+                            audioUrl,
+                            durationSeconds,
+                            preparedQuestions));
+                }
+            }
+            if (totalQuestions > MAX_IMPORT_QUESTIONS) {
+                errors.add("parts: 题目总数不能超过 500 道");
+            }
+        }
+        if (title == null || module == null) {
+            return null;
+        }
+        return new PreparedImport(title, module, description, sourceLabel, preparedParts);
+    }
+
+    private PaperPartRow requirePart(UUID paperId, UUID partId) {
+        return repository.findParts(paperId).stream()
+                .filter(part -> part.id().equals(partId))
+                .findFirst()
+                .orElseThrow(AdminPaperService::partNotFound);
+    }
+
+    private List<PaperQuestionRow> partQuestions(UUID paperId, UUID partId) {
+        return repository.findQuestions(paperId).stream()
+                .filter(question -> partId.equals(question.questionSetId()))
+                .sorted(Comparator.comparingInt((PaperQuestionRow q) -> questionNumber(q))
+                        .thenComparingInt(PaperQuestionRow::seq))
+                .toList();
+    }
+
+    private static int questionNumber(PaperQuestionRow question) {
+        return question.number() != null ? question.number() : question.seq();
+    }
+
+    private static AdminPaperPartDto buildPartDto(
+            PaperPartRow part,
+            List<PaperQuestionRow> partQuestions
+    ) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        List<AdminPaperQuestionDto> questionDtos = new ArrayList<>(partQuestions.size());
+        for (PaperQuestionRow question : partQuestions) {
+            counts.merge(question.type().name(), 1, Integer::sum);
+            questionDtos.add(new AdminPaperQuestionDto(
+                    question.id().toString(),
+                    question.number(),
+                    question.seq(),
+                    question.type().name(),
+                    question.contentJson(),
+                    question.answerJson(),
+                    question.explanationJson()));
+        }
+        List<AdminPaperTypeCountDto> distribution = counts.entrySet().stream()
+                .map(entry -> new AdminPaperTypeCountDto(entry.getKey(), entry.getValue()))
+                .toList();
+        return new AdminPaperPartDto(
+                part.id().toString(),
+                part.skill().name(),
+                part.partOrder(),
+                part.partLabel(),
+                part.title(),
+                part.level(),
+                part.instructions(),
+                part.passageText(),
+                part.audioUrl(),
+                part.durationSeconds(),
+                questionDtos.size(),
+                distribution,
+                questionDtos);
+    }
+
+    private static QuestionContent withGroupKey(QuestionContent content, String groupKey) {
+        return new QuestionContent(
+                content.prompt(),
+                content.options(),
+                content.minWords(),
+                content.part(),
+                content.bulletPoints(),
+                content.number(),
+                groupKey,
+                content.groupTitle(),
+                content.groupInstructions(),
+                content.sharedText(),
+                content.imageUrl(),
+                content.pool(),
+                content.blankCount());
+    }
+
+    private static QuestionType parseQuestionType(String rawType) {
+        String value = trimToNull(rawType);
+        if (value == null) {
+            throw AuthException.validation("type", "题型不能为空");
+        }
+        try {
+            return QuestionType.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw AuthException.validation("type", "题型不受支持");
+        }
+    }
+
+    private static int requirePositiveNumber(Integer rawNumber) {
+        if (rawNumber == null || rawNumber < 1) {
+            throw AuthException.validation("number", "题号必须是大于等于 1 的整数");
+        }
+        return rawNumber;
+    }
+
+    private static AdminException partNotFound() {
+        return AdminException.of(HttpStatus.NOT_FOUND,
+                AdminPracticeErrorCodes.PAPER_PART_NOT_FOUND,
+                AdminPracticeErrorCodes.MESSAGE_PAPER_PART_NOT_FOUND);
+    }
+
+    private static AdminException questionNotFound() {
+        return AdminException.of(HttpStatus.NOT_FOUND,
+                AdminPracticeErrorCodes.QUESTION_NOT_FOUND,
+                AdminPracticeErrorCodes.MESSAGE_QUESTION_NOT_FOUND);
+    }
+
+    private static AdminException numberDuplicated() {
+        return AdminException.of(HttpStatus.BAD_REQUEST,
+                AdminPracticeErrorCodes.PAPER_QUESTION_NUMBER_DUPLICATED,
+                AdminPracticeErrorCodes.MESSAGE_PAPER_QUESTION_NUMBER_DUPLICATED);
+    }
+
+    private static AdminException importInvalid() {
+        return AdminException.of(HttpStatus.BAD_REQUEST,
+                AdminPracticeErrorCodes.PAPER_IMPORT_INVALID,
+                AdminPracticeErrorCodes.MESSAGE_PAPER_IMPORT_INVALID);
+    }
+
+    private record ImportedQuestion(
+            int number,
+            QuestionType type,
+            String contentJson,
+            String answerJson,
+            String explanationJson
+    ) {
+    }
+
+    private record ImportedPart(
+            String skill,
+            int partOrder,
+            String partLabel,
+            String title,
+            String level,
+            String instructions,
+            String passageText,
+            String audioUrl,
+            Integer durationSeconds,
+            List<ImportedQuestion> questions
+    ) {
+    }
+
+    private record PreparedImport(
+            String title,
+            ExamModule module,
+            String description,
+            String sourceLabel,
+            List<ImportedPart> parts
+    ) {
+    }
 
     private AdminPaperDetailDto buildDetail(ExamPaperRow paper) {
         List<PaperSkillSummaryRow> summaries = repository.findSkillSummaries(List.of(paper.id()));
@@ -367,37 +1309,7 @@ public class AdminPaperService {
         }
         List<AdminPaperPartDto> partDtos = new ArrayList<>(parts.size());
         for (PaperPartRow part : parts) {
-            List<PaperQuestionRow> partQuestions = questionsByPart.getOrDefault(part.id(), List.of());
-            Map<String, Integer> counts = new LinkedHashMap<>();
-            List<AdminPaperQuestionDto> questionDtos = new ArrayList<>(partQuestions.size());
-            for (PaperQuestionRow question : partQuestions) {
-                counts.merge(question.type().name(), 1, Integer::sum);
-                questionDtos.add(new AdminPaperQuestionDto(
-                        question.id().toString(),
-                        question.number(),
-                        question.seq(),
-                        question.type().name(),
-                        question.contentJson(),
-                        question.answerJson(),
-                        question.explanationJson()));
-            }
-            List<AdminPaperTypeCountDto> distribution = counts.entrySet().stream()
-                    .map(entry -> new AdminPaperTypeCountDto(entry.getKey(), entry.getValue()))
-                    .toList();
-            partDtos.add(new AdminPaperPartDto(
-                    part.id().toString(),
-                    part.skill().name(),
-                    part.partOrder(),
-                    part.partLabel(),
-                    part.title(),
-                    part.level(),
-                    part.instructions(),
-                    part.passageText(),
-                    part.audioUrl(),
-                    part.durationSeconds(),
-                    questionDtos.size(),
-                    distribution,
-                    questionDtos));
+            partDtos.add(buildPartDto(part, questionsByPart.getOrDefault(part.id(), List.of())));
         }
         return new AdminPaperDetailDto(
                 paper.id().toString(),

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
-import { listPapers } from '../api/papers'
+import { listPapers, startPaperSession } from '../api/papers'
 import type { PaperSkill, PaperSkillSummary, PaperSummary } from '../api/types'
 import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
@@ -16,6 +16,7 @@ import {
   paperSkillProgressLabel,
   paperSkillProgressStatus,
   paperTestLabel,
+  type PaperSkillProgressStatus,
 } from '../constants/papers'
 import { PRACTICE_SKILL_ICONS } from '../constants/practice'
 import { paperExamPath, paperResultPath } from '../constants/routes'
@@ -28,12 +29,24 @@ interface SkillFilterOption {
   icon: string
 }
 
+const route = useRoute()
 const router = useRouter()
 
-const activeSkill = ref<SkillFilter>('ALL')
+function initialSkillFilter(): SkillFilter {
+  const raw = route.query.skill
+  if (typeof raw === 'string' && (PAPER_SKILLS as readonly string[]).includes(raw)) {
+    return raw as PaperSkill
+  }
+  return 'ALL'
+}
+
+const activeSkill = ref<SkillFilter>(initialSkillFilter())
+const keyword = ref('')
 const papers = ref<PaperSummary[]>([])
 const isLoading = ref(false)
 const loadError = ref('')
+const actionError = ref('')
+const busyKey = ref('')
 
 const skillFilters = computed<SkillFilterOption[]>(() => [
   { value: 'ALL', label: PAPER_EXAM_TEXT.allSkills, icon: '' },
@@ -45,7 +58,15 @@ const skillFilters = computed<SkillFilterOption[]>(() => [
 ])
 
 const visibleGroupPapers = computed<PaperSummary[]>(() =>
-  papers.value.filter((paper) => visibleSkills(paper).length > 0),
+  papers.value.filter((paper) => {
+    if (visibleSkills(paper).length === 0) return false
+    const query = keyword.value.trim().toLowerCase()
+    if (!query) return true
+    const haystack = [paper.title, paper.sourceLabel ?? '', paper.description ?? '']
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(query)
+  }),
 )
 
 function toErrorMessage(error: unknown): string {
@@ -96,10 +117,40 @@ function statusText(summary: PaperSkillSummary): string {
 
 function actionLabel(summary: PaperSkillSummary): string {
   const status = paperSkillProgressStatus(summary)
-  const label = paperSkillLabel(summary.skill)
-  if (status === 'IN_PROGRESS') return `继续${label}`
-  if (status === 'COMPLETED') return PAPER_EXAM_TEXT.viewResultPrefix
-  return `开始${label}`
+  if (status === 'IN_PROGRESS') return PAPER_EXAM_TEXT.continueAction
+  if (status === 'COMPLETED') return PAPER_EXAM_TEXT.retryAction
+  return PAPER_EXAM_TEXT.startAction
+}
+
+function statusClass(summary: PaperSkillSummary): string {
+  const status: PaperSkillProgressStatus = paperSkillProgressStatus(summary)
+  if (status === 'IN_PROGRESS') return 'paper-card__badge--primary'
+  if (status === 'COMPLETED') return 'paper-card__badge--success'
+  return 'paper-card__badge--neutral'
+}
+
+function isCompleted(summary: PaperSkillSummary): boolean {
+  return paperSkillProgressStatus(summary) === 'COMPLETED'
+}
+
+/** 卡片右上角灰字：最近 6.5 · 已练 2 次；拿不到的内容不硬造。 */
+function recentSummaryText(summary: PaperSkillSummary): string {
+  const parts: string[] = []
+  const lastResult = summary.lastResult ?? null
+  if (lastResult) {
+    if (lastResult.band !== null && lastResult.band !== undefined) {
+      parts.push(PAPER_EXAM_TEXT.recentBandSummary(lastResult.band.toFixed(1)))
+    } else if (lastResult.percent !== null && lastResult.percent !== undefined) {
+      parts.push(PAPER_EXAM_TEXT.recentPercentSummary(lastResult.percent))
+    }
+  }
+  const attempts = summary.attempts ?? 0
+  if (attempts > 0) parts.push(PAPER_EXAM_TEXT.countSummary(attempts))
+  return parts.join(' · ')
+}
+
+function rowKey(paperId: string, skill: PaperSkill): string {
+  return `${paperId}:${skill}`
 }
 
 function storedResultSessionId(paperId: string, skill: PaperSkill): string {
@@ -123,22 +174,40 @@ async function loadPapers(): Promise<void> {
   }
 }
 
-function onPrimaryAction(paper: PaperSummary, summary: PaperSkillSummary): void {
+async function onPrimaryAction(paper: PaperSummary, summary: PaperSkillSummary): Promise<void> {
   const status = paperSkillProgressStatus(summary)
-  if (status === 'COMPLETED') {
-    const sessionId = storedResultSessionId(paper.id, summary.skill)
-    void router.push({
-      path: paperResultPath(paper.id, summary.skill),
-      ...(sessionId ? { query: { sessionId } } : {}),
-    })
-    return
-  }
   const path = paperExamPath(paper.id, summary.skill)
   if (status === 'IN_PROGRESS' && summary.inProgressSessionId) {
     void router.push({ path, query: { sessionId: summary.inProgressSessionId } })
     return
   }
+  if (status === 'COMPLETED') {
+    const key = rowKey(paper.id, summary.skill)
+    if (busyKey.value === key) return
+    busyKey.value = key
+    actionError.value = ''
+    try {
+      const session = await startPaperSession(paper.id, summary.skill)
+      const query = session.sessionId ? { sessionId: session.sessionId } : undefined
+      await router.push(query ? { path, query } : { path })
+    } catch (error) {
+      actionError.value = toErrorMessage(error)
+    } finally {
+      busyKey.value = ''
+    }
+    return
+  }
   void router.push(path)
+}
+
+function onReviewAction(paper: PaperSummary, summary: PaperSkillSummary): void {
+  // 优先用接口返回的作答记录编号，本地缓存只作兜底：换设备或清过缓存也能直接打开解析。
+  const sessionId =
+    summary.lastResult?.sessionId ?? storedResultSessionId(paper.id, summary.skill) ?? ''
+  void router.push({
+    path: paperResultPath(paper.id, summary.skill),
+    ...(sessionId ? { query: { sessionId } } : {}),
+  })
 }
 
 onMounted(() => {
@@ -158,21 +227,40 @@ onMounted(() => {
       {{ PAPER_EXAM_TEXT.hintBar }}
     </p>
 
-    <div class="skill-tabs" role="tablist" aria-label="按技能筛选整卷" data-testid="skill-pills">
-      <button
-        v-for="item in skillFilters"
-        :key="item.value"
-        type="button"
-        role="tab"
-        class="skill-tab"
-        :class="{ 'skill-tab--active': activeSkill === item.value }"
-        :aria-selected="activeSkill === item.value"
-        :data-testid="`skill-pill-${item.value}`"
-        @click="activeSkill = item.value"
-      >
-        <span v-if="item.icon" class="skill-tab__icon" aria-hidden="true">{{ item.icon }}</span>
-        <span>{{ item.label }}</span>
-      </button>
+    <p
+      v-if="actionError"
+      class="paper-center__action-error"
+      role="alert"
+      data-testid="paper-action-error"
+    >
+      {{ actionError }}
+    </p>
+
+    <div class="paper-center__filters">
+      <div class="skill-tabs" role="tablist" aria-label="按技能筛选整卷" data-testid="skill-pills">
+        <button
+          v-for="item in skillFilters"
+          :key="item.value"
+          type="button"
+          role="tab"
+          class="skill-tab"
+          :class="{ 'skill-tab--active': activeSkill === item.value }"
+          :aria-selected="activeSkill === item.value"
+          :data-testid="`skill-pill-${item.value}`"
+          @click="activeSkill = item.value"
+        >
+          <span v-if="item.icon" class="skill-tab__icon" aria-hidden="true">{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+      <input
+        v-model="keyword"
+        type="search"
+        class="paper-center__search"
+        aria-label="搜索试卷"
+        placeholder="搜索试卷名称"
+        data-testid="paper-search"
+      />
     </div>
 
     <section aria-label="整卷列表" class="paper-center__body">
@@ -228,59 +316,69 @@ onMounted(() => {
             </span>
           </header>
 
-          <div class="paper-table-wrap">
-            <table class="paper-table">
-              <thead>
-                <tr>
-                  <th scope="col">{{ PAPER_EXAM_TEXT.columnExam }}</th>
-                  <th scope="col">{{ PAPER_EXAM_TEXT.columnQuestionCount }}</th>
-                  <th scope="col">{{ PAPER_EXAM_TEXT.columnLastResult }}</th>
-                  <th scope="col">{{ PAPER_EXAM_TEXT.columnStatus }}</th>
-                  <th scope="col">{{ PAPER_EXAM_TEXT.columnAction }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="summary in visibleSkills(paper)"
-                  :key="`${paper.id}-${summary.skill}`"
-                  class="paper-row"
-                  data-testid="paper-skill-row"
-                  :data-skill="summary.skill"
+          <div class="paper-skill-cards">
+            <article
+              v-for="summary in visibleSkills(paper)"
+              :key="`${paper.id}-${summary.skill}`"
+              class="paper-card-row"
+              data-testid="paper-skill-row"
+              :data-skill="summary.skill"
+            >
+              <header class="paper-card-row__header">
+                <div class="paper-card-row__heading">
+                  <span class="paper-card-row__test" data-testid="row-test-label">
+                    {{ rowTestLabel(paper) }}
+                  </span>
+                  <span class="paper-card-row__skill" data-testid="row-skill">
+                    {{ paperSkillLabel(summary.skill) }}
+                  </span>
+                </div>
+                <span
+                  v-if="recentSummaryText(summary)"
+                  class="paper-card-row__recent"
+                  data-testid="row-recent-summary"
                 >
-                  <td data-label="试卷">
-                    <span class="paper-row__test" data-testid="row-test-label">
-                      {{ rowTestLabel(paper) }}
-                    </span>
-                    <span class="paper-row__skill" data-testid="row-skill">
-                      {{ paperSkillLabel(summary.skill) }}
-                    </span>
-                  </td>
-                  <td data-label="题量">
-                    <span data-testid="row-question-count">{{ questionCountText(summary) }}</span>
-                  </td>
-                  <td data-label="上次成绩">
-                    <span data-testid="row-last-result">
-                      {{ formatPaperSkillLastResult(summary) }}
-                    </span>
-                  </td>
-                  <td data-label="状态">
-                    <span class="paper-row__status" data-testid="row-status">
-                      {{ statusText(summary) }}
-                    </span>
-                  </td>
-                  <td data-label="操作">
-                    <button
-                      type="button"
-                      class="paper-row__action"
-                      data-testid="row-action"
-                      @click="onPrimaryAction(paper, summary)"
-                    >
-                      {{ actionLabel(summary) }}
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                  {{ recentSummaryText(summary) }}
+                </span>
+              </header>
+
+              <div class="paper-card-row__meta">
+                <span
+                  class="paper-card__badge"
+                  :class="statusClass(summary)"
+                  data-testid="row-status"
+                >
+                  {{ statusText(summary) }}
+                </span>
+                <span class="paper-card-row__count" data-testid="row-question-count">
+                  {{ questionCountText(summary) }}
+                </span>
+                <span class="paper-card-row__last" data-testid="row-last-result">
+                  {{ formatPaperSkillLastResult(summary) }}
+                </span>
+              </div>
+
+              <div class="paper-card-row__actions">
+                <button
+                  type="button"
+                  class="paper-card-row__action"
+                  data-testid="row-action"
+                  :disabled="busyKey === rowKey(paper.id, summary.skill)"
+                  @click="onPrimaryAction(paper, summary)"
+                >
+                  {{ actionLabel(summary) }}
+                </button>
+                <button
+                  v-if="isCompleted(summary)"
+                  type="button"
+                  class="paper-card-row__review"
+                  data-testid="row-review-action"
+                  @click="onReviewAction(paper, summary)"
+                >
+                  {{ PAPER_EXAM_TEXT.reviewAction }}
+                </button>
+              </div>
+            </article>
           </div>
         </section>
       </div>
@@ -317,6 +415,29 @@ onMounted(() => {
   color: var(--color-primary);
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+.paper-center__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.paper-center__search {
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: 0.92rem;
+  outline: none;
+}
+
+.paper-center__search:focus {
+  border-color: var(--color-primary);
 }
 
 .skill-tabs {
@@ -383,6 +504,16 @@ onMounted(() => {
   border-radius: var(--radius-md);
   color: var(--color-danger);
   font-size: 0.92rem;
+}
+
+.paper-center__action-error {
+  margin: 0;
+  padding: 0.7rem 0.95rem;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: 0.88rem;
 }
 
 .paper-center__retry {
@@ -456,109 +587,138 @@ onMounted(() => {
   font-size: 0.88rem;
 }
 
-.paper-table-wrap {
-  width: 100%;
-  overflow-x: auto;
+.paper-skill-cards {
+  display: grid;
+  gap: 0.75rem;
 }
 
-.paper-table {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 0.92rem;
+.paper-card-row {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
 }
 
-.paper-table th,
-.paper-table td {
-  padding: 0.7rem 0.6rem;
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-  vertical-align: middle;
+.paper-card-row__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
 }
 
-.paper-table th {
-  color: var(--color-text-subtle);
-  font-size: 0.82rem;
-  font-weight: 600;
+.paper-card-row__heading {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  min-width: 0;
 }
 
-.paper-row__test {
+.paper-card-row__test {
   color: var(--color-text-muted);
   font-weight: 600;
 }
 
-.paper-row__skill {
-  margin-left: 0.35rem;
+.paper-card-row__skill {
   color: var(--color-text);
   font-weight: 700;
 }
 
-.paper-row__status {
+.paper-card-row__recent {
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.paper-card-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+}
+
+.paper-card__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.paper-card__badge--neutral {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   color: var(--color-text-muted);
 }
 
-.paper-row__action {
+.paper-card__badge--primary {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.paper-card__badge--success {
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success);
+}
+
+.paper-card-row__count {
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.paper-card-row__last {
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.paper-card-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.paper-card-row__action {
   min-height: 44px;
-  padding: 0.5rem 0.95rem;
+  padding: 0.5rem 1rem;
+  background: var(--color-primary);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  color: #ffffff;
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.paper-row__action {
-  background: var(--color-primary);
-  border: 1px solid transparent;
-  color: #ffffff;
-}
-
-.paper-row__action:hover {
+.paper-card-row__action:hover:not(:disabled) {
   background: var(--color-primary-hover);
 }
 
-@media (max-width: 899px) {
-  .paper-table {
-    min-width: 0;
-  }
+.paper-card-row__action:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 
-  .paper-table,
-  .paper-table tbody,
-  .paper-table tr,
-  .paper-table td {
-    display: block;
-    width: 100%;
-  }
+.paper-card-row__review {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
 
-  .paper-table thead {
-    display: none;
-  }
-
-  .paper-table tr.paper-row {
-    margin-bottom: 0.75rem;
-    padding: 0.75rem 0.85rem;
-    background: var(--color-surface-muted);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-  }
-
-  .paper-table td {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.75rem;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.3rem 0;
-    border-bottom: 0;
-  }
-
-  .paper-table td::before {
-    content: attr(data-label);
-    flex: 0 0 auto;
-    color: var(--color-text-subtle);
-    font-size: 0.82rem;
-    font-weight: 600;
-  }
+.paper-card-row__review:hover {
+  background: var(--color-surface-muted);
 }
 </style>

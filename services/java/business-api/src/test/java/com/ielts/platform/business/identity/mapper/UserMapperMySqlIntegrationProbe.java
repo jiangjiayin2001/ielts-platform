@@ -229,7 +229,11 @@ class UserMapperMySqlIntegrationProbe {
                 "Probe Dup New",
                 "Asia/Shanghai",
                 "zh-CN",
-                createdAt
+                createdAt,
+                false,
+                0,
+                null,
+                null
         );
 
         assertThatThrownBy(() -> userRepository.insert(sameEmailDifferentId))
@@ -301,7 +305,11 @@ class UserMapperMySqlIntegrationProbe {
                 displayName,
                 timezone,
                 locale,
-                createdAt
+                createdAt,
+                false,
+                0,
+                null,
+                null
         );
     }
 

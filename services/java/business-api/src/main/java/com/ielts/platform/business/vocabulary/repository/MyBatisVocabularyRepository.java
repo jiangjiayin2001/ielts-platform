@@ -1,10 +1,16 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.mapper.VocabularyMapper;
 import org.springframework.stereotype.Repository;
@@ -135,5 +141,122 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     @Override
     public int countNotebook(UUID userId) {
         return mapper.countNotebook(userId.toString());
+    }
+
+    @Override
+    public Optional<VocabularyReviewRow> findReview(UUID userId, UUID wordId) {
+        return Optional.ofNullable(mapper.selectReview(userId.toString(), wordId.toString()));
+    }
+
+    @Override
+    public void upsertReview(VocabularyReviewRow review) {
+        mapper.upsertReview(
+                review.id().toString(),
+                review.userId().toString(),
+                review.wordId().toString(),
+                review.state(),
+                review.stability(),
+                review.difficulty(),
+                review.reps(),
+                review.lapses(),
+                review.lastReviewAt(),
+                review.dueAt(),
+                review.createdAt(),
+                review.updatedAt());
+    }
+
+    @Override
+    public Optional<VocabularySettingsRow> findSettings(UUID userId) {
+        return Optional.ofNullable(mapper.selectSettings(userId.toString()));
+    }
+
+    @Override
+    public void upsertSettings(VocabularySettingsRow settings) {
+        mapper.upsertSettings(
+                settings.userId().toString(),
+                settings.newPerDay(),
+                settings.targetRetention(),
+                settings.createdAt(),
+                settings.updatedAt());
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findDueReviewWords(UUID userId, Instant now, int limit) {
+        return mapper.selectDueReviewWords(userId.toString(), now, limit);
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit) {
+        return mapper.selectNewStudyWords(userId.toString(), limit);
+    }
+
+    @Override
+    public List<VocabularyDistractorRow> findDistractors(
+            UUID wordId,
+            String topic,
+            List<UUID> excludeWordIds,
+            int limit
+    ) {
+        List<String> excludes = excludeWordIds == null
+                ? List.of()
+                : excludeWordIds.stream().map(UUID::toString).toList();
+        return mapper.selectDistractors(wordId.toString(), topic, excludes, limit);
+    }
+
+    @Override
+    public int countReviews(UUID userId) {
+        return mapper.countReviews(userId.toString());
+    }
+
+    @Override
+    public int countMasteredReviews(UUID userId) {
+        return mapper.countMasteredReviews(userId.toString());
+    }
+
+    @Override
+    public int countDueReviews(UUID userId, Instant now) {
+        return mapper.countDueReviews(userId.toString(), now);
+    }
+
+    @Override
+    public int countReviewsCreatedBetween(UUID userId, Instant start, Instant end) {
+        return mapper.countReviewsCreatedBetween(userId.toString(), start, end);
+    }
+
+    @Override
+    public List<VocabularyStateCountRow> countReviewsByState(UUID userId) {
+        return mapper.countReviewsByState(userId.toString());
+    }
+
+    @Override
+    public List<VocabularyTopicStatRow> countTopicStats(UUID userId) {
+        return mapper.countTopicStats(userId.toString());
+    }
+
+    @Override
+    public List<Instant> findLastReviewTimes(UUID userId) {
+        return mapper.selectLastReviewTimes(userId.toString());
+    }
+
+    @Override
+    public String findUserTimezone(UUID userId) {
+        return mapper.selectUserTimezone(userId.toString());
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findLibraryWords(
+            String pattern,
+            String topic,
+            String cefr,
+            UUID userId,
+            int limit,
+            long offset
+    ) {
+        return mapper.selectLibraryWords(pattern, topic, cefr, userId.toString(), limit, offset);
+    }
+
+    @Override
+    public long countLibraryWords(String pattern, String topic, String cefr) {
+        return mapper.countLibraryWords(pattern, topic, cefr);
     }
 }

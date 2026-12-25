@@ -6,14 +6,7 @@ import { ApiClientError } from '../api/http'
 import AppButton from '../components/AppButton.vue'
 import AppField from '../components/AppField.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../constants/errorCodes'
-import {
-  DEFAULT_LOCALE,
-  DEFAULT_TIMEZONE,
-  LOCALE_LABELS,
-  LOCALES,
-  TIMEZONE_OPTIONS,
-  type Locale,
-} from '../constants/roles'
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, type Locale } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import {
@@ -123,7 +116,7 @@ async function onSubmit() {
           type="password"
           name="password"
           autocomplete="new-password"
-          placeholder="8–72 个字符（中文算 3 个）"
+          placeholder="8–72 位，仅限英文字母、数字和符号"
           required
           :error="fieldErrors.password"
         />
@@ -140,7 +133,7 @@ async function onSubmit() {
         />
 
         <details class="advanced-panel">
-          <summary>高级设置（时区与语言）</summary>
+          <summary>高级设置（时区）</summary>
           <div class="advanced-grid">
             <div class="app-field">
               <label class="app-field__label" for="register-timezone">时区</label>
@@ -151,18 +144,6 @@ async function onSubmit() {
               </select>
               <p v-if="fieldErrors.timezone" class="app-field__error" role="alert">
                 {{ fieldErrors.timezone }}
-              </p>
-            </div>
-
-            <div class="app-field">
-              <label class="app-field__label" for="register-locale">语言</label>
-              <select id="register-locale" v-model="form.locale" class="app-field__input">
-                <option v-for="item in LOCALES" :key="item" :value="item">
-                  {{ LOCALE_LABELS[item] }}
-                </option>
-              </select>
-              <p v-if="fieldErrors.locale" class="app-field__error" role="alert">
-                {{ fieldErrors.locale }}
               </p>
             </div>
           </div>

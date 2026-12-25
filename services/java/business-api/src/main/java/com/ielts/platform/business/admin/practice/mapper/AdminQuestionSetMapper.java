@@ -2,6 +2,7 @@ package com.ielts.platform.business.admin.practice.mapper;
 
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetListRow;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetQuestionBriefRow;
+import com.ielts.platform.business.practice.domain.QuestionRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -58,4 +59,66 @@ public interface AdminQuestionSetMapper {
     int deleteQuestions(@Param("questionSetId") String questionSetId);
 
     int deleteQuestionSet(@Param("id") String id);
+
+    int insertQuestionSet(
+            @Param("id") String id,
+            @Param("title") String title,
+            @Param("skill") String skill,
+            @Param("level") String level,
+            @Param("audioUrl") String audioUrl,
+            @Param("instructions") String instructions,
+            @Param("passageText") String passageText,
+            @Param("durationSeconds") Integer durationSeconds,
+            @Param("scene") String scene,
+            @Param("sourceLabel") String sourceLabel,
+            @Param("contentVersion") int contentVersion,
+            @Param("licenseStatus") String licenseStatus,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    List<QuestionRow> selectQuestionRows(@Param("questionSetId") String questionSetId);
+
+    QuestionRow selectQuestionRow(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId);
+
+    int selectMaxSeq(@Param("questionSetId") String questionSetId);
+
+    int insertSetQuestion(
+            @Param("id") String id,
+            @Param("questionSetId") String questionSetId,
+            @Param("seq") int seq,
+            @Param("type") String type,
+            @Param("contentJson") String contentJson,
+            @Param("answerJson") String answerJson,
+            @Param("explanationJson") String explanationJson,
+            @Param("createdAt") Instant createdAt
+    );
+
+    int updateSetQuestion(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId,
+            @Param("seq") int seq,
+            @Param("type") String type,
+            @Param("contentJson") String contentJson,
+            @Param("answerJson") String answerJson,
+            @Param("explanationJson") String explanationJson
+    );
+
+    int deleteSetQuestion(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId);
+
+    int touchQuestionSet(@Param("id") String id, @Param("updatedAt") Instant updatedAt);
+
+    int shiftQuestionSeqsUp(
+            @Param("questionSetId") String questionSetId,
+            @Param("deletedSeq") int deletedSeq,
+            @Param("offset") int offset);
+
+    int shiftQuestionSeqsDown(
+            @Param("questionSetId") String questionSetId,
+            @Param("deletedSeq") int deletedSeq,
+            @Param("offset") int offset);
 }

@@ -9,17 +9,22 @@ import {
 } from '../utils/validation'
 
 describe('前端表单校验', () => {
-  it('密码按 UTF-8 字节而非字符数计算长度', () => {
+  it('密码只接受英文、数字与符号，并按 UTF-8 字节计算长度', () => {
     expect(utf8ByteLength('Ielts2026!')).toBe(10)
     expect(utf8ByteLength('一二三四五六七八')).toBe(24)
 
-    expect(validatePasswordBytes('abc1234')).toBe('密码需 8–72 个字符（中文算 3 个）') // 7 字节，拒绝
+    expect(validatePasswordBytes('abc1234')).toBe('密码需 8–72 个字符') // 7 字节，拒绝
     expect(validatePasswordBytes('abc12345')).toBeNull() // 8 字节，通过
-    expect(validatePasswordBytes('一二三')).toBeNull() // 3 字符 = 9 字节，通过
-    expect(validatePasswordBytes('一二三四五六七八')).toBeNull() // 8 汉字 = 24 字节
-    expect(validatePasswordBytes('一'.repeat(24))).toBeNull() // 72 字节，通过
-    expect(validatePasswordBytes('一'.repeat(25))).toBe('密码需 8–72 个字符（中文算 3 个）') // 75 字节，拒绝
-    expect(validatePasswordBytes('a'.repeat(73))).toBe('密码需 8–72 个字符（中文算 3 个）')
+    expect(validatePasswordBytes('a'.repeat(72))).toBeNull() // 72 字节，通过
+    expect(validatePasswordBytes('a'.repeat(73))).toBe('密码需 8–72 个字符')
+  })
+
+  it('中文、空格与全角标点一律拒绝', () => {
+    const charsetMessage = '密码只能使用英文字母、数字和符号，不要用中文、空格或全角标点'
+    expect(validatePasswordBytes('一二三四五六七八')).toBe(charsetMessage)
+    expect(validatePasswordBytes('Ielts2026!密码')).toBe(charsetMessage)
+    expect(validatePasswordBytes('Ielts 2026!')).toBe(charsetMessage)
+    expect(validatePasswordBytes('Ielts2026！')).toBe(charsetMessage)
   })
 
   it('校验邮箱、昵称与两次密码一致性', () => {

@@ -41,6 +41,12 @@ function sourceLabel(item: VocabularyNotebookItem): string {
   return item.source === 'FAVORITE' ? '收藏' : '忘了'
 }
 
+function masteryLabel(item: VocabularyNotebookItem): string {
+  if (item.mastery === 'MASTERED') return '已掌握'
+  if (item.mastery === 'LEARNING') return '学习中'
+  return '未学'
+}
+
 async function loadNotebook(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
@@ -165,6 +171,16 @@ onMounted(() => {
                 :class="{ 'notebook-item__source--forgot': item.source === 'FORGOT' }"
               >
                 来源：{{ sourceLabel(item) }}
+              </span>
+              <span
+                class="notebook-item__mastery"
+                :class="{
+                  'notebook-item__mastery--learning': item.mastery === 'LEARNING',
+                  'notebook-item__mastery--mastered': item.mastery === 'MASTERED',
+                }"
+                :data-testid="`notebook-mastery-${item.wordId}`"
+              >
+                {{ masteryLabel(item) }}
               </span>
             </div>
             <p v-if="item.phonetic" class="notebook-item__phonetic">{{ item.phonetic }}</p>
@@ -348,6 +364,25 @@ onMounted(() => {
 .notebook-item__source--forgot {
   color: var(--color-danger);
   background: var(--color-danger-soft);
+}
+
+.notebook-item__mastery {
+  padding: 0.1rem 0.5rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.notebook-item__mastery--learning {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.notebook-item__mastery--mastered {
+  color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .notebook-item__phonetic {

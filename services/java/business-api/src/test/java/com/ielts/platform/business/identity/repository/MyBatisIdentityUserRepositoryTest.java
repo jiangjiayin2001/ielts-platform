@@ -48,7 +48,11 @@ class MyBatisIdentityUserRepositoryTest {
                 "Learner",
                 "Asia/Shanghai",
                 "zh-CN",
-                CREATED_AT
+                CREATED_AT,
+                false,
+                0,
+                null,
+                null
         );
     }
 

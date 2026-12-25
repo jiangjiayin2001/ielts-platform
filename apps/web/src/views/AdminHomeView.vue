@@ -13,7 +13,7 @@ const auth = useAuthStore()
     <section class="dashboard-card" aria-labelledby="admin-home-title">
       <p class="auth-eyebrow">岸上雅思 · 管理后台</p>
       <h1 id="admin-home-title" class="auth-title">管理员工作台</h1>
-      <p class="auth-subtitle">从下方入口进入管理功能。</p>
+      <p class="auth-subtitle">在这里管理学员、试卷与题库</p>
 
       <nav class="dashboard-entries" aria-label="管理功能入口">
         <RouterLink class="entry-card" :to="ROUTES.ADMIN_STUDENTS" data-testid="students-entry">
@@ -22,30 +22,20 @@ const auth = useAuthStore()
             >查看学员列表、搜索筛选、停用或启用账号、导出学员名单。</span
           >
         </RouterLink>
-        <RouterLink
-          class="entry-card"
-          :to="ROUTES.ADMIN_QUESTION_SETS"
-          data-testid="question-sets-entry"
-        >
-          <strong class="entry-card__title">题库管理</strong>
-          <span class="entry-card__desc"
-            >管理试卷里的各个部分与单独成组的练习，可筛选、新建、改属性与上下架。</span
-          >
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_ACCOUNTS" data-testid="accounts-entry">
+          <strong class="entry-card__title">账号管理</strong>
+          <span class="entry-card__desc">建管理员、停用离任账号、重置密码。</span>
         </RouterLink>
-        <RouterLink class="entry-card" :to="ROUTES.ADMIN_PAPERS" data-testid="papers-entry">
-          <strong class="entry-card__title">试卷管理</strong>
-          <span class="entry-card__desc">按整套卷组织听说读写题目，供学员进行真题模拟。</span>
+        <RouterLink class="entry-card" :to="ROUTES.ADMIN_CONTENT" data-testid="content-entry">
+          <strong class="entry-card__title">题库与试卷</strong>
+          <span class="entry-card__desc"
+            >在这里统一管理试卷与题库：组卷、加题、从题库选题，改完可直接给学员练习。</span
+          >
         </RouterLink>
         <RouterLink class="entry-card" :to="ROUTES.ADMIN_VOCABULARY" data-testid="vocabulary-entry">
           <strong class="entry-card__title">词库管理</strong>
           <span class="entry-card__desc"
             >维护学员背单词使用的词库，支持单条新增、批量导入与按等级筛选。</span
-          >
-        </RouterLink>
-        <RouterLink class="entry-card" :to="ROUTES.API_DOCS" data-testid="api-docs-entry">
-          <strong class="entry-card__title">接口文档</strong>
-          <span class="entry-card__desc"
-            >查看平台所有接口的参数与返回示例，可直接复制或下载契约文件。</span
           >
         </RouterLink>
       </nav>

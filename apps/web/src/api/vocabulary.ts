@@ -4,16 +4,24 @@ import type {
   AdminVocabularyListData,
   AdminVocabularyWord,
   CreateAdminVocabularyWordRequest,
+  FsrsRating,
   ImportVocabularyResult,
   ReviewResult,
   UpdateAdminVocabularyWordRequest,
+  VocabularyAnswerData,
   VocabularyFavorite,
   VocabularyFavoriteListData,
   VocabularyLevel,
+  VocabularyLibraryData,
   VocabularyNotebookData,
   VocabularyProgressData,
+  VocabularyQueueData,
   VocabularyReviewData,
+  VocabularySettings,
+  VocabularyStatsData,
+  VocabularyStudyMode,
   VocabularyTodayData,
+  VocabularyTopic,
 } from './types'
 
 const VOCABULARY_PATH = '/v1/vocabulary'
@@ -89,6 +97,82 @@ export async function getVocabularyNotebook(limit?: number): Promise<VocabularyN
   return envelope.data
 }
 
+/** T57：FSRS 学习队列、作答、统计、设置与词库浏览。 */
+export async function getVocabularyStudyQueue(limit?: number): Promise<VocabularyQueueData> {
+  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
+  const envelope = await request<VocabularyQueueData>(`${VOCABULARY_PATH}/study/queue${query}`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export interface VocabularyAnswerBody {
+  wordId: string
+  rating: FsrsRating
+  mode: VocabularyStudyMode
+  elapsedMs: number
+}
+
+export async function answerVocabularyStudy(
+  body: VocabularyAnswerBody,
+): Promise<VocabularyAnswerData> {
+  const envelope = await request<VocabularyAnswerData>(`${VOCABULARY_PATH}/study/answer`, {
+    method: 'POST',
+    body,
+  })
+  return envelope.data
+}
+
+export async function getVocabularyStats(): Promise<VocabularyStatsData> {
+  const envelope = await request<VocabularyStatsData>(`${VOCABULARY_PATH}/stats`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export async function getVocabularySettings(): Promise<VocabularySettings> {
+  const envelope = await request<VocabularySettings>(`${VOCABULARY_PATH}/settings`, {
+    method: 'GET',
+  })
+  return envelope.data
+}
+
+export async function updateVocabularySettings(
+  body: VocabularySettings,
+): Promise<VocabularySettings> {
+  const envelope = await request<VocabularySettings>(`${VOCABULARY_PATH}/settings`, {
+    method: 'PUT',
+    body,
+  })
+  return envelope.data
+}
+
+export interface VocabularyLibraryParams {
+  topic?: VocabularyTopic | ''
+  cefr?: VocabularyLevel | ''
+  keyword?: string
+  page?: number
+  size?: number
+}
+
+export async function getVocabularyLibrary(
+  params: VocabularyLibraryParams = {},
+): Promise<VocabularyLibraryData> {
+  const search = new URLSearchParams()
+  if (params.topic) search.set('topic', params.topic)
+  if (params.cefr) search.set('cefr', params.cefr)
+  const keyword = params.keyword?.trim()
+  if (keyword) search.set('keyword', keyword)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.size !== undefined) search.set('size', String(params.size))
+  const query = search.toString()
+  const envelope = await request<VocabularyLibraryData>(
+    `${VOCABULARY_PATH}/library${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
 /** 管理端：词库列表、新增、编辑、删除与批量导入。 */
 export interface AdminVocabularyListParams {
   keyword?: string
@@ -160,6 +244,12 @@ export const vocabularyApi = {
   removeVocabularyFavorite,
   listVocabularyFavorites,
   getVocabularyNotebook,
+  getVocabularyStudyQueue,
+  answerVocabularyStudy,
+  getVocabularyStats,
+  getVocabularySettings,
+  updateVocabularySettings,
+  getVocabularyLibrary,
   listAdminVocabulary,
   createAdminVocabularyWord,
   updateAdminVocabularyWord,

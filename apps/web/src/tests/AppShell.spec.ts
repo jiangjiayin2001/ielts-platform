@@ -5,11 +5,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import AppShell from '../components/AppShell.vue'
 import { ROUTES } from '../constants/routes'
-import { ROLE_ADMIN, ROLE_STUDENT } from '../constants/roles'
+import { ROLE_ADMIN, ROLE_OPS, ROLE_STUDENT, type UserRole } from '../constants/roles'
 import { useAuthStore } from '../stores/auth'
 import { makeSession, mockResponse, stubFetch } from './helpers/mockFetch'
 
-async function mountShell(path: string, role: typeof ROLE_STUDENT | typeof ROLE_ADMIN | null) {
+async function mountShell(path: string, role: UserRole | null) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const router = createRouter({
@@ -37,8 +37,11 @@ async function mountShell(path: string, role: typeof ROLE_STUDENT | typeof ROLE_
       {
         path: ROUTES.STUDENT_PRACTICE_HISTORY,
         component: { template: '<div>history</div>' },
+        name: 'student-practice-history',
       },
       { path: ROUTES.ADMIN_HOME, component: { template: '<div>admin home</div>' } },
+      { path: ROUTES.ADMIN_ACCOUNTS, component: { template: '<div>admin accounts</div>' } },
+      { path: ROUTES.CHANGE_PASSWORD, component: { template: '<div>change password</div>' } },
       { path: ROUTES.ADMIN_STUDENTS, component: { template: '<div>students</div>' } },
       { path: `${ROUTES.ADMIN_STUDENTS}/:id`, component: { template: '<div>student</div>' } },
       { path: ROUTES.ADMIN_PRACTICE, component: { template: '<div>admin practice</div>' } },
@@ -46,8 +49,17 @@ async function mountShell(path: string, role: typeof ROLE_STUDENT | typeof ROLE_
       { path: ROUTES.ADMIN_PAPERS, component: { template: '<div>admin papers</div>' } },
       { path: `${ROUTES.ADMIN_PAPERS}/:id`, component: { template: '<div>paper</div>' } },
       { path: ROUTES.ADMIN_QUESTION_SETS, component: { template: '<div>question sets</div>' } },
+      {
+        path: ROUTES.ADMIN_CONTENT,
+        name: 'admin-content',
+        component: { template: '<div>admin content</div>' },
+      },
       { path: ROUTES.ADMIN_VOCABULARY, component: { template: '<div>admin vocabulary</div>' } },
-      { path: ROUTES.API_DOCS, component: { template: '<div>docs</div>' } },
+      { path: ROUTES.ADMIN_ASSETS, component: { template: '<div>admin assets</div>' } },
+      { path: ROUTES.OPS_HOME, component: { template: '<div>ops overview</div>' } },
+      { path: ROUTES.OPS_EVENTS, component: { template: '<div>ops events</div>' } },
+      { path: ROUTES.OPS_HEALTH, component: { template: '<div>ops health</div>' } },
+      { path: ROUTES.OPS_API_DOCS, component: { template: '<div>ops docs</div>' } },
       { path: ROUTES.FORBIDDEN, component: { template: '<div>403</div>' } },
     ],
   })
@@ -62,7 +74,7 @@ async function mountShell(path: string, role: typeof ROLE_STUDENT | typeof ROLE_
   return { wrapper, router, auth: useAuthStore(pinia) }
 }
 
-describe('全站菜单栏', () => {
+describe('全站左侧栏菜单', () => {
   beforeEach(() => {
     window.localStorage.clear()
   })
@@ -78,54 +90,80 @@ describe('全站菜单栏', () => {
     expect(wrapper.get('[data-testid="shell-area"]').text()).toBe('学员空间')
     expect(wrapper.get('[data-testid="shell-nickname"]').text()).toBe('小明')
     const navLabels = wrapper.findAll('[data-testid="shell-nav"] a').map((link) => link.text())
-    expect(navLabels).toEqual([
-      '仪表盘',
-      '真题模拟',
-      '题型精练',
-      '背单词',
-      '生词本',
-      '写作批改',
-      '学习目标',
-      '我的账号',
-    ])
+    expect(navLabels).toEqual(['我的', '真题模拟', '题型精练', '背单词', '生词本', '写作批改'])
+    expect(navLabels).not.toContain('仪表盘')
+    expect(navLabels).not.toContain('我的账号')
     const practiceMenu = wrapper.get('[data-testid="shell-menu-/app/practice"]')
     expect(practiceMenu.attributes('aria-current')).toBe('page')
     expect(wrapper.get('[data-testid="shell-menu-/app/drills"]').attributes('href')).toBe(
       ROUTES.STUDENT_DRILLS,
     )
+    expect(wrapper.findAll('[data-testid="shell-menu-/app/goals"]').length).toBe(0)
     expect(wrapper.findAll('[data-testid="shell-menu-/app/practice/history"]').length).toBe(0)
     expect(wrapper.findAll('[data-testid="shell-menu-/admin/students"]').length).toBe(0)
     expect(wrapper.findAll('[data-testid="page-content"]').length).toBe(1)
   })
 
-  it('学员菜单包含学习目标入口并指向 /app/goals', async () => {
-    const { wrapper } = await mountShell(ROUTES.STUDENT_GOALS, ROLE_STUDENT)
+  it('学员菜单第一项是我的并指向 /app；/app/goals 仍可访问但不在菜单里', async () => {
+    const home = await mountShell(ROUTES.STUDENT_HOME, ROLE_STUDENT)
+    const homeLabels = home.wrapper
+      .findAll('[data-testid="shell-nav"] a')
+      .map((link) => link.text())
+    expect(homeLabels[0]).toBe('我的')
+    const myMenu = home.wrapper.get('[data-testid="shell-menu-/app"]')
+    expect(myMenu.attributes('href')).toBe(ROUTES.STUDENT_HOME)
+    expect(myMenu.attributes('aria-current')).toBe('page')
 
-    const goalsMenu = wrapper.get('[data-testid="shell-menu-/app/goals"]')
-    expect(goalsMenu.text()).toBe('学习目标')
-    expect(goalsMenu.attributes('href')).toBe(ROUTES.STUDENT_GOALS)
-    expect(goalsMenu.attributes('aria-current')).toBe('page')
-    const dashboardMenu = wrapper.get('[data-testid="shell-menu-/app"]')
-    expect(dashboardMenu.text()).toBe('仪表盘')
-    expect(dashboardMenu.attributes('aria-current')).toBeUndefined()
+    const goals = await mountShell(ROUTES.STUDENT_GOALS, ROLE_STUDENT)
+    expect(goals.wrapper.findAll('[data-testid="shell-menu-/app/goals"]').length).toBe(0)
+    expect(goals.wrapper.get('[data-testid="shell-menu-/app"]').attributes('aria-current')).toBe(
+      'page',
+    )
   })
 
-  it('管理员侧显示管理菜单，详情页高亮所属菜单', async () => {
-    const { wrapper } = await mountShell('/admin/question-sets', ROLE_ADMIN)
+  it('管理员侧只保留一个「题库与试卷」入口，不再有试卷管理/题库管理菜单', async () => {
+    const { wrapper } = await mountShell(ROUTES.ADMIN_CONTENT, ROLE_ADMIN)
 
     expect(wrapper.get('[data-testid="shell-area"]').text()).toBe('管理后台')
     const navLabels = wrapper.findAll('[data-testid="shell-nav"] a').map((link) => link.text())
-    expect(navLabels).toEqual(['学员管理', '试卷管理', '题库管理', '词库管理', '接口文档'])
-    expect(wrapper.get('[data-testid="shell-menu-/admin/question-sets"]').attributes('href')).toBe(
-      ROUTES.ADMIN_QUESTION_SETS,
+    expect(navLabels).toEqual(['总览', '学员管理', '账号管理', '题库与试卷', '词库管理', '素材库'])
+    expect(navLabels).not.toContain('接口文档')
+    expect(navLabels).not.toContain('试卷管理')
+    expect(navLabels).not.toContain('题库管理')
+    expect(wrapper.findAll('[data-testid="shell-menu-/docs"]').length).toBe(0)
+    expect(wrapper.get('[data-testid="shell-menu-/admin"]').attributes('href')).toBe(
+      ROUTES.ADMIN_HOME,
     )
-    const questionSetsMenu = wrapper.get('[data-testid="shell-menu-/admin/question-sets"]')
-    expect(questionSetsMenu.attributes('aria-current')).toBe('page')
+    const contentMenu = wrapper.get(`[data-testid="shell-menu-${ROUTES.ADMIN_CONTENT}"]`)
+    expect(contentMenu.attributes('href')).toBe(ROUTES.ADMIN_CONTENT)
+    expect(contentMenu.attributes('aria-current')).toBe('page')
+    expect(wrapper.findAll('[data-testid="shell-menu-/admin/papers"]').length).toBe(0)
+    expect(wrapper.findAll('[data-testid="shell-menu-/admin/question-sets"]').length).toBe(0)
     expect(wrapper.findAll('[data-testid="shell-menu-/app/practice"]').length).toBe(0)
   })
 
-  it('未登录访问公开接口文档时只显示站点名与登录入口', async () => {
-    const { wrapper } = await mountShell(ROUTES.API_DOCS, null)
+  it('运维角色显示运维菜单与选中态，不出现管理或学员入口', async () => {
+    const { wrapper } = await mountShell(ROUTES.OPS_EVENTS, ROLE_OPS)
+
+    expect(wrapper.get('[data-testid="shell-area"]').text()).toBe('运维中心')
+    const navLabels = wrapper.findAll('[data-testid="shell-nav"] a').map((link) => link.text())
+    expect(navLabels).toEqual(['监控总览', '消息流', '系统健康', '接口文档'])
+    expect(wrapper.get('[data-testid="shell-menu-/ops"]').attributes('href')).toBe(ROUTES.OPS_HOME)
+    expect(wrapper.get('[data-testid="shell-menu-/ops/events"]').attributes('aria-current')).toBe(
+      'page',
+    )
+    expect(wrapper.get('[data-testid="shell-menu-/ops/health"]').attributes('href')).toBe(
+      ROUTES.OPS_HEALTH,
+    )
+    expect(wrapper.get('[data-testid="shell-menu-/ops/api-docs"]').attributes('href')).toBe(
+      ROUTES.OPS_API_DOCS,
+    )
+    expect(wrapper.findAll('[data-testid="shell-menu-/admin/students"]').length).toBe(0)
+    expect(wrapper.findAll('[data-testid="shell-menu-/app/practice"]').length).toBe(0)
+  })
+
+  it('未登录时不显示菜单项，只显示站点名与登录入口', async () => {
+    const { wrapper } = await mountShell(ROUTES.STUDENT_HOME, null)
 
     expect(wrapper.get('[data-testid="shell-brand"]').text()).toBe('岸上雅思')
     expect(wrapper.findAll('[data-testid="shell-nav"] a').length).toBe(0)
@@ -142,15 +180,23 @@ describe('全站菜单栏', () => {
     expect(login.wrapper.findAll('.app-shell').length).toBe(0)
   })
 
-  it('移动端点开菜单抽屉后点击菜单项自动收起', async () => {
+  it('移动端点击汉堡后侧栏抽屉滑出，点击菜单项自动收起', async () => {
     const { wrapper } = await mountShell(ROUTES.STUDENT_HOME, ROLE_STUDENT)
 
-    expect(wrapper.findAll('[data-testid="shell-drawer"]').length).toBe(0)
-    await wrapper.get('[data-testid="shell-menu-toggle"]').trigger('click')
-    expect(wrapper.findAll('[data-testid="shell-drawer"]').length).toBe(1)
+    const drawer = wrapper.get('[data-testid="shell-drawer"]')
+    expect(drawer.classes()).not.toContain('app-shell__sidebar--open')
+    const toggle = wrapper.get('[data-testid="shell-menu-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+
+    await toggle.trigger('click')
+    expect(drawer.classes()).toContain('app-shell__sidebar--open')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('.app-shell__backdrop').length).toBe(1)
+
     await wrapper.get('[data-testid="shell-drawer"] a[href="/app/practice"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('[data-testid="shell-drawer"]').length).toBe(0)
+    expect(drawer.classes()).not.toContain('app-shell__sidebar--open')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
   })
 
   it('退出登录调用后端并回到登录页', async () => {

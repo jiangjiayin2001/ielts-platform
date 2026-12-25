@@ -109,7 +109,7 @@ describe('真题模拟中心 PaperCenterView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('按试卷分组渲染分科技能行，包含测试标签、题量、上次成绩与状态', async () => {
+  it('按试卷分组渲染技能卡片，包含题量、上次成绩、最近成绩摘要与状态操作', async () => {
     stubFetch(async () => papersResponse())
     const { wrapper } = await mountCenter()
 
@@ -131,17 +131,27 @@ describe('真题模拟中心 PaperCenterView', () => {
     expect(rows[0].get('[data-testid="row-last-result"]').text()).toBe(
       '答对 6/40 · 正确率 15% · 预估 Band 3',
     )
+    expect(rows[0].get('[data-testid="row-recent-summary"]').text()).toBe('最近 3.0 · 已练 1 次')
     expect(rows[0].get('[data-testid="row-status"]').text()).toBe('已完成')
-    expect(rows[0].get('[data-testid="row-action"]').text()).toBe('查看成绩')
+    expect(rows[0].get('[data-testid="row-status"]').classes()).toContain(
+      'paper-card__badge--success',
+    )
+    expect(rows[0].get('[data-testid="row-action"]').text()).toBe('再练一次')
+    expect(rows[0].get('[data-testid="row-review-action"]').text()).toBe('查看解析')
 
     expect(rows[1].get('[data-testid="row-skill"]').text()).toBe('阅读')
     expect(rows[1].get('[data-testid="row-question-count"]').text()).toBe('40 题 · 60 分钟')
     expect(rows[1].get('[data-testid="row-last-result"]').text()).toBe('—')
+    expect(rows[1].findAll('[data-testid="row-recent-summary"]').length).toBe(0)
     expect(rows[1].get('[data-testid="row-status"]').text()).toBe('未开始')
-    expect(rows[1].get('[data-testid="row-action"]').text()).toBe('开始阅读')
+    expect(rows[1].get('[data-testid="row-status"]').classes()).toContain(
+      'paper-card__badge--neutral',
+    )
+    expect(rows[1].get('[data-testid="row-action"]').text()).toBe('开始练习')
+    expect(rows[1].findAll('[data-testid="row-review-action"]').length).toBe(0)
   })
 
-  it('切到写作技能后只显示有写作的试卷行', async () => {
+  it('切到写作技能后只显示有写作的试卷卡片', async () => {
     stubFetch(async () => papersResponse())
     const { wrapper } = await mountCenter()
 
@@ -154,7 +164,7 @@ describe('真题模拟中心 PaperCenterView', () => {
     expect(groups[0].get('[data-testid="row-skill"]').text()).toBe('写作')
   })
 
-  it('进行中的技能行显示进行中与「继续作答」，点击后带上会话编号跳到答题页', async () => {
+  it('进行中的技能显示进行中与「继续答题」，点击后带上会话编号跳到答题页', async () => {
     stubFetch(async () =>
       papersResponse([
         makePaper({
@@ -174,15 +184,99 @@ describe('真题模拟中心 PaperCenterView', () => {
 
     const row = wrapper.get('[data-testid="paper-skill-row"]')
     expect(row.get('[data-testid="row-status"]').text()).toBe('进行中')
+    expect(row.get('[data-testid="row-status"]').classes()).toContain('paper-card__badge--primary')
     expect(row.get('[data-testid="row-last-result"]').text()).toBe('—')
-    expect(row.get('[data-testid="row-action"]').text()).toBe('继续听力')
-    expect(row.find('[data-testid="row-status-continue"]').exists()).toBe(false)
+    expect(row.get('[data-testid="row-action"]').text()).toBe('继续答题')
+    expect(row.findAll('[data-testid="row-status-continue"]').length).toBe(0)
 
     await row.get('[data-testid="row-action"]').trigger('click')
     await flushPromises()
 
     expect(router.currentRoute.value.path).toBe('/app/papers/paper-listening/LISTENING')
     expect(router.currentRoute.value.query.sessionId).toBe('session-active-1')
+  })
+
+  it('已完成状态点「再练一次」会调用创建会话接口并跳到答题页', async () => {
+    const fetchMock = stubFetch(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/api/v1/papers/') && url.includes('/sessions')) {
+        return mockResponse({
+          body: successEnvelope({
+            sessionId: 'session-recreated-1',
+            paperId: 'paper-listening',
+            paperTitle: '剑桥雅思 19 Test 1',
+            skill: 'LISTENING',
+            timeLimitSeconds: 2400,
+            startedAt: '2026-12-25T03:00:00Z',
+            parts: [],
+            answers: [],
+          }),
+        })
+      }
+      if (init?.method === 'POST') {
+        return mockResponse({ status: 500, body: errorEnvelope('INTERNAL_ERROR') })
+      }
+      return papersResponse()
+    })
+    const { wrapper, router } = await mountCenter()
+
+    const row = wrapper.get('[data-testid="paper-skill-row"]')
+    expect(row.get('[data-testid="row-action"]').text()).toBe('再练一次')
+    await row.get('[data-testid="row-action"]').trigger('click')
+    await flushPromises()
+
+    const postCall = fetchMock.mock.calls.find((call) => call[1]?.method === 'POST')
+    expect(postCall).toBeDefined()
+    expect(String(postCall?.[0])).toContain('/api/v1/papers/paper-listening/sessions')
+    expect(JSON.parse(String(postCall?.[1]?.body ?? '{}'))).toEqual({ skill: 'LISTENING' })
+    expect(router.currentRoute.value.path).toBe('/app/papers/paper-listening/LISTENING')
+    expect(router.currentRoute.value.query.sessionId).toBe('session-recreated-1')
+  })
+
+  it('已完成的「查看解析」带本地记录编号跳到结果页', async () => {
+    stubFetch(async () => papersResponse())
+    window.localStorage.setItem('paper-result:paper-listening:LISTENING', 'session-result-1')
+    const { wrapper, router } = await mountCenter()
+
+    const row = wrapper.get('[data-testid="paper-skill-row"]')
+    await row.get('[data-testid="row-review-action"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/app/papers/paper-listening/LISTENING/result')
+    expect(router.currentRoute.value.query.sessionId).toBe('session-result-1')
+  })
+
+  it('「查看解析」优先使用接口返回的作答记录编号，本地缓存过期也不影响', async () => {
+    stubFetch(async () =>
+      papersResponse([
+        makePaper({
+          id: 'paper-listening',
+          title: '剑桥雅思 19 Test 1',
+          skills: [
+            skillSummary('LISTENING', {
+              attempts: 1,
+              lastResult: {
+                correct: 6,
+                total: 40,
+                percent: 15,
+                band: 3,
+                submittedAt: '2026-12-25T02:11:00Z',
+                sessionId: 'session-from-api',
+              },
+            }),
+          ],
+        }),
+      ]),
+    )
+    window.localStorage.setItem('paper-result:paper-listening:LISTENING', 'session-stale-1')
+    const { wrapper, router } = await mountCenter()
+
+    const row = wrapper.get('[data-testid="paper-skill-row"]')
+    await row.get('[data-testid="row-review-action"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/app/papers/paper-listening/LISTENING/result')
+    expect(router.currentRoute.value.query.sessionId).toBe('session-from-api')
   })
 
   it('题库没有试卷时显示空态文案', async () => {

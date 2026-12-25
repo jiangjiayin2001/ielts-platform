@@ -2,11 +2,15 @@ import { request } from './http'
 import type {
   AdminPracticeQuestionSetDetail,
   AdminPracticeSkill,
+  AdminQuestionBody,
+  AdminQuestionCreated,
+  AdminQuestionDeleted,
   AdminQuestionSetDeleted,
   AdminQuestionSetItem,
   AdminQuestionSetLibraryDetail,
   AdminQuestionSetPageData,
   CreateAdminQuestionSetRequest,
+  CreateQuestionSetWithQuestionsRequest,
   PatchAdminQuestionSetRequest,
 } from './types'
 
@@ -23,6 +27,10 @@ export interface AdminQuestionSetListParams {
 
 function adminQuestionSetPath(questionSetId: string): string {
   return `${ADMIN_QUESTION_SETS_PATH}/${encodeURIComponent(questionSetId)}`
+}
+
+function adminLibraryQuestionPath(questionSetId: string, questionId: string): string {
+  return `${adminQuestionSetPath(questionSetId)}/questions/${encodeURIComponent(questionId)}`
 }
 
 export async function listAdminQuestionSets(
@@ -92,10 +100,58 @@ export async function deleteAdminQuestionSet(
   return envelope.data
 }
 
+export async function createLibraryQuestionSet(
+  body: CreateQuestionSetWithQuestionsRequest,
+): Promise<AdminQuestionSetLibraryDetail> {
+  const envelope = await request<AdminQuestionSetLibraryDetail>(ADMIN_QUESTION_SETS_PATH, {
+    method: 'POST',
+    body,
+  })
+  return envelope.data
+}
+
+export async function addLibraryQuestion(
+  questionSetId: string,
+  body: AdminQuestionBody,
+): Promise<AdminQuestionCreated> {
+  const envelope = await request<AdminQuestionCreated>(
+    `${adminQuestionSetPath(questionSetId)}/questions`,
+    { method: 'POST', body },
+  )
+  return envelope.data
+}
+
+export async function updateLibraryQuestion(
+  questionSetId: string,
+  questionId: string,
+  body: AdminQuestionBody,
+): Promise<AdminQuestionCreated> {
+  const envelope = await request<AdminQuestionCreated>(
+    adminLibraryQuestionPath(questionSetId, questionId),
+    { method: 'PATCH', body },
+  )
+  return envelope.data
+}
+
+export async function deleteLibraryQuestion(
+  questionSetId: string,
+  questionId: string,
+): Promise<AdminQuestionDeleted> {
+  const envelope = await request<AdminQuestionDeleted>(
+    adminLibraryQuestionPath(questionSetId, questionId),
+    { method: 'DELETE' },
+  )
+  return envelope.data
+}
+
 export const adminQuestionSetsApi = {
   listAdminQuestionSets,
   createAdminQuestionSet,
   getAdminQuestionSet,
   patchAdminQuestionSet,
   deleteAdminQuestionSet,
+  createLibraryQuestionSet,
+  addLibraryQuestion,
+  updateLibraryQuestion,
+  deleteLibraryQuestion,
 }

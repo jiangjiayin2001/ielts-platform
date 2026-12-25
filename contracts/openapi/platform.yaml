@@ -28,6 +28,8 @@ tags:
     description: Current authenticated user and personal space.
   - name: Admin
     description: Administrative student management. ADMIN role only; every call is audited.
+  - name: AdminAccount
+    description: 账号全生命周期：创建、改状态、改角色、重置密码、强制下线。运维账号不在此管理范围内。
   - name: Practice
     description: >-
       Student practice. STUDENT role only: the learner id is always taken from the
@@ -47,9 +49,14 @@ tags:
       use the separate /api/v1/paper-sessions prefix. Every response is Cache-Control no-store.
   - name: AdminPapers
     description: >-
-      Exam-paper management for administrators. ADMIN role only, enforced by the security
-      chain and again in the service layer; every write is audited with an
-      ADMIN_PAPER_* audit action.
+      管理端试卷管理：试卷列表/新建/详情/修改/删除、试卷部分与题目增删改、从题库组装题目、
+      抽题入库，以及整包导入导出。仅 ADMIN 可访问，安全链与服务层双重校验；所有写操作写入
+      审计日志，错误返回中文提示。
+  - name: AdminQuestionSets
+    description: >-
+      管理端题库题组管理：题组列表、详情、新增题组（可带题目）、修改元数据、删除题组，
+      以及题组内单题的新增、修改、删除（删后自动重排题号）。仅 ADMIN 可访问，写操作写入审计日志，
+      校验失败文案为中文。
   - name: Vocabulary
     description: >-
       Student vocabulary practice with spaced repetition. STUDENT role only: the learner id
@@ -79,6 +86,10 @@ tags:
       access token, an ADMIN token is rejected with 403, and a review owned by another learner is
       reported as 404 NOT_FOUND without leaking its existence. The report is a deterministic
       rule-engine estimate, never an official IELTS score. Every response is Cache-Control no-store.
+  - name: Ops
+    description: 运维监控：只有运维账号能访问，管理员与学员均不可见。
+  - name: Assets
+    description: 文件上传：音频、图片与 PDF。管理端通过上传获得可访问地址，不再手填路径。
 
 paths:
   /api/v1/health:
@@ -197,6 +208,7 @@ paths:
                   accessTokenExpiresIn: 900
                   refreshToken: 8Kx7mPq2Rv9Tn4Ws3Yz6Ab1Cd0Ef5Gh7Jk8Lm2Np4Q
                   refreshTokenExpiresAt: '2027-01-23T08:00:00Z'
+                  mustChangePassword: false
                 meta:
                   traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '400':
@@ -257,12 +269,35 @@ paths:
                   accessTokenExpiresIn: 900
                   refreshToken: 3Lm9Qw7Er2Ty6Ui1Op5As8Df4Gh0Jk6Nz1Xc5Vb8Mq2W
                   refreshTokenExpiresAt: '2027-01-23T08:00:00Z'
+                  mustChangePassword: false
                 meta:
                   traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '400':
           $ref: '#/components/responses/BadRequestValidation'
         '401':
           $ref: '#/components/responses/InvalidCredentials'
+        '423':
+          description: Account is locked after too many consecutive failed login attempts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_LOCKED:
+                  summary: Account temporarily locked
+                  value:
+                    error:
+                      code: ACCOUNT_LOCKED
+                      message: 登录失败次数过多，请稍后再试
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -468,6 +503,114 @@ paths:
                     error:
                       code: TOKEN_EXPIRED
                       message: The access token has expired.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/me/password:
+    post:
+      tags:
+        - Me
+      operationId: changeCurrentUserPassword
+      summary: Change the current user's password
+      description: >-
+        Verifies the current password, rejects a new password equal to the current one
+        (400 PASSWORD_UNCHANGED) and enforces the shared password strength policy
+        (400 WEAK_PASSWORD). On success the password hash is updated, must_change_password
+        is cleared and every refresh token of the user is revoked so all sessions end.
+        Available to any authenticated role (STUDENT and ADMIN alike); the user id always
+        comes from the Bearer identity, never from the request body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+            example:
+              currentPassword: Ielts2026!
+              newPassword: Ielts2027#New
+      responses:
+        '200':
+          description: Password changed; all refresh tokens of the user are revoked.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordChangedEnvelope'
+              example:
+                data:
+                  changed: true
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          description: New password is unchanged or fails the password strength policy.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                PASSWORD_UNCHANGED:
+                  summary: New password equals the current password
+                  value:
+                    error:
+                      code: PASSWORD_UNCHANGED
+                      message: 新密码不能和当前密码相同
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+                WEAK_PASSWORD:
+                  summary: New password fails the strength policy
+                  value:
+                    error:
+                      code: WEAK_PASSWORD
+                      message: 密码强度不足，请至少 8 位并包含大小写字母、数字和符号
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '401':
+          description: Missing Bearer token or wrong current password.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                INVALID_CREDENTIALS:
+                  summary: Current password does not match
+                  value:
+                    error:
+                      code: INVALID_CREDENTIALS
+                      message: Invalid email or password.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+                UNAUTHORIZED:
+                  summary: Missing or invalid Bearer access token
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: Authentication is required.
                       details: []
                       traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '500':
@@ -838,6 +981,575 @@ paths:
                     error:
                       code: STUDENT_STATUS_CONFLICT
                       message: The student status has changed. Refresh and try again.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts:
+    get:
+      tags:
+        - AdminAccount
+      operationId: listAdminAccounts
+      summary: List STUDENT and ADMIN accounts with per-status counts
+      description: >-
+        ADMIN only. Lists STUDENT and ADMIN accounts only: OPS accounts are excluded in SQL and
+        can never be returned. role filters to STUDENT or ADMIN (any other value, including OPS,
+        fails with 400 ACCOUNT_ROLE_NOT_ALLOWED). status accepts one or more comma-separated
+        values from PENDING, ACTIVE, DISABLED and LOCKED. keyword matches email or display name
+        case-insensitively (max 100 characters). page defaults to 1 and pageSize to 20 (1..100).
+        counts groups the same role and keyword scope by status and ignores the status filter so
+        every status bucket stays visible. lastActiveAt is always null in this batch. Every
+        response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: role
+          in: query
+          required: false
+          description: STUDENT or ADMIN; omitting it applies no role filter.
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - name: status
+          in: query
+          required: false
+          description: Comma-separated status values from PENDING, ACTIVE, DISABLED, LOCKED.
+          schema:
+            type: string
+            maxLength: 64
+        - name: keyword
+          in: query
+          required: false
+          description: Case-insensitive match on email or display name.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: A page of manageable accounts and per-status counts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountListEnvelope'
+              example:
+                data:
+                  items:
+                    - userId: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                      email: teacher01@example.com
+                      displayName: 王老师
+                      role: ADMIN
+                      status: LOCKED
+                      mustChangePassword: true
+                      failedLoginCount: 5
+                      lockedUntil: '2026-12-25T04:10:00Z'
+                      createdAt: '2026-12-01T02:00:00Z'
+                      lastActiveAt: null
+                  page:
+                    page: 1
+                    pageSize: 20
+                    total: 12
+                    totalPages: 1
+                  counts:
+                    pending: 0
+                    active: 10
+                    disabled: 1
+                    locked: 1
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminAccount
+      operationId: createAdminAccount
+      summary: Create a STUDENT or ADMIN account with a one-time initial password
+      description: >-
+        ADMIN only. role must be STUDENT or ADMIN; OPS is rejected with 400
+        ACCOUNT_ROLE_NOT_ALLOWED because operations accounts are never created through any web
+        API. Email and display name follow the same validation and normalization as
+        POST /api/v1/auth/register; a duplicate email is 409 EMAIL_ALREADY_EXISTS. The server
+        generates a 16-character one-time initial password containing uppercase, lowercase, digit
+        and symbol characters, stores only its BCrypt(cost 12) hash with status ACTIVE,
+        mustChangePassword = true and passwordChangedAt unset. The audit row never contains the
+        password. initialPassword is returned once in this response; the platform never stores or
+        returns the plaintext again. Location points to GET /api/v1/admin/accounts/{userId}.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+      responses:
+        '201':
+          description: Account created; initialPassword is returned only here.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Location:
+              description: URL of the created account resource.
+              schema:
+                type: string
+                example: /api/v1/admin/accounts/7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountCreatedEnvelope'
+              example:
+                data:
+                  account:
+                    userId: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                    email: teacher01@example.com
+                    displayName: 王老师
+                    role: ADMIN
+                    status: ACTIVE
+                    mustChangePassword: true
+                    failedLoginCount: 0
+                    lockedUntil: null
+                    createdAt: '2026-12-01T02:00:00Z'
+                    lastActiveAt: null
+                  initialPassword: 'Kd7#mQ2xR9!pLw4z'
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Email is already registered.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                EMAIL_ALREADY_EXISTS:
+                  summary: Email already exists
+                  value:
+                    error:
+                      code: EMAIL_ALREADY_EXISTS
+                      message: This email is already registered.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts/{userId}:
+    get:
+      tags:
+        - AdminAccount
+      operationId: getAdminAccount
+      summary: Get one STUDENT or ADMIN account
+      description: >-
+        ADMIN only. Returns the account object used by the list endpoint. Unknown ids are 404
+        ACCOUNT_NOT_FOUND; an id that belongs to an OPS account is 403 ACCOUNT_NOT_MANAGEABLE.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The account.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No manageable account with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_NOT_FOUND:
+                  summary: Unknown account id
+                  value:
+                    error:
+                      code: ACCOUNT_NOT_FOUND
+                      message: The account does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts/{userId}/status:
+    patch:
+      tags:
+        - AdminAccount
+      operationId: updateAdminAccountStatus
+      summary: Enable or disable a STUDENT or ADMIN account
+      description: >-
+        ADMIN only. status must be ACTIVE or DISABLED (any other value is 400
+        ACCOUNT_STATUS_NOT_ALLOWED). Checks run in order: unknown id 404 ACCOUNT_NOT_FOUND, OPS
+        target 403 ACCOUNT_NOT_MANAGEABLE, self target 403 ACCOUNT_SELF_OPERATION (message: 不能修改自己的账号状态，请让另一位管理员操作), and disabling the last ACTIVE ADMIN 409
+        LAST_ADMIN_PROTECTED. The target row is locked with SELECT ... FOR UPDATE inside the
+        transaction. Disabling revokes every refresh token of the account in the same
+        transaction. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountStatusRequest'
+      responses:
+        '200':
+          description: The updated account.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No manageable account with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_NOT_FOUND:
+                  summary: Unknown account id
+                  value:
+                    error:
+                      code: ACCOUNT_NOT_FOUND
+                      message: The account does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '409':
+          description: The target is the last ACTIVE ADMIN and cannot be disabled.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                LAST_ADMIN_PROTECTED:
+                  summary: Last active administrator protected
+                  value:
+                    error:
+                      code: LAST_ADMIN_PROTECTED
+                      message: 至少保留一名启用中的管理员，不能停用或降级最后一位管理员
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts/{userId}/role:
+    patch:
+      tags:
+        - AdminAccount
+      operationId: updateAdminAccountRole
+      summary: Change a STUDENT or ADMIN account role
+      description: >-
+        ADMIN only. role must be STUDENT or ADMIN (any other value, including OPS, is 400
+        ACCOUNT_ROLE_NOT_ALLOWED). Checks run in order: unknown id 404 ACCOUNT_NOT_FOUND, OPS
+        target 403 ACCOUNT_NOT_MANAGEABLE, self target 403 ACCOUNT_SELF_OPERATION. Requesting the
+        current role is an idempotent 200 that writes nothing and records no success audit row.
+        Demoting the last ACTIVE ADMIN is 409 LAST_ADMIN_PROTECTED. The target row is locked with
+        SELECT ... FOR UPDATE inside the transaction and every role change revokes all refresh
+        tokens of the account. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountRoleRequest'
+      responses:
+        '200':
+          description: The updated account.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No manageable account with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_NOT_FOUND:
+                  summary: Unknown account id
+                  value:
+                    error:
+                      code: ACCOUNT_NOT_FOUND
+                      message: The account does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '409':
+          description: The target is the last ACTIVE ADMIN and cannot be demoted.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                LAST_ADMIN_PROTECTED:
+                  summary: Last active administrator protected
+                  value:
+                    error:
+                      code: LAST_ADMIN_PROTECTED
+                      message: 至少保留一名启用中的管理员，不能停用或降级最后一位管理员
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts/{userId}/reset-password:
+    post:
+      tags:
+        - AdminAccount
+      operationId: resetAdminAccountPassword
+      summary: Reset an account password to a new one-time initial password
+      description: >-
+        ADMIN only. Generates a new 16-character one-time initial password (uppercase, lowercase,
+        digit and symbol), stores only its BCrypt(cost 12) hash with mustChangePassword = true
+        and passwordChangedAt unset, and revokes every refresh token of the account in the same
+        transaction. initialPassword is returned once in this response only; the platform never
+        stores or audits the plaintext. Same protection as the status endpoint: unknown id 404
+        ACCOUNT_NOT_FOUND, OPS target 403 ACCOUNT_NOT_MANAGEABLE, self target 403
+        ACCOUNT_SELF_OPERATION. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Password reset; initialPassword is returned only here.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountResetEnvelope'
+              example:
+                data:
+                  account:
+                    userId: 7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33
+                    email: teacher01@example.com
+                    displayName: 王老师
+                    role: ADMIN
+                    status: ACTIVE
+                    mustChangePassword: true
+                    failedLoginCount: 0
+                    lockedUntil: null
+                    createdAt: '2026-12-01T02:00:00Z'
+                    lastActiveAt: null
+                  initialPassword: 'Kd7#mQ2xR9!pLw4z'
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No manageable account with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_NOT_FOUND:
+                  summary: Unknown account id
+                  value:
+                    error:
+                      code: ACCOUNT_NOT_FOUND
+                      message: The account does not exist.
+                      details: []
+                      traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/accounts/{userId}/sessions/revoke:
+    post:
+      tags:
+        - AdminAccount
+      operationId: revokeAdminAccountSessions
+      summary: Force an account to sign in again
+      description: >-
+        ADMIN only. Revokes every live refresh token of the account and always reports
+        revoked = true, even when there were zero active sessions. Same protection as the status
+        endpoint: unknown id 404 ACCOUNT_NOT_FOUND, OPS target 403 ACCOUNT_NOT_MANAGEABLE, self
+        target 403 ACCOUNT_SELF_OPERATION. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: All refresh tokens revoked.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountSessionsRevokedEnvelope'
+              example:
+                data:
+                  revoked: true
+                meta:
+                  traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No manageable account with this id.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACCOUNT_NOT_FOUND:
+                  summary: Unknown account id
+                  value:
+                    error:
+                      code: ACCOUNT_NOT_FOUND
+                      message: The account does not exist.
                       details: []
                       traceId: b3b8f63f-9c4e-4a12-a8d7-2f8e75a59f31
         '500':
@@ -2108,6 +2820,53 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminQuestionSets
+      operationId: createAdminLibraryQuestionSet
+      summary: 新建题库题组（可同时带题目）
+      description: >-
+        新建一个独立题组（paper_id 为空），可选择同时写入若干题目。skill 必填，title 必填且
+        1-200 字，level 缺省为 B1，topic 写入题组 scene 字段（最多 32 字）。每题按
+        AdminQuestionBody 校验，题号留空时自动按 1..n 顺延；未知字段返回 400 VALIDATION_ERROR。
+        写入审计 ADMIN_QUESTION_SET_CREATE，返回 201 与新建题组详情。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQuestionSetWithQuestionsRequest'
+      responses:
+        '201':
+          description: 题组已创建。
+          headers:
+            Location:
+              description: 新题组的绝对路径。
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionSetLibraryDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /api/v1/admin/question-sets/{id}:
     get:
@@ -2265,6 +3024,182 @@ paths:
                   message: The question set does not exist.
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/question-sets/{id}/questions:
+    post:
+      tags:
+        - AdminQuestionSets
+      operationId: addAdminLibraryQuestion
+      summary: 向题库题组追加一道题
+      description: >-
+        向指定题组追加一道题。number 可省略，省略时自动接在题组末尾（当前最大 seq + 1）；
+        显式题号必须是 >= 1 的整数且不能与该题组已有题号重复，重复返回 400
+        PAPER_QUESTION_NUMBER_DUPLICATED。题目按 AdminQuestionBody 分类型校验，失败文案为中文。
+        写入审计 ADMIN_QUESTION_CREATE 并返回 201 与新建题目明细。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminQuestionBody'
+      responses:
+        '201':
+          description: 题目已创建。
+          headers:
+            Location:
+              description: 新题目的绝对路径。
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionCreatedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 题组不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/question-sets/{id}/questions/{questionId}:
+    patch:
+      tags:
+        - AdminQuestionSets
+      operationId: updateAdminLibraryQuestion
+      summary: 修改题库题组里的单题
+      description: >-
+        修改题组里的一道题。content / answer / explanation / number 均可改；未提供的
+        content 与 answer 沿用原值，type 缺省沿用原题型，并按合并后的题型执行分类型校验。
+        number 修改后若与同题组其他题重复返回 400 PAPER_QUESTION_NUMBER_DUPLICATED；
+        seq 保持不变。写入审计 ADMIN_QUESTION_UPDATE 并返回更新后的题目明细。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminQuestionBody'
+      responses:
+        '200':
+          description: 题目已更新。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionCreatedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 题组或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminQuestionSets
+      operationId: deleteAdminLibraryQuestion
+      summary: 删除题库题组里的单题并自动重排题号
+      description: >-
+        删除题组里的一道题，并把剩余题目重排为 1..n 连续题号（删完不留空号）。
+        写入审计 ADMIN_QUESTION_DELETE 并清理学员端题组缓存，返回 deleted=true。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: 题目已删除，剩余题号已重排。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 题组或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2646,6 +3581,489 @@ paths:
                   message: The part order or question numbering conflicts with the existing paper.
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/import:
+    post:
+      tags:
+        - AdminPapers
+      operationId: importAdminPaperPackage
+      summary: 导入试卷包（支持先预览后落库）
+      description: >-
+        按 formatVersion=1 的试卷包结构导入一套试卷。dryRun=true 时只做校验、不落库：
+        返回 valid、带路径的中文 errors（例如 parts[1].questions[3].answer: 填空题答案数量必须等于空格数）、
+        警告 warnings 与 summary 计数；有 error 时 valid=false 但仍返回 200。dryRun=false 时
+        整包落库（单个事务：试卷 → 各部分 → 题目），任何一题失败整包回滚并返回 400
+        PAPER_IMPORT_INVALID。导入的试卷 licenseStatus 默认 UNRATED（现有枚举的草稿态）。
+        source 取值范围为 CAMBRIDGE / OFFICIAL / MOCK / CUSTOM；source 与 sourceRef 写入
+        source_label（以 " · " 连接），difficulty 不落库仅校验。未知字段返回 400 VALIDATION_ERROR。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: dryRun
+          in: query
+          required: false
+          description: true 只校验不落库（默认 false）。
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPaperImportRequest'
+      responses:
+        '200':
+          description: dryRun=true 返回校验结果；dryRun=false 返回新建试卷的计数。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperImportResultEnvelope'
+        '400':
+          description: 试卷包校验失败或格式非法（PAPER_IMPORT_INVALID）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PAPER_IMPORT_INVALID
+                  message: 试卷包内容有误，请修正后再导入
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/export:
+    get:
+      tags:
+        - AdminPapers
+      operationId: exportAdminPaperPackage
+      summary: 导出试卷包（formatVersion 1）
+      description: >-
+        把整张试卷导出为与导入同格式的试卷包（formatVersion=1）：paper 只包含 title、module、
+        source、sourceRef、difficulty、description，不导出 licenseStatus、createdAt 等内部字段；
+        parts 按 skill、partOrder 顺序列出，每题的 audioUrl 原样带上。导出的试卷包可直接用于
+        dryRun 校验。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 试卷包导出结果。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperExportDataEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts/{partId}:
+    delete:
+      tags:
+        - AdminPapers
+      operationId: deleteAdminPaperPart
+      summary: 删除试卷里的整个部分及其题目
+      description: >-
+        删除指定 part（连同其题目），并自动重排同一 skill 下的 partOrder，使部分顺序连续。
+        写入审计 ADMIN_PAPER_PART_DELETE，返回 deleted=true。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 部分已删除，同一 skill 下的 partOrder 已重排。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperPartDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷或部分不存在（PAPER_PART_NOT_FOUND）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts/{partId}/questions:
+    post:
+      tags:
+        - AdminPapers
+      operationId: addAdminPaperQuestion
+      summary: 向试卷部分手工添加一道题
+      description: >-
+        向指定 part 追加一道题。number 可省略，省略时自动接在该 part 末尾；显式题号重复返回
+        400 PAPER_QUESTION_NUMBER_DUPLICATED。题目按 AdminQuestionBody 分类型校验，失败文案
+        为中文。写入审计 ADMIN_PAPER_QUESTION_CREATE，返回 201 与新建题目明细。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminQuestionBody'
+      responses:
+        '201':
+          description: 题目已添加。
+          headers:
+            Location:
+              description: 新题目的绝对路径。
+              schema:
+                type: string
+                format: uri
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionCreatedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷或部分不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts/{partId}/questions/{questionId}:
+    patch:
+      tags:
+        - AdminPapers
+      operationId: updateAdminPaperQuestion
+      summary: 修改试卷部分里的单题
+      description: >-
+        修改 part 里的一道题（content / answer / explanation / number 可改）。未提供的
+        content 与 answer 沿用原值，type 缺省沿用原题型；改题号时若与同 part 其他题重复返回
+        400 PAPER_QUESTION_NUMBER_DUPLICATED。seq 保持不变。写入审计
+        ADMIN_PAPER_QUESTION_UPDATE，返回更新后的题目明细。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminQuestionBody'
+      responses:
+        '200':
+          description: 题目已更新。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionCreatedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷、部分或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminPapers
+      operationId: deleteAdminPaperQuestion
+      summary: 删除试卷部分里的单题并重排题号
+      description: >-
+        删除 part 里的一道题，并把该 part 剩余题目重排为 1..n 连续题号（number 与 seq 同步）。
+        写入审计 ADMIN_PAPER_QUESTION_DELETE，返回 deleted=true。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 题目已删除，剩余题号已重排。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷、部分或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts/{partId}/questions/from-bank:
+    post:
+      tags:
+        - AdminPapers
+      operationId: addAdminPaperQuestionsFromBank
+      summary: 从题库复制题目组装到试卷部分
+      description: >-
+        按 questionIds 顺序把题库里的题目复制进目标 part：复制 type/content/answer/explanation，
+        不改动题库原件；按传入顺序接在 part 末尾重新编号。不传 questionSetId 时按 questionIds
+        各自来源取；分组键 groupKey 与目标 part 已有分组冲突时自动加 "-copy" 后缀。
+        返回 added 与更新后的 part 详情。写入审计 ADMIN_PAPER_QUESTIONS_FROM_BANK。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankQuestionSelection'
+      responses:
+        '200':
+          description: 题目已复制进 part。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPaperPartQuestionsAddedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷、部分或所选题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/papers/{paperId}/parts/{partId}/questions/{questionId}/extract:
+    post:
+      tags:
+        - AdminPapers
+      operationId: extractAdminPaperQuestion
+      summary: 把试卷里的单题抽取为独立题库题组
+      description: >-
+        复制该题为新的独立题组（paper_id 为空），skill 继承该 part 的 skill，title 为
+        "{part.title} · 第 {number} 题"（超过 200 字截断），题组只含这一题且题号重置为 1。
+        返回新题组 id 与标题。写入审计 ADMIN_PAPER_QUESTION_EXTRACT。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: paperId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 已抽取为独立题组。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtractQuestionResultEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 试卷、部分或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -3726,6 +5144,593 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/ops/events:
+    get:
+      tags:
+        - Ops
+      operationId: listOpsEvents
+      summary: List operations events
+      description: >-
+        Returns one page of recorded operations events. level and eventType accept a
+        comma-separated list of values (unknown values return 400 OPS_INVALID_FILTER); keyword
+        is matched case-insensitively as a substring of message or http_path with LIKE wildcards
+        escaped server side (at most 100 characters); from and to are ISO-8601 UTC instants with
+        from not after to. Events are ordered by created_at DESC, id DESC. counts holds the
+        per-level totals under the same filters, ignoring pagination. page starts at 1,
+        pageSize defaults to 20 and must be in 1..100; invalid or out-of-range pagination returns
+        400 OPS_INVALID_FILTER. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: level
+          in: query
+          required: false
+          description: Comma-separated OpsEventLevel values (INFO, WARN, ERROR).
+          schema:
+            type: string
+            examples:
+              - WARN,ERROR
+        - name: eventType
+          in: query
+          required: false
+          description: Comma-separated OpsEventType values.
+          schema:
+            type: string
+            examples:
+              - HTTP_SLOW,HTTP_SERVER_ERROR
+        - name: keyword
+          in: query
+          required: false
+          description: Case-insensitive substring matched against message and http_path.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower bound as an ISO-8601 UTC instant.
+          schema:
+            $ref: '#/components/schemas/UtcDateTime'
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper bound as an ISO-8601 UTC instant.
+          schema:
+            $ref: '#/components/schemas/UtcDateTime'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: One page of operations events with per-level counts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsEventListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Ops
+      operationId: purgeOpsEvents
+      summary: Purge operations events older than a cutoff
+      description: >-
+        Deletes operations events whose created_at is strictly before now minus beforeDays days
+        (UTC). beforeDays defaults to the configured retention window and must be between 1 and
+        90; invalid values return 400 OPS_INVALID_RETENTION. The purge is audited as
+        OPS_EVENT_PURGE. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: beforeDays
+          in: query
+          required: false
+          description: Delete events older than this many days (defaults to retentionDays, 1..90).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+      responses:
+        '200':
+          description: Number of deleted events and the cutoff instant applied.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsPurgedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/ops/events/{eventId}:
+    get:
+      tags:
+        - Ops
+      operationId: getOpsEvent
+      summary: Read one operations event with its parsed detail
+      description: >-
+        Returns one operations event by id together with its parsed detail object (null when no
+        detail was recorded or the stored JSON cannot be parsed). Unknown ids return 404
+        OPS_EVENT_NOT_FOUND. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The operations event and its parsed detail.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsEventDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown operations event id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: OPS_EVENT_NOT_FOUND
+                  message: The operations event does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/ops/metrics:
+    get:
+      tags:
+        - Ops
+      operationId: getOpsMetrics
+      summary: Read operations metrics for a rolling hourly window
+      description: >-
+        Aggregates events over the last windowHours hourly buckets ending at the current UTC
+        hour (default 24, range 1..168; out-of-range values return 400 OPS_INVALID_WINDOW).
+        requests counts every event type, errors counts ERROR level, slowRequests counts
+        HTTP_SLOW events, errorRate is errors/requests rounded to 4 decimals (0 when requests is
+        0), avgDurationMs and p95DurationMs are 0 when no duration is recorded. levels always
+        lists INFO, WARN and ERROR; eventTypeCounts always lists all four event types; series
+        fills every empty hourly bucket with zeros. slowestPaths and errorPaths return at most
+        five groups. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: windowHours
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 168
+            default: 24
+      responses:
+        '200':
+          description: Metrics aggregates of the operations events window.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsMetricsEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/ops/health:
+    get:
+      tags:
+        - Ops
+      operationId: getOpsHealth
+      summary: Read operations health components and counters
+      description: >-
+        Reports three components: database (SELECT 1, UP under 50ms, DEGRADED at or above 50ms,
+        DOWN with only the exception class name on failure), migrations (latest successful
+        Flyway version) and event-writer (UP when at least one event arrived in the last 24
+        hours, DEGRADED at zero). Overall status is DOWN if any component is DOWN, else DEGRADED
+        if any is DEGRADED, else UP. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Health snapshot of the operations monitor.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsHealthEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/assets:
+    get:
+      tags:
+        - Assets
+      operationId: listAssets
+      summary: List uploaded assets (administrator view)
+      description: >-
+        ADMIN only. Returns uploaded assets newest first with offset pagination: page starts
+        at 0 and pageSize defaults to 20, values above 100 are clamped. Optional kind filter
+        (AUDIO / IMAGE / PDF) and keyword filter on the original file name (case-insensitive
+        substring, at most 100 characters). Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AssetKind'
+        - name: keyword
+          in: query
+          required: false
+          description: Optional original-file-name substring.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: One page of uploaded assets.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Assets
+      operationId: uploadAsset
+      summary: Upload an audio, image or PDF file
+      description: >-
+        ADMIN only. Accepts multipart/form-data with the required file field and an optional
+        kind field (AUDIO / IMAGE / PDF); when kind is omitted it is inferred from the MIME
+        type. Validation order is size, MIME whitelist, then magic bytes - a forged file
+        extension is rejected with 400 ASSET_TYPE_NOT_ALLOWED. Files are stored under
+        {root}/yyyy/MM/{uuid}.{ext}; SHA-256 is recorded and the write is audited as
+        ASSET_UPLOADED with kind and byte count only. Returns 201 with the stored asset and
+        its public /media/... url. Oversized files return 413 ASSET_TOO_LARGE. Every response
+        is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Audio (mp3/m4a/wav, max 50MB), image (jpg/png/webp, max 8MB) or PDF (max 50MB).
+                kind:
+                  $ref: '#/components/schemas/AssetKind'
+      responses:
+        '201':
+          description: Asset stored and registered.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetUploadEnvelope'
+        '400':
+          description: >-
+            VALIDATION_ERROR for a missing/empty file or bad kind, or ASSET_TYPE_NOT_ALLOWED
+            when the MIME type is unsupported or the magic bytes do not match.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ASSET_TYPE_NOT_ALLOWED
+                  message: 不支持这种文件格式。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: The uploaded file exceeds the per-kind size limit.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ASSET_TOO_LARGE
+                  message: 文件超过大小限制。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/assets/{assetId}:
+    delete:
+      tags:
+        - Assets
+      operationId: deleteAsset
+      summary: Delete an uploaded asset
+      description: >-
+        ADMIN only. Deletes the asset record and its stored file. Reference checks against
+        papers or question sets are intentionally not performed: deleting an asset that a
+        paper still references is allowed and the caller is warned in the UI. Unknown ids
+        return 404 ASSET_NOT_FOUND. The write is audited as ASSET_DELETED without logging
+        storage paths.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Asset deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDeletedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown asset id or already deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ASSET_NOT_FOUND
+                  message: 这个文件不存在或已被删除。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /media/{yyyy}/{MM}/{name}:
+    get:
+      tags:
+        - Assets
+      operationId: getAssetMedia
+      summary: Read an uploaded media file (public)
+      description: >-
+        Public read-only content served by business-api from the same upload volume as
+        POST /api/v1/admin/assets. No bearer token is required and the path is outside
+        /api/v1/**, so it is unaffected by API authentication and does not write ops audit
+        events. Path traversal attempts (for example /media/../../secrets/...) return 404
+        without touching the filesystem. Supports HTTP Range requests via
+        Accept-Ranges: bytes so audio seeking works.
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: yyyy
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}$'
+        - name: MM
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{2}$'
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,128}$'
+      responses:
+        '200':
+          description: Stored file bytes.
+          headers:
+            Content-Type:
+              description: MIME type recorded in the assets table.
+              schema:
+                type: string
+            Cache-Control:
+              description: public, max-age=31536000, immutable
+              schema:
+                type: string
+            Accept-Ranges:
+              description: Always bytes; Range requests are honoured.
+              schema:
+                type: string
+                enum: [bytes]
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Partial file content for a Range request.
+          headers:
+            Content-Type:
+              schema:
+                type: string
+            Content-Range:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+                enum: [bytes]
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Unknown asset or blocked path traversal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ASSET_NOT_FOUND
+                  message: 这个文件不存在或已被删除。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+
 security: []
 
 components:
@@ -4079,6 +6084,24 @@ components:
         ADMIN_VOCAB_WORD_EXISTS (409) belong to administrator vocabulary management. Learning-goal
         field validation (score range 0-9 in 0.5 steps, examDate format, dailyMinutes range
         15-720) also reuses VALIDATION_ERROR, and goal updates are audited as GOAL_UPDATE.
+        Operations console codes (T51): OPS_INVALID_FILTER (400), OPS_INVALID_WINDOW (400),
+        OPS_INVALID_RETENTION (400) and OPS_EVENT_NOT_FOUND (404) belong to the OPS-only
+        /api/v1/ops/** endpoints. Account security codes (T53a): ACCOUNT_LOCKED (423) is
+        returned when the account is locked after too many failed logins, PASSWORD_UNCHANGED
+        (400) when the new password equals the current one and WEAK_PASSWORD (400) when the
+        new password fails the shared strength policy. Account management codes (T53b):
+        ACCOUNT_NOT_FOUND (404), ACCOUNT_NOT_MANAGEABLE (403, OPS accounts are outside account
+        management), ACCOUNT_SELF_OPERATION (403), ACCOUNT_ROLE_NOT_ALLOWED (400),
+        ACCOUNT_STATUS_NOT_ALLOWED (400) and LAST_ADMIN_PROTECTED (409) belong to
+        /api/v1/admin/accounts/**. Asset upload codes (T55): ASSET_TYPE_NOT_ALLOWED (400)
+        when the MIME type is outside the audio/image/PDF whitelist or the file magic bytes do
+        not match the declared type, ASSET_TOO_LARGE (413) when the upload exceeds the
+        per-kind byte limit, and ASSET_NOT_FOUND (404) when an asset record or its stored
+        media file is missing. Question/paper authoring codes (T58): PAPER_QUESTION_NUMBER_DUPLICATED
+        (400, 题号与已有题目重复), PAPER_IMPORT_INVALID (400, 试卷包校验失败或导入失败),
+        QUESTION_SHAPE_INVALID (400, 题目结构不符合题型规则), QUESTION_SET_NOT_FOUND (404)
+        and PAPER_PART_NOT_FOUND (404, 试卷里的部分不存在). Field-level validation on question
+        authoring still reports VALIDATION_ERROR with a field detail whose message is Chinese.
       enum:
         - VALIDATION_ERROR
         - EMAIL_ALREADY_EXISTS
@@ -4088,6 +6111,9 @@ components:
         - TOKEN_REVOKED
         - RATE_LIMITED
         - INTERNAL_ERROR
+        - ACCOUNT_LOCKED
+        - PASSWORD_UNCHANGED
+        - WEAK_PASSWORD
         - SERVICE_UNAVAILABLE
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
@@ -4113,6 +6139,24 @@ components:
         - VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_EXISTS
+        - OPS_INVALID_FILTER
+        - OPS_INVALID_WINDOW
+        - OPS_INVALID_RETENTION
+        - OPS_EVENT_NOT_FOUND
+        - ACCOUNT_NOT_FOUND
+        - ACCOUNT_NOT_MANAGEABLE
+        - ACCOUNT_SELF_OPERATION
+        - ACCOUNT_ROLE_NOT_ALLOWED
+        - ACCOUNT_STATUS_NOT_ALLOWED
+        - LAST_ADMIN_PROTECTED
+        - ASSET_TYPE_NOT_ALLOWED
+        - ASSET_TOO_LARGE
+        - ASSET_NOT_FOUND
+        - PAPER_QUESTION_NUMBER_DUPLICATED
+        - PAPER_IMPORT_INVALID
+        - QUESTION_SHAPE_INVALID
+        - QUESTION_SET_NOT_FOUND
+        - PAPER_PART_NOT_FOUND
       examples:
         - VALIDATION_ERROR
 
@@ -4221,6 +6265,45 @@ components:
         refreshToken:
           $ref: '#/components/schemas/RefreshTokenValue'
 
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 72
+          description: 当前密码，用于再次验证身份。
+        newPassword:
+          type: string
+          minLength: 12
+          maxLength: 72
+          description: 新密码；必须与当前密码不同，并满足共享密码强度规则。
+
+    PasswordChangedData:
+      type: object
+      additionalProperties: false
+      required:
+        - changed
+      properties:
+        changed:
+          type: boolean
+
+    PasswordChangedEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/PasswordChangedData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
     UserSummary:
       type: object
       additionalProperties: false
@@ -4278,6 +6361,7 @@ components:
         - accessTokenExpiresIn
         - refreshToken
         - refreshTokenExpiresAt
+        - mustChangePassword
       properties:
         user:
           $ref: '#/components/schemas/UserSummary'
@@ -4293,6 +6377,9 @@ components:
           $ref: '#/components/schemas/RefreshTokenValue'
         refreshTokenExpiresAt:
           $ref: '#/components/schemas/UtcDateTime'
+        mustChangePassword:
+          type: boolean
+          description: 为 true 时前端必须先把用户引导到改密页。
 
     MeUser:
       type: object
@@ -4561,6 +6648,256 @@ components:
             behaviour); if the student already has the target status the request
             is an idempotent 200 that returns the current snapshot without
             writing a second status-change audit row.
+
+    AdminAccountItem:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - email
+        - displayName
+        - role
+        - status
+        - mustChangePassword
+        - failedLoginCount
+        - lockedUntil
+        - createdAt
+        - lastActiveAt
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+        email:
+          $ref: '#/components/schemas/Email'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        role:
+          $ref: '#/components/schemas/UserRole'
+        status:
+          type: string
+          enum:
+            - PENDING
+            - ACTIVE
+            - DISABLED
+            - LOCKED
+        mustChangePassword:
+          type: boolean
+        failedLoginCount:
+          type: integer
+          minimum: 0
+        lockedUntil:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        lastActiveAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+          description: Always null in this batch; refresh_tokens are not queried for it.
+
+    AdminAccountPage:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - pageSize
+        - total
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    AdminAccountCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - pending
+        - active
+        - disabled
+        - locked
+      properties:
+        pending:
+          type: integer
+          minimum: 0
+        active:
+          type: integer
+          minimum: 0
+        disabled:
+          type: integer
+          minimum: 0
+        locked:
+          type: integer
+          minimum: 0
+
+    AdminAccountListData:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - counts
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAccountItem'
+        page:
+          $ref: '#/components/schemas/AdminAccountPage'
+        counts:
+          $ref: '#/components/schemas/AdminAccountCounts'
+
+    AdminAccountListEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminAccountListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminAccountEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminAccountItem'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminAccountCreatedData:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - initialPassword
+      properties:
+        account:
+          $ref: '#/components/schemas/AdminAccountItem'
+        initialPassword:
+          type: string
+          minLength: 16
+          maxLength: 16
+          description: 一次性初始密码，只在本次响应返回一次，平台不保存明文。
+
+    AdminAccountCreatedEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminAccountCreatedData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminAccountResetData:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - initialPassword
+      properties:
+        account:
+          $ref: '#/components/schemas/AdminAccountItem'
+        initialPassword:
+          type: string
+          minLength: 16
+          maxLength: 16
+          description: 一次性初始密码，只在本次响应返回一次，平台不保存明文。
+
+    AdminAccountResetEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminAccountResetData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AccountSessionsRevokedData:
+      type: object
+      additionalProperties: false
+      required:
+        - revoked
+      properties:
+        revoked:
+          type: boolean
+          const: true
+
+    AccountSessionsRevokedEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/AccountSessionsRevokedData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    CreateAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - displayName
+        - role
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UpdateAccountStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+          description: Any other value is rejected with 400 ACCOUNT_STATUS_NOT_ALLOWED.
+
+    UpdateAccountRoleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
 
     PracticeQuestionSet:
       type: object
@@ -5711,7 +8048,7 @@ components:
     PaperSkillLastResult:
       type: object
       additionalProperties: false
-      required: [correct, total, percent, band, submittedAt]
+      required: [correct, total, percent, band, submittedAt, sessionId]
       properties:
         correct:
           type: integer
@@ -5736,6 +8073,13 @@ components:
           oneOf:
             - $ref: '#/components/schemas/UtcDateTime'
             - type: 'null'
+        sessionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            The submitted session this summary describes, so the client can open that
+            attempt's 解析 page without the learner supplying a session id.
 
     PaperSummary:
       type: object
@@ -6414,6 +8758,473 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AdminPaperDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminQuestionContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        T58 题目内容文档（questions.content_json），沿用既有 QuestionContent 字段名，禁止改名。
+        prompt 必填；不同题型对 options / pool / blankCount / minWords / part / bulletPoints
+        有分类型约束，由 QuestionShapeValidator 校验。
+      required: [prompt, options, bulletPoints, pool]
+      properties:
+        prompt:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        minWords:
+          oneOf:
+            - type: integer
+              minimum: 50
+              maximum: 1000
+            - type: 'null'
+        part:
+          oneOf:
+            - type: string
+              enum: [PART1, PART2, PART3]
+            - type: 'null'
+        bulletPoints:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+        number:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: 'null'
+        groupKey:
+          oneOf:
+            - type: string
+            - type: 'null'
+        groupTitle:
+          oneOf:
+            - type: string
+            - type: 'null'
+        groupInstructions:
+          oneOf:
+            - type: string
+            - type: 'null'
+        sharedText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        imageUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        pool:
+          type: array
+          items:
+            type: string
+        blankCount:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 10
+            - type: 'null'
+
+    AdminQuestionAnswer:
+      type: object
+      additionalProperties: false
+      description: >-
+        题目答案文档（questions.answer_json）。单选 / 判断 / 是非 / 匹配 / 简答用 value，
+        多选 / 填空用 values；ESSAY 与 SPEAKING_PROMPT 不需要答案（空对象 {}）。
+      properties:
+        value:
+          oneOf:
+            - type: string
+            - type: 'null'
+        values:
+          type: array
+          items:
+            type: string
+
+    AdminQuestionExplanation:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+
+    AdminQuestionBody:
+      type: object
+      additionalProperties: false
+      description: >-
+        所有 T58 新增题目接口共用的 question 对象（T59 前端表单契约）。type 取 QuestionType 全部
+        9 种；number 在新增时可省略（自动接在末尾），在 PATCH 时可省略（保持原题号）。
+        content / answer / explanation 沿用既有 QuestionContent / QuestionAnswer /
+        QuestionExplanation 字段名。校验失败统一返回 400 VALIDATION_ERROR，message 为中文。
+      required: [type, content]
+      properties:
+        number:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: 'null'
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        content:
+          $ref: '#/components/schemas/AdminQuestionContent'
+        answer:
+          $ref: '#/components/schemas/AdminQuestionAnswer'
+        explanation:
+          oneOf:
+            - $ref: '#/components/schemas/AdminQuestionExplanation'
+            - type: 'null'
+
+    AdminQuestionCreated:
+      type: object
+      additionalProperties: false
+      required: [id, number, seq, type, content, answer]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        number:
+          type: integer
+          minimum: 1
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
+        content:
+          $ref: '#/components/schemas/AdminQuestionContent'
+        answer:
+          $ref: '#/components/schemas/AdminQuestionAnswer'
+        explanation:
+          oneOf:
+            - $ref: '#/components/schemas/AdminQuestionExplanation'
+            - type: 'null'
+
+    AdminQuestionCreatedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionCreated'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    CreateQuestionSetWithQuestionsRequest:
+      type: object
+      additionalProperties: false
+      description: 新建题库题组的请求体（T58）。
+      required: [skill, title]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+          description: 缺省为 B1。
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        durationSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400
+            - type: 'null'
+        topic:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: 主题；写入 question_sets.scene 字段。
+        questions:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AdminQuestionBody'
+
+    BankQuestionSelection:
+      type: object
+      additionalProperties: false
+      description: >-
+        从题库组装题目的请求体：questionIds 必填且不能重复；questionSetId 可选，不传时按
+        questionIds 各自来源题组取题。只复制题目，不修改题库原件。
+      required: [questionIds]
+      properties:
+        questionSetId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        questionIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Uuid'
+
+    ExtractQuestionResult:
+      type: object
+      additionalProperties: false
+      required: [questionSetId, title]
+      properties:
+        questionSetId:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+          maxLength: 200
+
+    ExtractQuestionResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ExtractQuestionResult'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperPackagePaper:
+      type: object
+      additionalProperties: false
+      required: [title, module]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        module:
+          type: string
+          enum: [ACADEMIC, GENERAL_TRAINING]
+        source:
+          oneOf:
+            - type: string
+              enum: [CAMBRIDGE, OFFICIAL, MOCK, CUSTOM]
+            - type: 'null'
+          description: 缺省按 CUSTOM 处理；写入 exam_papers.source_label。
+        sourceRef:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        difficulty:
+          oneOf:
+            - type: string
+              enum: [EASY, MEDIUM, HARD]
+            - type: 'null'
+          description: 仅校验，exam_papers 没有 difficulty 列，导入时不持久化，导出返回 null。
+        description:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+
+    AdminPaperPackagePart:
+      type: object
+      additionalProperties: false
+      required: [skill, partOrder, title, level, questions]
+      properties:
+        skill:
+          type: string
+          enum: [LISTENING, READING, WRITING, SPEAKING]
+        partOrder:
+          type: integer
+          minimum: 1
+          description: 同一 skill 下不能重复。
+        partLabel:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        level:
+          type: string
+          enum: [A1, A2, B1, B2, C1, C2]
+          description: 缺省为 B1。
+        instructions:
+          oneOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+        passageText:
+          oneOf:
+            - type: string
+              maxLength: 20000
+            - type: 'null'
+        audioUrl:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+        durationSeconds:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400
+            - type: 'null'
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AdminQuestionBody'
+
+    AdminPaperPackage:
+      type: object
+      additionalProperties: false
+      description: >-
+        试卷包格式（formatVersion 固定为 1），导入与导出共用。可参考
+        samples/paper-package-sample.json，格式说明见 docs/paper-package-format.md。
+      required: [formatVersion, paper, parts]
+      properties:
+        formatVersion:
+          type: integer
+          const: 1
+        paper:
+          $ref: '#/components/schemas/AdminPaperPackagePaper'
+        parts:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AdminPaperPackagePart'
+
+    AdminPaperImportRequest:
+      $ref: '#/components/schemas/AdminPaperPackage'
+
+    AdminPaperExportData:
+      $ref: '#/components/schemas/AdminPaperPackage'
+
+    AdminPaperExportDataEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperExportData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperImportSummary:
+      type: object
+      additionalProperties: false
+      required: [parts, questions, bySkill, byType]
+      properties:
+        parts:
+          type: integer
+          minimum: 0
+        questions:
+          type: integer
+          minimum: 0
+        bySkill:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        byType:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+
+    AdminPaperImportResult:
+      type: object
+      additionalProperties: false
+      description: >-
+        dryRun=true 返回 valid / errors / warnings / summary；dryRun=false 成功时返回
+        paperId / parts / questions（未返回的字段省略）。
+      properties:
+        paperId:
+          $ref: '#/components/schemas/Uuid'
+        parts:
+          type: integer
+          minimum: 0
+        questions:
+          type: integer
+          minimum: 0
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        summary:
+          $ref: '#/components/schemas/AdminPaperImportSummary'
+
+    AdminPaperImportResultEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperImportResult'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperPartQuestionsAdded:
+      type: object
+      additionalProperties: false
+      required: [added, part]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+        part:
+          $ref: '#/components/schemas/AdminPaperPart'
+
+    AdminPaperPartQuestionsAddedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperPartQuestionsAdded'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminPaperPartDeleted:
+      type: object
+      additionalProperties: false
+      required: [partId, deleted]
+      properties:
+        partId:
+          $ref: '#/components/schemas/Uuid'
+        deleted:
+          type: boolean
+
+    AdminPaperPartDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminPaperPartDeleted'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
@@ -7778,5 +10589,704 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/WritingComparison'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsEventLevel:
+      type: string
+      enum:
+        - INFO
+        - WARN
+        - ERROR
+      description: Severity of an operations event; mirrors the ops_events.level CHECK constraint.
+      examples:
+        - ERROR
+
+    OpsEventType:
+      type: string
+      enum:
+        - HTTP_REQUEST
+        - HTTP_SLOW
+        - HTTP_CLIENT_ERROR
+        - HTTP_SERVER_ERROR
+      description: >-
+        Classification of a monitored HTTP request; mirrors the ops_events.event_type CHECK
+        constraint.
+      examples:
+        - HTTP_SERVER_ERROR
+
+    OpsEvent:
+      type: object
+      description: One recorded operations event as returned by GET /api/v1/ops/events.
+      additionalProperties: false
+      required:
+        - eventId
+        - occurredAt
+        - level
+        - eventType
+        - source
+        - actorUserId
+        - actorRole
+        - httpMethod
+        - httpPath
+        - httpStatus
+        - durationMs
+        - traceId
+        - clientIp
+        - message
+      properties:
+        eventId:
+          $ref: '#/components/schemas/Uuid'
+        occurredAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        level:
+          $ref: '#/components/schemas/OpsEventLevel'
+        eventType:
+          $ref: '#/components/schemas/OpsEventType'
+        source:
+          type: string
+          description: Component that recorded the event (business-api).
+        actorUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Authenticated user id from the JWT, null for anonymous requests.
+        actorRole:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Role claim of the caller, null for anonymous requests.
+        httpMethod:
+          oneOf:
+            - type: string
+            - type: 'null'
+        httpPath:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Normalised request path with identifiers replaced by {id} / {n}.
+        httpStatus:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        durationMs:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        traceId:
+          oneOf:
+            - type: string
+            - type: 'null'
+        clientIp:
+          oneOf:
+            - type: string
+            - type: 'null'
+        message:
+          type: string
+          description: Non-secret summary line such as "POST /api/v1/papers 500 231ms".
+
+    OpsEventDetail:
+      type: object
+      description: One operations event plus its parsed detail_json object (or null).
+      additionalProperties: false
+      required:
+        - eventId
+        - occurredAt
+        - level
+        - eventType
+        - source
+        - actorUserId
+        - actorRole
+        - httpMethod
+        - httpPath
+        - httpStatus
+        - durationMs
+        - traceId
+        - clientIp
+        - message
+        - detail
+      properties:
+        eventId:
+          $ref: '#/components/schemas/Uuid'
+        occurredAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        level:
+          $ref: '#/components/schemas/OpsEventLevel'
+        eventType:
+          $ref: '#/components/schemas/OpsEventType'
+        source:
+          type: string
+        actorUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        actorRole:
+          oneOf:
+            - type: string
+            - type: 'null'
+        httpMethod:
+          oneOf:
+            - type: string
+            - type: 'null'
+        httpPath:
+          oneOf:
+            - type: string
+            - type: 'null'
+        httpStatus:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        durationMs:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        traceId:
+          oneOf:
+            - type: string
+            - type: 'null'
+        clientIp:
+          oneOf:
+            - type: string
+            - type: 'null'
+        message:
+          type: string
+        detail:
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
+          description: Parsed detail_json object; null when absent or unparsable.
+
+    OpsPageMeta:
+      type: object
+      description: Page metadata of the operations event list (1-based page).
+      additionalProperties: false
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    OpsEventCounts:
+      type: object
+      description: Per-level event counts under the current filter, ignoring pagination.
+      additionalProperties: false
+      required: [info, warn, error, total]
+      properties:
+        info:
+          type: integer
+          minimum: 0
+        warn:
+          type: integer
+          minimum: 0
+        error:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+
+    OpsEventListData:
+      type: object
+      description: Data payload of GET /api/v1/ops/events.
+      additionalProperties: false
+      required: [items, page, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsEvent'
+        page:
+          $ref: '#/components/schemas/OpsPageMeta'
+        counts:
+          $ref: '#/components/schemas/OpsEventCounts'
+
+    OpsEventListEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/events.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsEventListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsEventDetailEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/events/{eventId}.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsEventDetail'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsPurged:
+      type: object
+      description: Result of DELETE /api/v1/ops/events.
+      additionalProperties: false
+      required: [deleted, cutoffAt]
+      properties:
+        deleted:
+          type: integer
+          minimum: 0
+          description: Number of events deleted.
+        cutoffAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    OpsPurgedEnvelope:
+      type: object
+      description: Success envelope of DELETE /api/v1/ops/events.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsPurged'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsMetricsTotals:
+      type: object
+      description: Aggregate totals of one operations metrics window.
+      additionalProperties: false
+      required:
+        - requests
+        - errors
+        - errorRate
+        - slowRequests
+        - avgDurationMs
+        - p95DurationMs
+      properties:
+        requests:
+          type: integer
+          minimum: 0
+          description: Count of all events in the window (every event type).
+        errors:
+          type: integer
+          minimum: 0
+          description: Count of events whose level is ERROR.
+        errorRate:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: errors / requests rounded HALF_UP to 4 decimals; 0 when requests is 0.
+        slowRequests:
+          type: integer
+          minimum: 0
+          description: Count of HTTP_SLOW events.
+        avgDurationMs:
+          type: integer
+          minimum: 0
+          description: Rounded average duration_ms; 0 when no duration was recorded.
+        p95DurationMs:
+          type: integer
+          minimum: 0
+          description: Nearest-rank 95th percentile duration_ms; 0 when no duration was recorded.
+
+    OpsLevelCount:
+      type: object
+      description: Count of events at one severity level.
+      additionalProperties: false
+      required: [level, count]
+      properties:
+        level:
+          $ref: '#/components/schemas/OpsEventLevel'
+        count:
+          type: integer
+          minimum: 0
+
+    OpsSeriesPoint:
+      type: object
+      description: One hourly point of the operations metrics series.
+      additionalProperties: false
+      required: [bucketStart, requests, errors, avgDurationMs]
+      properties:
+        bucketStart:
+          $ref: '#/components/schemas/UtcDateTime'
+        requests:
+          type: integer
+          minimum: 0
+        errors:
+          type: integer
+          minimum: 0
+        avgDurationMs:
+          type: integer
+          minimum: 0
+
+    OpsSlowPath:
+      type: object
+      description: One slowest endpoint group (method + normalised path) of the metrics window.
+      additionalProperties: false
+      required: [method, path, count, avgDurationMs, maxDurationMs, errorCount]
+      properties:
+        method:
+          type: string
+        path:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        avgDurationMs:
+          type: integer
+          minimum: 0
+        maxDurationMs:
+          type: integer
+          minimum: 0
+        errorCount:
+          type: integer
+          minimum: 0
+
+    OpsErrorPath:
+      type: object
+      description: One ERROR endpoint group with its latest status and message.
+      additionalProperties: false
+      required: [method, path, count, lastStatus, lastMessage]
+      properties:
+        method:
+          type: string
+        path:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        lastStatus:
+          oneOf:
+            - type: integer
+            - type: 'null'
+          description: HTTP status of the latest matching ERROR event; null when unrecorded.
+        lastMessage:
+          type: string
+
+    OpsTypeCount:
+      type: object
+      description: Count of events of one event type.
+      additionalProperties: false
+      required: [eventType, count]
+      properties:
+        eventType:
+          $ref: '#/components/schemas/OpsEventType'
+        count:
+          type: integer
+          minimum: 0
+
+    OpsMetrics:
+      type: object
+      description: Data payload of GET /api/v1/ops/metrics.
+      additionalProperties: false
+      required:
+        - windowHours
+        - generatedAt
+        - totals
+        - levels
+        - series
+        - slowestPaths
+        - errorPaths
+        - eventTypeCounts
+      properties:
+        windowHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+        generatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        totals:
+          $ref: '#/components/schemas/OpsMetricsTotals'
+        levels:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/OpsLevelCount'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsSeriesPoint'
+        slowestPaths:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/OpsSlowPath'
+        errorPaths:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/OpsErrorPath'
+        eventTypeCounts:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/OpsTypeCount'
+
+    OpsMetricsEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/metrics.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsMetrics'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsHealthStatus:
+      type: string
+      enum:
+        - UP
+        - DEGRADED
+        - DOWN
+      description: Health status of a component or of the overall operations monitor.
+      examples:
+        - UP
+
+    OpsHealthComponent:
+      type: object
+      description: One probed component of GET /api/v1/ops/health.
+      additionalProperties: false
+      required: [name, status, detail]
+      properties:
+        name:
+          type: string
+          description: Component name (database, migrations or event-writer).
+        status:
+          $ref: '#/components/schemas/OpsHealthStatus'
+        detail:
+          type: string
+          description: Human-readable diagnostic that never contains stack traces or secrets.
+
+    OpsHealthCounters:
+      type: object
+      description: Table-level counters of GET /api/v1/ops/health.
+      additionalProperties: false
+      required: [eventsTotal, eventsToday, oldestEventAt, retentionDays]
+      properties:
+        eventsTotal:
+          type: integer
+          minimum: 0
+        eventsToday:
+          type: integer
+          minimum: 0
+          description: Count of events in the last 24 hours.
+        oldestEventAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcDateTime'
+            - type: 'null'
+          description: Earliest recorded event timestamp; null when the table is empty.
+        retentionDays:
+          type: integer
+          minimum: 1
+
+    OpsHealth:
+      type: object
+      description: Data payload of GET /api/v1/ops/health.
+      additionalProperties: false
+      required: [status, generatedAt, components, counters]
+      properties:
+        status:
+          $ref: '#/components/schemas/OpsHealthStatus'
+        generatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsHealthComponent'
+        counters:
+          $ref: '#/components/schemas/OpsHealthCounters'
+
+    OpsHealthEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/health.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsHealth'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AssetKind:
+      type: string
+      enum:
+        - AUDIO
+        - IMAGE
+        - PDF
+      description: >-
+        Asset category. AUDIO stores mp3/m4a/wav, IMAGE stores jpg/png/webp and PDF stores
+        application/pdf; any other kind is rejected with 400 VALIDATION_ERROR.
+      examples:
+        - AUDIO
+
+    AssetItem:
+      type: object
+      additionalProperties: false
+      required:
+        - assetId
+        - kind
+        - url
+        - originalName
+        - sizeBytes
+        - mimeType
+        - checksumSha256
+        - createdAt
+      properties:
+        assetId:
+          $ref: '#/components/schemas/Uuid'
+        kind:
+          $ref: '#/components/schemas/AssetKind'
+        url:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Public relative url under /media/yyyy/MM/{uuid}.{ext}.
+          examples:
+            - /media/2026/12/3f2a9c1e4b5d6f708192a3b4c5d6e7f8.mp3
+        originalName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          examples:
+            - C20T1P1.mp3
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        mimeType:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples:
+            - audio/mpeg
+        checksumSha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: Lowercase hex SHA-256 of the stored file.
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    AssetPage:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    AssetListData:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssetItem'
+        page:
+          $ref: '#/components/schemas/AssetPage'
+
+    AssetUploadData:
+      type: object
+      additionalProperties: false
+      required:
+        - assetId
+        - kind
+        - url
+        - originalName
+        - sizeBytes
+        - mimeType
+        - checksumSha256
+        - createdAt
+      properties:
+        assetId:
+          $ref: '#/components/schemas/Uuid'
+        kind:
+          $ref: '#/components/schemas/AssetKind'
+        url:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Public relative url under /media/yyyy/MM/{uuid}.{ext}.
+        originalName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        mimeType:
+          type: string
+          minLength: 1
+          maxLength: 100
+        checksumSha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        createdAt:
+          $ref: '#/components/schemas/UtcDateTime'
+
+    AssetDeletedData:
+      type: object
+      additionalProperties: false
+      required:
+        - assetId
+      properties:
+        assetId:
+          $ref: '#/components/schemas/Uuid'
+
+    AssetUploadEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AssetUploadData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AssetListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AssetListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AssetDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AssetDeletedData'
         meta:
           $ref: '#/components/schemas/ApiMeta'

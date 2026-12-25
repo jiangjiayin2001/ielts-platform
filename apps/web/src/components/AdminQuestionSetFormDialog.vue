@@ -28,6 +28,7 @@ import {
   type AdminQuestionSetFormValue,
 } from '../constants/questionSetsAdmin'
 import AppButton from './AppButton.vue'
+import AppFileUpload from './AppFileUpload.vue'
 
 type AdminQuestionSetFormInitial = Partial<AdminQuestionSetItem> &
   Partial<
@@ -71,7 +72,6 @@ const publishedId = useId()
 const sortOrderId = useId()
 const instructionsId = useId()
 const passageTextId = useId()
-const audioUrlId = useId()
 
 const isCreate = computed(() => props.mode === 'create')
 
@@ -557,29 +557,14 @@ function onSubmit(): void {
             class="dialog-field"
             :class="{ 'app-field--invalid': Boolean(audioUrlError) }"
           >
-            <label class="app-field__label" :for="audioUrlId">
-              {{ ADMIN_QUESTION_SET_TEXT.formAudioUrl }}
-            </label>
-            <input
-              :id="audioUrlId"
+            <AppFileUpload
               v-model="audioUrl"
-              class="app-field__input"
-              type="text"
-              name="audioUrl"
-              :aria-invalid="Boolean(audioUrlError)"
-              :placeholder="ADMIN_QUESTION_SET_TEXT.formAudioUrlPlaceholder"
+              kind="AUDIO"
+              :label="ADMIN_QUESTION_SET_TEXT.formAudioUrl"
+              :error="audioUrlError"
               data-testid="qs-audio-url-input"
-              @input="clearError('audioUrl')"
+              @update:model-value="clearError('audioUrl')"
             />
-            <p class="app-field__hint">{{ ADMIN_QUESTION_SET_TEXT.formAudioUrlHint }}</p>
-            <p
-              v-if="audioUrlError"
-              class="app-field__error"
-              role="alert"
-              data-testid="qs-audio-url-error"
-            >
-              {{ audioUrlError }}
-            </p>
           </div>
         </section>
       </div>

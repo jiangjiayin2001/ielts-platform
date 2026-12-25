@@ -35,6 +35,20 @@ export type ApiErrorCode =
   | 'VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_EXISTS'
+  | 'ACCOUNT_NOT_FOUND'
+  | 'ACCOUNT_NOT_MANAGEABLE'
+  | 'ACCOUNT_SELF_OPERATION'
+  | 'ACCOUNT_ROLE_NOT_ALLOWED'
+  | 'ACCOUNT_STATUS_NOT_ALLOWED'
+  | 'LAST_ADMIN_PROTECTED'
+  | 'WEAK_PASSWORD'
+  | 'PASSWORD_UNCHANGED'
+  | 'ASSET_TYPE_NOT_ALLOWED'
+  | 'ASSET_TOO_LARGE'
+  | 'ASSET_NOT_FOUND'
+  | 'PAPER_QUESTION_NUMBER_DUPLICATED'
+  | 'PAPER_IMPORT_INVALID'
+  | 'PAPER_PART_NOT_FOUND'
 
 export interface ApiMeta {
   traceId: string
@@ -89,6 +103,7 @@ export interface AuthTokens {
 
 export interface AuthSession extends AuthTokens {
   user: UserSummary
+  mustChangePassword: boolean
 }
 
 export interface RegisterRequest {
@@ -155,6 +170,61 @@ export interface StudentStatusUpdateRequest {
   reason?: string
   /** 打开弹窗时页面渲染的旧状态；与库中旧状态不一致时服务端返回 409 STUDENT_STATUS_CONFLICT。 */
   expectedStatus?: StudentStatus
+}
+
+/** 管理员账号管理（T53b/T54）；字段与 contracts/openapi/platform.yaml 的 AdminAccount tag 逐项对齐。 */
+export type AccountRole = 'STUDENT' | 'ADMIN'
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'DISABLED' | 'LOCKED'
+
+export interface AdminAccountItem {
+  userId: string
+  email: string
+  displayName: string
+  role: AccountRole
+  status: AccountStatus
+  mustChangePassword: boolean
+  failedLoginCount: number
+  lockedUntil: string | null
+  createdAt: string
+  lastActiveAt: string | null
+}
+
+export interface AdminAccountCounts {
+  pending: number
+  active: number
+  disabled: number
+  locked: number
+}
+
+export interface AdminAccountPage {
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
+export interface AdminAccountListData {
+  items: AdminAccountItem[]
+  page: AdminAccountPage
+  counts: AdminAccountCounts
+}
+
+export interface AdminAccountCreatedData {
+  account: AdminAccountItem
+  initialPassword: string
+}
+
+export interface AccountSessionsRevokedData {
+  revoked: boolean
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string
+  newPassword: string
+}
+
+export interface PasswordChangedData {
+  changed: boolean
 }
 
 /** 管理员题库管理；字段与 contracts/openapi/platform.yaml 的 AdminPractice tag 逐项对齐。 */
@@ -352,6 +422,8 @@ export interface PaperSkillLastResult {
   percent: number | null
   band: number | null
   submittedAt: string | null
+  /** 这次成绩对应的作答记录编号，用于直接打开解析页。 */
+  sessionId?: string | null
 }
 
 export interface PaperSkillSummary {
@@ -576,6 +648,110 @@ export interface AdminPaperDeleted {
   id: string
 }
 
+/** T58 题目对象（所有新增题目接口共用）；content / answer / explanation 为对象而非 JSON 字符串。 */
+export interface AdminQuestionExplanation {
+  text: string
+}
+
+export interface AdminQuestionContent {
+  prompt: string
+  options: string[]
+  bulletPoints: string[]
+  pool: string[]
+  minWords?: number | null
+  part?: AdminSpeakingPart | null
+  number?: number | null
+  groupKey?: string | null
+  groupTitle?: string | null
+  groupInstructions?: string | null
+  sharedText?: string | null
+  imageUrl?: string | null
+  blankCount?: number | null
+}
+
+export interface AdminQuestionAnswer {
+  value?: string | null
+  values?: string[]
+}
+
+export interface AdminQuestionBody {
+  number?: number | null
+  type: PaperQuestionType
+  content: AdminQuestionContent
+  answer: AdminQuestionAnswer
+  explanation?: AdminQuestionExplanation | null
+}
+
+export interface AdminQuestionCreated {
+  id: string
+  number: number
+  seq: number
+  type: PaperQuestionType
+  content: AdminQuestionContent
+  answer: AdminQuestionAnswer
+  explanation?: AdminQuestionExplanation | null
+}
+
+export interface CreateQuestionSetWithQuestionsRequest {
+  skill: AdminPracticeSkill
+  title: string
+  level?: AdminPracticeLevel
+  instructions?: string | null
+  passageText?: string | null
+  audioUrl?: string | null
+  durationSeconds?: number | null
+  topic?: string | null
+  questions?: AdminQuestionBody[]
+}
+
+export interface BankQuestionSelection {
+  questionSetId?: string | null
+  questionIds: string[]
+}
+
+export interface ExtractQuestionResult {
+  questionSetId: string
+  title: string
+}
+
+export interface AdminPaperPartQuestionsAdded {
+  added: number
+  part: AdminPaperPart
+}
+
+export interface AdminPaperPartDeleted {
+  partId: string
+  deleted: boolean
+}
+
+export interface AdminPaperPackagePaper {
+  title: string
+  module: ExamModule
+  source?: string | null
+  sourceRef?: string | null
+  difficulty?: AdminQuestionSetDifficulty | null
+  description?: string | null
+}
+
+export interface AdminPaperPackagePart {
+  skill: PaperSkill
+  partOrder: number
+  partLabel?: string | null
+  title: string
+  level: AdminPracticeLevel
+  instructions?: string | null
+  passageText?: string | null
+  audioUrl?: string | null
+  durationSeconds?: number | null
+  questions: AdminQuestionBody[]
+}
+
+export interface AdminPaperPackage {
+  formatVersion: 1
+  paper: AdminPaperPackagePaper
+  parts: AdminPaperPackagePart[]
+}
+
 /** 背单词（T33）；字段与 contracts/openapi/platform.yaml 的 Vocabulary / AdminVocabulary tag 逐项对齐。 */
 export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
 export type ReviewResult = 'KNOWN' | 'UNSURE' | 'FORGOT'
@@ -651,6 +827,137 @@ export interface VocabularyNotebookItem {
   source: VocabularyNotebookSource
   stage: number
   lastReviewedAt: string
+  mastery?: VocabularyMastery
+}
+
+export type VocabularyTopic =
+  | 'EDUCATION'
+  | 'ENVIRONMENT'
+  | 'HEALTH'
+  | 'TECHNOLOGY'
+  | 'SOCIETY'
+  | 'WORK'
+  | 'TRAVEL'
+  | 'MEDIA'
+  | 'CULTURE'
+  | 'GOVERNMENT'
+  | 'ECONOMY'
+  | 'DAILY_LIFE'
+
+export type FsrsRating = 'AGAIN' | 'HARD' | 'GOOD' | 'EASY'
+
+export type VocabularyStudyMode = 'MEANING_CHOICE' | 'LISTEN_CHOICE' | 'SPELLING' | 'FLASHCARD'
+
+export type VocabularyStudyState = 'NEW' | 'LEARNING' | 'REVIEW' | 'RELEARNING'
+
+export type VocabularyMastery = 'NEW' | 'LEARNING' | 'MASTERED'
+
+export interface VocabularyDistractor {
+  wordId: string
+  word: string
+  meaningCn: string
+}
+
+export interface VocabularyStudyItem {
+  wordId: string
+  word: string
+  phoneticUk: string | null
+  phoneticUs: string | null
+  partOfSpeech: string | null
+  meaningCn: string
+  meaningEn: string | null
+  exampleSentence: string | null
+  exampleTranslation: string | null
+  topic: VocabularyTopic | null
+  topicLabel: string
+  cefr: VocabularyLevel | null
+  collocation: string | null
+  illustrationUrl: string | null
+  audioUkUrl: string | null
+  audioUsUrl: string | null
+  isNew: boolean
+  dueAt: string | null
+  distractors: VocabularyDistractor[]
+}
+
+export interface VocabularyQueueData {
+  dueCount: number
+  newCount: number
+  dailyNewLimit: number
+  items: VocabularyStudyItem[]
+}
+
+export interface VocabularyAnswerData {
+  state: VocabularyStudyState
+  stability: number
+  difficulty: number
+  intervalDays: number
+  dueAt: string
+}
+
+export interface VocabularyStateCounts {
+  NEW: number
+  LEARNING: number
+  REVIEW: number
+  RELEARNING: number
+}
+
+export interface VocabularyTopicStat {
+  topic: VocabularyTopic
+  label: string
+  total: number
+  mastered: number
+}
+
+export interface VocabularyHeatmapEntry {
+  date: string
+  count: number
+}
+
+export interface VocabularyStatsData {
+  totalWords: number
+  learned: number
+  mastered: number
+  dueToday: number
+  newToday: number
+  streakDays: number
+  targetRetention: number
+  newPerDay: number
+  byState: VocabularyStateCounts
+  byTopic: VocabularyTopicStat[]
+  heatmap: VocabularyHeatmapEntry[]
+}
+
+export interface VocabularySettings {
+  newPerDay: number
+  targetRetention: number
+}
+
+export interface VocabularyLibraryItem {
+  wordId: string
+  word: string
+  phoneticUk: string | null
+  phoneticUs: string | null
+  partOfSpeech: string | null
+  meaningCn: string
+  meaningEn: string | null
+  exampleSentence: string | null
+  exampleTranslation: string | null
+  topic: VocabularyTopic | null
+  topicLabel: string
+  cefr: VocabularyLevel | null
+  collocation: string | null
+  illustrationUrl: string | null
+  audioUkUrl: string | null
+  audioUsUrl: string | null
+  state: VocabularyStudyState
+  stability: number
+  mastered: boolean
+}
+
+export interface VocabularyLibraryData {
+  items: VocabularyLibraryItem[]
+  page: PageMeta
 }
 
 export interface VocabularyNotebookData {
@@ -892,4 +1199,152 @@ export interface WritingComparison {
   current: WritingComparisonSide | null
   previous: WritingComparisonSide | null
   deltas: WritingComparisonDelta | null
+}
+
+/** 运维端（T52）；字段与 /api/v1/ops/** 响应逐项对齐。 */
+export type OpsEventLevel = 'INFO' | 'WARN' | 'ERROR'
+export type OpsEventType = 'HTTP_REQUEST' | 'HTTP_SLOW' | 'HTTP_CLIENT_ERROR' | 'HTTP_SERVER_ERROR'
+
+export interface OpsEventItem {
+  eventId: string
+  occurredAt: string
+  level: OpsEventLevel
+  eventType: OpsEventType
+  source: string
+  actorUserId: string | null
+  actorRole: string | null
+  httpMethod: string | null
+  httpPath: string | null
+  httpStatus: number | null
+  durationMs: number | null
+  traceId: string | null
+  clientIp: string | null
+  message: string
+}
+
+export interface OpsEventDetail extends OpsEventItem {
+  detail: Record<string, unknown> | null
+}
+
+export interface OpsPageMeta {
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
+export interface OpsEventCounts {
+  info: number
+  warn: number
+  error: number
+  total: number
+}
+
+export interface OpsEventListData {
+  items: OpsEventItem[]
+  page: OpsPageMeta
+  counts: OpsEventCounts
+}
+
+export interface OpsMetricsTotals {
+  requests: number
+  errors: number
+  errorRate: number
+  slowRequests: number
+  avgDurationMs: number
+  p95DurationMs: number
+}
+
+export interface OpsLevelCount {
+  level: OpsEventLevel
+  count: number
+}
+
+export interface OpsSeriesPoint {
+  bucketStart: string
+  requests: number
+  errors: number
+  avgDurationMs: number
+}
+
+export interface OpsSlowPath {
+  method: string
+  path: string
+  count: number
+  avgDurationMs: number
+  maxDurationMs: number
+  errorCount: number
+}
+
+export interface OpsErrorPath {
+  method: string
+  path: string
+  count: number
+  lastStatus: number | null
+  lastMessage: string
+}
+
+export interface OpsTypeCount {
+  eventType: OpsEventType
+  count: number
+}
+
+export interface OpsMetrics {
+  windowHours: number
+  generatedAt: string
+  totals: OpsMetricsTotals
+  levels: OpsLevelCount[]
+  series: OpsSeriesPoint[]
+  slowestPaths: OpsSlowPath[]
+  errorPaths: OpsErrorPath[]
+  eventTypeCounts: OpsTypeCount[]
+}
+
+export type OpsHealthStatus = 'UP' | 'DEGRADED' | 'DOWN'
+
+export interface OpsHealthComponent {
+  name: string
+  status: OpsHealthStatus
+  detail: string
+}
+
+export interface OpsHealthCounters {
+  eventsTotal: number
+  eventsToday: number
+  oldestEventAt: string | null
+  retentionDays: number
+}
+
+export interface OpsHealth {
+  status: OpsHealthStatus
+  generatedAt: string
+  components: OpsHealthComponent[]
+  counters: OpsHealthCounters
+}
+
+export interface OpsPurged {
+  deleted: number
+  cutoffAt: string
+}
+
+export type AssetKind = 'AUDIO' | 'IMAGE' | 'PDF'
+
+export interface AssetItem {
+  assetId: string
+  kind: AssetKind
+  url: string
+  originalName: string
+  sizeBytes: number
+  mimeType: string
+  checksumSha256: string
+  createdAt: string
+}
+
+export interface AssetListData {
+  items: AssetItem[]
+  page: PageMeta
+}
+
+export interface AssetDeleted {
+  assetId: string
 }

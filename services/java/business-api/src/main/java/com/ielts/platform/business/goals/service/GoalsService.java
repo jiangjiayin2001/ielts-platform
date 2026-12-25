@@ -92,6 +92,7 @@ public class GoalsService {
         BigDecimal targetSpeaking = normalizeScore(body.targetSpeaking(), "targetSpeaking");
         Integer dailyMinutes = normalizeDailyMinutes(body.dailyMinutes());
         LocalDate examDate = parseExamDate(body.examDate());
+        requireNotPastExamDate(examDate, userId);
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         LearningGoalsRow row = new LearningGoalsRow(
@@ -184,6 +185,20 @@ public class GoalsService {
             return LocalDate.parse(value);
         } catch (DateTimeParseException ex) {
             throw AuthException.validation("examDate", "Must be a date in YYYY-MM-DD format.");
+        }
+    }
+
+    /**
+     * Exam date must not be in the past: a study plan can only point at today or a later day.
+     * The comparison uses the learner's own timezone so "today" matches what the learner sees.
+     */
+    private void requireNotPastExamDate(LocalDate examDate, UUID userId) {
+        if (examDate == null) {
+            return;
+        }
+        ZoneId zone = resolveZone(repository.findUserTimezone(userId));
+        if (examDate.isBefore(LocalDate.now(zone))) {
+            throw AuthException.validation("examDate", "考试日期不能早于今天，请选择今天或之后的日期");
         }
     }
 

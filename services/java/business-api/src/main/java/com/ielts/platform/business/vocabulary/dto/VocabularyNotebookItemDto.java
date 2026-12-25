@@ -8,6 +8,7 @@ public record VocabularyNotebookItemDto(
         String meaningZh,
         String source,
         int stage,
-        String lastReviewedAt
+        String lastReviewedAt,
+        String mastery
 ) {
 }

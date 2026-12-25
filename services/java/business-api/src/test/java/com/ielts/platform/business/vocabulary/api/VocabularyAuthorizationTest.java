@@ -7,11 +7,17 @@ import com.ielts.platform.business.identity.domain.AuthErrorCodes;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
+import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.repository.VocabularyRepository;
 import com.jayway.jsonpath.DocumentContext;
@@ -591,11 +597,15 @@ class VocabularyAuthorizationTest {
         private final ConcurrentHashMap<UUID, VocabularyWordRow> words = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyProgressRow> progress = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, VocabularyFavoriteRow> favorites = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, VocabularyReviewRow> reviews = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<UUID, VocabularySettingsRow> settings = new ConcurrentHashMap<>();
 
         void clear() {
             words.clear();
             progress.clear();
             favorites.clear();
+            reviews.clear();
+            settings.clear();
         }
 
         void seedWord(VocabularyWordRow word) {
@@ -761,7 +771,9 @@ class VocabularyAuthorizationTest {
                             entry.meaningZh(),
                             entry.source(),
                             entry.stage(),
-                            entry.lastReviewedAt()))
+                            entry.lastReviewedAt(),
+                            null,
+                            null))
                     .toList();
         }
 
@@ -878,6 +890,179 @@ class VocabularyAuthorizationTest {
         @Override
         public int deleteWord(UUID wordId) {
             return words.remove(wordId) == null ? 0 : 1;
+        }
+
+        @Override
+        public Optional<VocabularyReviewRow> findReview(UUID userId, UUID wordId) {
+            return Optional.ofNullable(reviews.get(key(userId, wordId)));
+        }
+
+        @Override
+        public void upsertReview(VocabularyReviewRow review) {
+            reviews.put(key(review.userId(), review.wordId()), review);
+        }
+
+        @Override
+        public Optional<VocabularySettingsRow> findSettings(UUID userId) {
+            return Optional.ofNullable(settings.get(userId));
+        }
+
+        @Override
+        public void upsertSettings(VocabularySettingsRow row) {
+            settings.put(row.userId(), row);
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findDueReviewWords(UUID userId, Instant now, int limit) {
+            return reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.dueAt().isAfter(now))
+                    .filter(row -> words.containsKey(row.wordId()))
+                    .sorted(Comparator
+                            .comparing(VocabularyReviewRow::dueAt)
+                            .thenComparing(row -> words.get(row.wordId()).word()))
+                    .limit(limit)
+                    .map(row -> toStudyWord(words.get(row.wordId()), row))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit) {
+            return words.values().stream()
+                    .filter(word -> findReview(userId, word.id()).isEmpty())
+                    .sorted(Comparator.comparing(VocabularyWordRow::word)
+                            .thenComparing(VocabularyWordRow::id))
+                    .limit(limit)
+                    .map(word -> toStudyWord(word, null))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyDistractorRow> findDistractors(
+                UUID wordId,
+                String topic,
+                List<UUID> excludeWordIds,
+                int limit
+        ) {
+            return words.values().stream()
+                    .filter(word -> !word.id().equals(wordId))
+                    .filter(word -> excludeWordIds == null || !excludeWordIds.contains(word.id()))
+                    .sorted(Comparator.comparing(VocabularyWordRow::word))
+                    .limit(limit)
+                    .map(word -> new VocabularyDistractorRow(
+                            word.id(), word.word(), word.meaningCn()))
+                    .toList();
+        }
+
+        @Override
+        public int countReviews(UUID userId) {
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .count();
+        }
+
+        @Override
+        public int countMasteredReviews(UUID userId) {
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> "REVIEW".equals(row.state()) && row.stability() >= 21.0)
+                    .count();
+        }
+
+        @Override
+        public int countDueReviews(UUID userId, Instant now) {
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.dueAt().isAfter(now))
+                    .count();
+        }
+
+        @Override
+        public int countReviewsCreatedBetween(UUID userId, Instant start, Instant end) {
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> !row.createdAt().isBefore(start) && row.createdAt().isBefore(end))
+                    .count();
+        }
+
+        @Override
+        public List<VocabularyStateCountRow> countReviewsByState(UUID userId) {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (VocabularyReviewRow row : reviews.values()) {
+                if (row.userId().equals(userId)) {
+                    counts.merge(row.state(), 1, Integer::sum);
+                }
+            }
+            return counts.entrySet().stream()
+                    .map(entry -> new VocabularyStateCountRow(entry.getKey(), entry.getValue()))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyTopicStatRow> countTopicStats(UUID userId) {
+            return List.of();
+        }
+
+        @Override
+        public List<Instant> findLastReviewTimes(UUID userId) {
+            return reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .map(VocabularyReviewRow::lastReviewAt)
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+        }
+
+        @Override
+        public String findUserTimezone(UUID userId) {
+            return "Asia/Shanghai";
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findLibraryWords(
+                String pattern,
+                String topic,
+                String cefr,
+                UUID userId,
+                int limit,
+                long offset
+        ) {
+            return words.values().stream()
+                    .sorted(Comparator.comparing(VocabularyWordRow::word)
+                            .thenComparing(VocabularyWordRow::id))
+                    .skip(offset)
+                    .limit(limit)
+                    .map(word -> toStudyWord(word, findReview(userId, word.id()).orElse(null)))
+                    .toList();
+        }
+
+        @Override
+        public long countLibraryWords(String pattern, String topic, String cefr) {
+            return words.size();
+        }
+
+        private static VocabularyStudyWordRow toStudyWord(
+                VocabularyWordRow word,
+                VocabularyReviewRow review
+        ) {
+            return new VocabularyStudyWordRow(
+                    word.id(),
+                    word.word(),
+                    word.phonetic(),
+                    word.phonetic(),
+                    word.partOfSpeech(),
+                    word.meaningCn(),
+                    word.meaningEn(),
+                    word.exampleSentence(),
+                    word.exampleTranslation(),
+                    null,
+                    word.level(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    review == null ? null : review.state(),
+                    review == null ? null : review.stability(),
+                    review == null ? null : review.dueAt());
         }
 
         private List<VocabularyWordRow> filter(String pattern, String level) {

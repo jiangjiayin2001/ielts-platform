@@ -260,4 +260,83 @@
              #{createdAt, jdbcType=TIMESTAMP})
     </insert>
 
+    <update id="updatePartQuestion">
+        UPDATE questions
+        SET number = #{number, jdbcType=INTEGER},
+            seq = #{seq, jdbcType=INTEGER},
+            type = #{type, jdbcType=VARCHAR},
+            content_json = #{contentJson, jdbcType=VARCHAR},
+            answer_json = #{answerJson, jdbcType=VARCHAR},
+            explanation_json = #{explanationJson, jdbcType=VARCHAR}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </update>
+
+    <delete id="deletePartQuestion">
+        DELETE FROM questions
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </delete>
+
+    <update id="updatePartQuestionPosition">
+        UPDATE questions
+        SET number = #{number, jdbcType=INTEGER},
+            seq = #{seq, jdbcType=INTEGER}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </update>
+
+    <select id="selectBankQuestions" resultMap="PaperQuestionResultMap">
+        SELECT
+        <include refid="QuestionColumns"/>
+        FROM questions q
+        WHERE q.id IN
+        <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+            #{questionId, jdbcType=CHAR}
+        </foreach>
+    </select>
+
+    <insert id="insertStandaloneQuestionSet">
+        INSERT INTO question_sets
+            (id, title, skill, level, audio_url, instructions, passage_text, duration_seconds,
+             scene, source_label, content_version, license_status, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{title, jdbcType=VARCHAR},
+             #{skill, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{audioUrl, jdbcType=VARCHAR},
+             #{instructions, jdbcType=VARCHAR},
+             #{passageText, jdbcType=VARCHAR},
+             #{durationSeconds, jdbcType=INTEGER},
+             #{scene, jdbcType=VARCHAR},
+             #{sourceLabel, jdbcType=VARCHAR},
+             #{contentVersion, jdbcType=INTEGER},
+             #{licenseStatus, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <delete id="deletePart">
+        DELETE FROM question_sets
+        WHERE id = #{partId, jdbcType=CHAR}
+          AND paper_id = #{paperId, jdbcType=CHAR}
+    </delete>
+
+    <update id="shiftPartOrdersUp">
+        UPDATE question_sets
+        SET part_order = part_order + #{offset, jdbcType=INTEGER}
+        WHERE paper_id = #{paperId, jdbcType=CHAR}
+          AND skill = #{skill, jdbcType=VARCHAR}
+          AND part_order &gt; #{deletedPartOrder, jdbcType=INTEGER}
+    </update>
+
+    <update id="shiftPartOrdersDown">
+        UPDATE question_sets
+        SET part_order = part_order - (#{offset, jdbcType=INTEGER} + 1)
+        WHERE paper_id = #{paperId, jdbcType=CHAR}
+          AND skill = #{skill, jdbcType=VARCHAR}
+          AND part_order &gt; (#{deletedPartOrder, jdbcType=INTEGER} + #{offset, jdbcType=INTEGER})
+    </update>
+
 </mapper>

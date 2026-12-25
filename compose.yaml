@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-17
+    image: ielts-web:m0-25
     logging: *default-logging
     ports:
       - "${WEB_PORT:-5173}:8080"
@@ -109,7 +109,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-15
+    image: ielts-business-api:m0-21
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -125,13 +125,14 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-15
+    image: ielts-business-api:m0-21
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
+      APP_STORAGE_ROOT: /data/uploads
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
     depends_on:
       db-migrate:
@@ -142,6 +143,8 @@ services:
       - cache-network
     expose:
       - "8081"
+    volumes:
+      - uploads:/data/uploads
     secrets:
       - source: mysql_app_password
         target: spring.datasource.password
@@ -198,6 +201,7 @@ networks:
 volumes:
   mysql-data:
   redis-data:
+  uploads:
 
 secrets:
   mysql_root_password:

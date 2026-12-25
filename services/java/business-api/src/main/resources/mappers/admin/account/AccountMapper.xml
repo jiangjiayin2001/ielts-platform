@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.admin.account.mapper.AccountMapper">
+
+    <!--
+      T53b administrator account management. Columns are always enumerated (no wildcard
+      projection), every value is bound as a parameter (no dollar-brace substitution), and every
+      statement that returns account data hard-codes role IN ('STUDENT', 'ADMIN') in SQL so OPS
+      accounts can never be listed or selected through this mapper.
+    -->
+    <sql id="Account_Columns">
+        u.id, u.email, p.display_name, u.role, u.status, u.must_change_password,
+        u.failed_login_count, u.locked_until, u.created_at
+    </sql>
+
+    <!-- Shared role/keyword scope for the list, its COUNT and the status buckets. -->
+    <sql id="Account_Scope_Where">
+        WHERE u.role IN ('STUDENT', 'ADMIN')
+        <if test="role != null">
+            AND u.role = #{role, jdbcType=VARCHAR}
+        </if>
+        <if test="pattern != null">
+            AND (
+                LOWER(u.email) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                OR LOWER(p.display_name) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            )
+        </if>
+    </sql>
+
+    <!-- List/count scope plus the optional multi-value status filter. -->
+    <sql id="Account_Where">
+        <include refid="Account_Scope_Where"/>
+        <if test="statuses != null and statuses.size() > 0">
+            AND u.status IN
+            <foreach collection="statuses" item="selectedStatus" open="(" separator="," close=")">
+                #{selectedStatus, jdbcType=VARCHAR}
+            </foreach>
+        </if>
+    </sql>
+
+    <resultMap id="AdminAccountResultMap"
+               type="com.ielts.platform.business.admin.account.domain.AdminAccountRecord"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="email" javaType="java.lang.String" jdbcType="VARCHAR" name="email"/>
+            <arg column="display_name" javaType="java.lang.String" jdbcType="VARCHAR" name="displayName"/>
+            <arg column="role" javaType="com.ielts.platform.business.identity.security.UserRole"
+                 jdbcType="VARCHAR" name="role"/>
+            <arg column="status" javaType="java.lang.String" jdbcType="VARCHAR" name="status"/>
+            <arg column="must_change_password" javaType="_boolean" jdbcType="TINYINT"
+                 name="mustChangePassword"/>
+            <arg column="failed_login_count" javaType="_int" jdbcType="INTEGER"
+                 name="failedLoginCount"/>
+            <arg column="locked_until" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="lockedUntil"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AccountStatusCountsMap"
+               type="com.ielts.platform.business.admin.account.domain.AccountStatusCounts"
+               autoMapping="false">
+        <constructor>
+            <arg column="pending" javaType="_int" jdbcType="INTEGER" name="pending"/>
+            <arg column="active" javaType="_int" jdbcType="INTEGER" name="active"/>
+            <arg column="disabled" javaType="_int" jdbcType="INTEGER" name="disabled"/>
+            <arg column="locked" javaType="_int" jdbcType="INTEGER" name="locked"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectAccounts" resultMap="AdminAccountResultMap">
+        SELECT
+        <include refid="Account_Columns"/>
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        <include refid="Account_Where"/>
+        ORDER BY u.created_at DESC, u.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="countAccounts" resultType="long">
+        SELECT COUNT(*) AS total
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        <include refid="Account_Where"/>
+    </select>
+
+    <select id="countAccountsByStatus" resultMap="AccountStatusCountsMap">
+        SELECT
+            COALESCE(SUM(CASE WHEN u.status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN u.status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS active,
+            COALESCE(SUM(CASE WHEN u.status = 'DISABLED' THEN 1 ELSE 0 END), 0) AS disabled,
+            COALESCE(SUM(CASE WHEN u.status = 'LOCKED' THEN 1 ELSE 0 END), 0) AS locked
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        <include refid="Account_Scope_Where"/>
+    </select>
+
+    <select id="selectAccountById" resultMap="AdminAccountResultMap">
+        SELECT
+        <include refid="Account_Columns"/>
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.id = #{id, jdbcType=CHAR}
+          AND u.role IN ('STUDENT', 'ADMIN')
+    </select>
+
+    <!-- SELECT ... FOR UPDATE on the target row so the last-ACTIVE-ADMIN check runs while the
+         target cannot be changed concurrently. -->
+    <select id="selectAccountByIdForUpdate" resultMap="AdminAccountResultMap">
+        SELECT
+        <include refid="Account_Columns"/>
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.id = #{id, jdbcType=CHAR}
+          AND u.role IN ('STUDENT', 'ADMIN')
+        FOR UPDATE
+    </select>
+
+    <!-- Only the count is returned; OPS account data is never selected. -->
+    <select id="countOpsAccountsById" resultType="long">
+        SELECT COUNT(*) AS total
+        FROM users u
+        WHERE u.id = #{id, jdbcType=CHAR}
+          AND u.role = 'OPS'
+    </select>
+
+    <insert id="insertAccount">
+        INSERT INTO users (
+            id, email, password_hash, role, status, must_change_password, created_at, updated_at
+        )
+        VALUES (
+            #{id, jdbcType=CHAR},
+            #{email, jdbcType=VARCHAR},
+            #{passwordHash, jdbcType=VARCHAR},
+            #{role, jdbcType=VARCHAR},
+            #{status, jdbcType=VARCHAR},
+            #{mustChangePassword, jdbcType=TINYINT},
+            #{createdAt, jdbcType=TIMESTAMP},
+            #{createdAt, jdbcType=TIMESTAMP}
+        )
+    </insert>
+
+    <insert id="insertProfile">
+        INSERT INTO user_profiles (
+            user_id, display_name, `timezone`, locale, created_at, updated_at
+        )
+        VALUES (
+            #{userId, jdbcType=CHAR},
+            #{displayName, jdbcType=VARCHAR},
+            #{timezone, jdbcType=VARCHAR},
+            #{locale, jdbcType=VARCHAR},
+            #{createdAt, jdbcType=TIMESTAMP},
+            #{createdAt, jdbcType=TIMESTAMP}
+        )
+    </insert>
+
+    <update id="updateAccountStatus">
+        UPDATE users
+        SET status = #{status, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{userId, jdbcType=CHAR}
+          AND role IN ('STUDENT', 'ADMIN')
+    </update>
+
+    <update id="updateAccountRole">
+        UPDATE users
+        SET role = #{role, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{userId, jdbcType=CHAR}
+          AND role IN ('STUDENT', 'ADMIN')
+    </update>
+
+    <!-- Administrator reset: the next login must change this one-time password. -->
+    <update id="updatePasswordHash">
+        UPDATE users
+        SET password_hash = #{passwordHash, jdbcType=VARCHAR},
+            must_change_password = 1,
+            password_changed_at = NULL,
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{userId, jdbcType=CHAR}
+          AND role IN ('STUDENT', 'ADMIN')
+    </update>
+
+    <select id="countActiveAdminsExcluding" resultType="long">
+        SELECT COUNT(*) AS total
+        FROM users u
+        WHERE u.role = 'ADMIN'
+          AND u.status = 'ACTIVE'
+          AND u.id &lt;&gt; #{excludedId, jdbcType=CHAR}
+    </select>
+
+</mapper>

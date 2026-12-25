@@ -3,85 +3,211 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
-import type { ReviewResult, VocabularyItem, VocabularyProgressData } from '../api/types'
+import type {
+  FsrsRating,
+  VocabularySettings,
+  VocabularyStatsData,
+  VocabularyStudyItem,
+  VocabularyStudyMode,
+  VocabularyTopicStat,
+} from '../api/types'
 import {
-  addVocabularyFavorite,
-  getTodayVocabulary,
-  getVocabularyNotebook,
-  getVocabularyProgress,
-  listVocabularyFavorites,
-  removeVocabularyFavorite,
-  reviewVocabularyWord,
+  answerVocabularyStudy,
+  getVocabularySettings,
+  getVocabularyStats,
+  getVocabularyStudyQueue,
+  updateVocabularySettings,
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
 
-const BATCH_LIMIT = 20
+interface ChoiceOption {
+  wordId: string
+  label: string
+}
 
-const items = ref<VocabularyItem[]>([])
+const QUEUE_LIMIT = 20
+const MODE_ORDER: VocabularyStudyMode[] = [
+  'MEANING_CHOICE',
+  'LISTEN_CHOICE',
+  'SPELLING',
+  'FLASHCARD',
+]
+const MODE_LABELS: Record<VocabularyStudyMode, string> = {
+  MEANING_CHOICE: '看义选词',
+  LISTEN_CHOICE: '听音辨词',
+  SPELLING: '拼写',
+  FLASHCARD: '单词卡',
+}
+const RATINGS: { value: FsrsRating; label: string; hint: string }[] = [
+  { value: 'AGAIN', label: '忘了', hint: '1' },
+  { value: 'HARD', label: '有点难', hint: '2' },
+  { value: 'GOOD', label: '记得', hint: '3' },
+  { value: 'EASY', label: '太简单', hint: '4' },
+]
+const RETENTION_OPTIONS = [0.8, 0.85, 0.9, 0.95]
+
+function emptyStats(): VocabularyStatsData {
+  return {
+    totalWords: 0,
+    learned: 0,
+    mastered: 0,
+    dueToday: 0,
+    newToday: 0,
+    streakDays: 0,
+    targetRetention: 0.9,
+    newPerDay: 15,
+    byState: { NEW: 0, LEARNING: 0, REVIEW: 0, RELEARNING: 0 },
+    byTopic: [],
+    heatmap: [],
+  }
+}
+
+const items = ref<VocabularyStudyItem[]>([])
 const currentIndex = ref(0)
-const revealed = ref(false)
-const progress = ref<VocabularyProgressData>({
-  totalWords: 0,
-  learningCount: 0,
-  masteredCount: 0,
-  dueCount: 0,
-  todayReviewedCount: 0,
-})
+const stats = ref<VocabularyStatsData>(emptyStats())
+const settings = ref<VocabularySettings>({ newPerDay: 15, targetRetention: 0.9 })
 const isLoading = ref(true)
 const loadError = ref('')
-const isSubmitting = ref(false)
-const pendingResult = ref<ReviewResult | null>(null)
 const actionError = ref('')
-const favoritePending = ref(false)
-const favoriteCount = ref(0)
-const notebookCount = ref(0)
+const isSubmitting = ref(false)
+const pendingRating = ref<FsrsRating | null>(null)
+const selectedOption = ref<string | null>(null)
+const spellingInput = ref('')
+const spellingChecked = ref(false)
+const spellingCorrect = ref<boolean | null>(null)
+const revealed = ref(false)
+const cardStartedAt = ref(Date.now())
+const modeOffset = ref(0)
+const answeredCount = ref(0)
+const correctCount = ref(0)
+const settingsOpen = ref(false)
+const settingsSaving = ref(false)
+const settingsError = ref('')
+const settingsForm = ref<VocabularySettings>({ newPerDay: 15, targetRetention: 0.9 })
+const audioRef = ref<HTMLAudioElement | null>(null)
+const canSpeak = computed(() => isSpeechSupported())
 
-const currentWord = computed<VocabularyItem | null>(() => items.value[currentIndex.value] ?? null)
-const totalCount = computed(() => items.value.length)
+const currentItem = computed<VocabularyStudyItem | null>(
+  () => items.value[currentIndex.value] ?? null,
+)
 const isFinished = computed(
   () => !isLoading.value && !loadError.value && currentIndex.value >= items.value.length,
 )
-const canSpeak = computed(() => isSpeechSupported())
+
+const availableModes = computed<VocabularyStudyMode[]>(() => {
+  const item = currentItem.value
+  if (!item) return []
+  const modes: VocabularyStudyMode[] = ['MEANING_CHOICE']
+  if (hasAudio(item)) modes.push('LISTEN_CHOICE')
+  modes.push('SPELLING', 'FLASHCARD')
+  return modes
+})
+
+const currentMode = computed<VocabularyStudyMode>(() => {
+  const modes = availableModes.value
+  if (modes.length === 0) return 'FLASHCARD'
+  return modes[(currentIndex.value + modeOffset.value) % modes.length] ?? 'FLASHCARD'
+})
+
+const currentModeLabel = computed(() => MODE_LABELS[currentMode.value])
+const currentAudioUrl = computed(() => {
+  const item = currentItem.value
+  if (!item) return ''
+  return item.audioUkUrl || item.audioUsUrl || ''
+})
+
+const choiceOptions = computed<ChoiceOption[]>(() => {
+  const item = currentItem.value
+  if (!item) return []
+  const options: ChoiceOption[] = [{ wordId: item.wordId, label: item.word }]
+  for (const distractor of item.distractors) {
+    options.push({ wordId: distractor.wordId, label: distractor.word })
+  }
+  const shift = options.length > 0 ? item.wordId.length % options.length : 0
+  return options.slice(shift).concat(options.slice(0, shift))
+})
+
+const spellingHint = computed(() => {
+  const word = currentItem.value?.word ?? ''
+  if (!word) return ''
+  return `${word.slice(0, 1)}${'_'.repeat(Math.max(0, word.length - 1))}`
+})
+
+const hasAnswered = computed(() => {
+  if (currentMode.value === 'FLASHCARD') return revealed.value
+  if (currentMode.value === 'SPELLING') return spellingChecked.value
+  return selectedOption.value !== null
+})
+
+const selectedCorrect = computed(() => {
+  const item = currentItem.value
+  if (!item) return false
+  if (currentMode.value === 'SPELLING') return spellingCorrect.value === true
+  if (currentMode.value === 'FLASHCARD') return true
+  return selectedOption.value === item.wordId
+})
+
+const progressPercent = computed(() => {
+  const target = Math.max(1, settings.value.newPerDay)
+  return Math.min(100, Math.round((stats.value.newToday / target) * 100))
+})
+
+const accuracyPercent = computed(() => {
+  if (answeredCount.value === 0) return 0
+  return Math.round((correctCount.value / answeredCount.value) * 100)
+})
+
+function hasAudio(item: VocabularyStudyItem): boolean {
+  return Boolean(item.audioUkUrl || item.audioUsUrl)
+}
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
   return formatErrorMessage(ERROR_CODES.UNKNOWN_ERROR)
 }
 
-async function refreshProgress(): Promise<void> {
+function resetCardState(): void {
+  selectedOption.value = null
+  spellingInput.value = ''
+  spellingChecked.value = false
+  spellingCorrect.value = null
+  revealed.value = false
+  cardStartedAt.value = Date.now()
+}
+
+async function refreshStats(): Promise<void> {
   try {
-    progress.value = await getVocabularyProgress()
+    stats.value = await getVocabularyStats()
   } catch {
     // 统计刷新失败不打断背单词流程，下一次操作会再次刷新。
   }
 }
 
-async function refreshCounts(): Promise<void> {
-  try {
-    const [favorites, notebook] = await Promise.all([
-      listVocabularyFavorites(1),
-      getVocabularyNotebook(1),
-    ])
-    favoriteCount.value = favorites.total
-    notebookCount.value = notebook.total
-  } catch {
-    // 计数只是辅助信息，失败时保留上一次的数字。
-  }
-}
-
-async function loadBatch(): Promise<void> {
+async function loadQueue(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
   actionError.value = ''
   try {
-    const data = await getTodayVocabulary(BATCH_LIMIT)
-    items.value = data.items ?? []
+    const [queue, statsData, settingsData] = await Promise.all([
+      getVocabularyStudyQueue(QUEUE_LIMIT),
+      getVocabularyStats(),
+      getVocabularySettings(),
+    ])
+    items.value = queue.items ?? []
+    stats.value = statsData
+    settings.value = settingsData
+    settingsForm.value = {
+      newPerDay: settingsData.newPerDay,
+      targetRetention: settingsData.targetRetention,
+    }
     currentIndex.value = 0
-    revealed.value = false
-    await Promise.all([refreshProgress(), refreshCounts()])
+    answeredCount.value = 0
+    correctCount.value = 0
+    modeOffset.value = Math.floor(Math.random() * MODE_ORDER.length)
+    resetCardState()
   } catch (error) {
     loadError.value = toErrorMessage(error)
   } finally {
@@ -89,56 +215,109 @@ async function loadBatch(): Promise<void> {
   }
 }
 
-function reveal(): void {
-  if (!currentWord.value || isSubmitting.value) return
+function selectOption(wordId: string): void {
+  if (hasAnswered.value || isSubmitting.value) return
+  selectedOption.value = wordId
+}
+
+function checkSpelling(): void {
+  const item = currentItem.value
+  if (!item || spellingChecked.value) return
+  spellingCorrect.value =
+    spellingInput.value.trim().toLowerCase() === item.word.trim().toLowerCase()
+  spellingChecked.value = true
+}
+
+function revealCard(): void {
+  if (!currentItem.value || isSubmitting.value) return
   revealed.value = true
 }
 
-async function submitReview(result: ReviewResult): Promise<void> {
-  const word = currentWord.value
-  if (!word || isSubmitting.value) return
+function playAudio(): void {
+  const item = currentItem.value
+  if (!item) return
+  const audio = audioRef.value
+  if (audio && typeof audio.play === 'function') {
+    try {
+      const played = audio.play()
+      if (played && typeof played.catch === 'function') played.catch(() => undefined)
+      return
+    } catch {
+      // 音频不可播放时退回浏览器朗读。
+    }
+  }
+  if (canSpeak.value) speakEnglishWord(item.word)
+}
+
+async function submitRating(rating: FsrsRating): Promise<void> {
+  const item = currentItem.value
+  if (!item || isSubmitting.value || !hasAnswered.value) return
   isSubmitting.value = true
-  pendingResult.value = result
+  pendingRating.value = rating
   actionError.value = ''
+  const mode = currentMode.value
+  const elapsedMs = Math.max(0, Date.now() - cardStartedAt.value)
+  const correct =
+    mode === 'FLASHCARD' ? rating === 'GOOD' || rating === 'EASY' : selectedCorrect.value
   try {
-    await reviewVocabularyWord(word.wordId, result)
+    await answerVocabularyStudy({ wordId: item.wordId, rating, mode, elapsedMs })
+    answeredCount.value += 1
+    if (correct) correctCount.value += 1
     currentIndex.value += 1
-    revealed.value = false
-    await Promise.all([refreshProgress(), refreshCounts()])
+    resetCardState()
+    await refreshStats()
   } catch (error) {
     actionError.value = toErrorMessage(error)
   } finally {
     isSubmitting.value = false
-    pendingResult.value = null
+    pendingRating.value = null
   }
 }
 
-async function toggleFavorite(): Promise<void> {
-  const word = currentWord.value
-  if (!word || favoritePending.value) return
-  const previous = word.favorited
-  word.favorited = !previous
-  favoritePending.value = true
-  actionError.value = ''
+function openSettings(): void {
+  settingsForm.value = { ...settings.value }
+  settingsError.value = ''
+  settingsOpen.value = true
+}
+
+function closeSettings(): void {
+  if (settingsSaving.value) return
+  settingsOpen.value = false
+}
+
+async function saveSettings(): Promise<void> {
+  settingsSaving.value = true
+  settingsError.value = ''
   try {
-    if (word.favorited) {
-      await addVocabularyFavorite(word.wordId)
-    } else {
-      await removeVocabularyFavorite(word.wordId)
-    }
-    await refreshCounts()
+    const saved = await updateVocabularySettings({
+      newPerDay: Number(settingsForm.value.newPerDay),
+      targetRetention: Number(settingsForm.value.targetRetention),
+    })
+    settings.value = saved
+    settingsForm.value = { ...saved }
+    settingsOpen.value = false
+    await refreshStats()
   } catch (error) {
-    word.favorited = previous
-    actionError.value = toErrorMessage(error)
+    settingsError.value = toErrorMessage(error)
   } finally {
-    favoritePending.value = false
+    settingsSaving.value = false
   }
 }
 
-function speakCurrentWord(): void {
-  const word = currentWord.value
-  if (!word) return
-  speakEnglishWord(word.word)
+function heatmapLevel(count: number): number {
+  if (count <= 0) return 0
+  if (count < 5) return 1
+  if (count < 15) return 2
+  return 3
+}
+
+function topicBarWidth(topic: VocabularyTopicStat): string {
+  if (topic.total <= 0) return '0%'
+  return `${Math.min(100, Math.round((topic.mastered / topic.total) * 100))}%`
+}
+
+function retentionLabel(value: number): string {
+  return `${Math.round(value * 100)}%`
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -146,27 +325,22 @@ function onKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null
   if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
   if (event.code === 'Space' || event.key === ' ') {
-    if (!currentWord.value || isFinished.value) return
+    if (!currentItem.value || isFinished.value) return
     event.preventDefault()
-    if (!revealed.value) reveal()
+    playAudio()
     return
   }
-  if (!revealed.value || !currentWord.value) return
-  if (event.key === '1') {
+  if (!hasAnswered.value || !currentItem.value) return
+  const rating = RATINGS.find((entry) => entry.hint === event.key)
+  if (rating) {
     event.preventDefault()
-    void submitReview('KNOWN')
-  } else if (event.key === '2') {
-    event.preventDefault()
-    void submitReview('UNSURE')
-  } else if (event.key === '3') {
-    event.preventDefault()
-    void submitReview('FORGOT')
+    void submitRating(rating.value)
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  void loadBatch()
+  void loadQueue()
 })
 
 onBeforeUnmount(() => {
@@ -175,470 +349,1043 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="vocab-page">
-    <header class="vocab-page__header">
-      <p class="auth-eyebrow">学员空间</p>
-      <h1 class="auth-title">背单词</h1>
-      <p class="vocab-page__subtitle">每天一组雅思核心词，按记忆规律自动安排复习。</p>
+  <main class="study-page">
+    <header class="study-header">
+      <div>
+        <p class="auth-eyebrow">学员空间</p>
+        <h1 class="auth-title">今日学习</h1>
+      </div>
+      <div class="study-header__actions">
+        <RouterLink
+          class="study-header__link"
+          :to="ROUTES.STUDENT_VOCABULARY_LIBRARY"
+          data-testid="study-library-link"
+        >
+          词库
+        </RouterLink>
+        <button
+          type="button"
+          class="study-header__button"
+          data-testid="study-settings-open"
+          @click="openSettings"
+        >
+          设置
+        </button>
+      </div>
     </header>
 
-    <section class="vocab-stats" aria-label="学习统计" data-testid="vocab-stats">
-      <article class="vocab-stat">
-        <p class="vocab-stat__label">待复习</p>
-        <p class="vocab-stat__value" data-testid="stat-due">{{ progress.dueCount }}</p>
-      </article>
-      <article class="vocab-stat">
-        <p class="vocab-stat__label">今日已背</p>
-        <p class="vocab-stat__value" data-testid="stat-today">
-          {{ progress.todayReviewedCount }}
-        </p>
-      </article>
-      <article class="vocab-stat">
-        <p class="vocab-stat__label">已掌握</p>
-        <p class="vocab-stat__value" data-testid="stat-mastered">{{ progress.masteredCount }}</p>
-      </article>
-      <RouterLink
-        class="vocab-stats__link"
-        :to="ROUTES.STUDENT_VOCABULARY_NOTEBOOK"
-        data-testid="vocab-notebook-link"
+    <section class="study-progress-card" aria-label="今日进度">
+      <div class="study-progress-card__row">
+        <span data-testid="study-progress-text">
+          今日已学 {{ stats.newToday }} / 目标 {{ settings.newPerDay }}
+        </span>
+        <span class="study-progress-card__percent">{{ progressPercent }}%</span>
+      </div>
+      <div
+        class="study-progress-bar"
+        role="progressbar"
+        :aria-valuenow="progressPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
       >
-        已收藏 {{ favoriteCount }} 个 · 生词本 {{ notebookCount }} 个
-      </RouterLink>
+        <span class="study-progress-bar__fill" :style="{ width: `${progressPercent}%` }"></span>
+      </div>
     </section>
 
-    <section class="vocab-stage" aria-label="单词卡">
-      <div v-if="isLoading" class="vocab-state" role="status" data-testid="vocab-loading">
-        正在准备今天的单词…
+    <section class="study-stage" aria-label="学习卡片">
+      <div v-if="isLoading" class="study-state" role="status" data-testid="study-loading">
+        正在准备今天的学习内容…
       </div>
 
       <div
         v-else-if="loadError"
-        class="vocab-state vocab-state--error"
+        class="study-state study-state--error"
         role="alert"
-        data-testid="vocab-error"
+        data-testid="study-error"
       >
-        <p class="vocab-state__text">{{ loadError }}</p>
+        <p class="study-state__text">{{ loadError }}</p>
         <AppButton
           type="button"
           variant="secondary"
-          class="vocab-inline-button"
-          data-testid="vocab-retry"
-          @click="loadBatch"
+          class="study-inline-button"
+          data-testid="study-retry"
+          @click="loadQueue"
         >
           重试
         </AppButton>
       </div>
 
-      <div v-else-if="isFinished" class="vocab-state" data-testid="vocab-finished">
-        <p class="vocab-state__title">今日已背完，明天再来</p>
-        <p class="vocab-state__text">按计划复习，记忆会更牢。</p>
-        <AppButton
-          type="button"
-          class="vocab-inline-button"
-          data-testid="vocab-next-batch"
-          @click="loadBatch"
-        >
-          再来一组
-        </AppButton>
+      <div v-else-if="isFinished" class="study-state" data-testid="study-finished">
+        <p class="study-state__title">今日任务完成，明天再来</p>
+        <p class="study-state__text" data-testid="study-accuracy">
+          今日答对率 {{ accuracyPercent }}%
+        </p>
+        <div class="study-finished__actions">
+          <RouterLink
+            class="study-link-button"
+            :to="ROUTES.STUDENT_VOCABULARY_NOTEBOOK"
+            data-testid="study-notebook-link"
+          >
+            去生词本
+          </RouterLink>
+          <RouterLink
+            class="study-link-button study-link-button--primary"
+            :to="ROUTES.STUDENT_VOCABULARY_LIBRARY"
+            data-testid="study-finished-library-link"
+          >
+            浏览词库
+          </RouterLink>
+        </div>
       </div>
 
-      <template v-else-if="currentWord">
-        <article class="word-card" data-testid="word-card">
-          <div class="word-card__tools">
+      <template v-else-if="currentItem">
+        <article
+          class="study-card"
+          :data-testid="`study-card-${currentMode.toLowerCase()}`"
+          :data-mode="currentMode"
+        >
+          <div class="study-card__meta">
+            <span class="study-card__badge">{{ currentModeLabel }}</span>
+            <span v-if="currentItem.topicLabel" class="study-card__badge study-card__badge--soft">
+              {{ currentItem.topicLabel }}
+            </span>
+            <span v-if="currentItem.cefr" class="study-card__badge study-card__badge--soft">
+              难度 {{ currentItem.cefr }}
+            </span>
+            <span class="study-card__counter" data-testid="study-counter">
+              第 {{ currentIndex + 1 }} / {{ items.length }} 张
+            </span>
+          </div>
+
+          <section
+            v-if="currentMode === 'MEANING_CHOICE'"
+            class="study-prompt"
+            data-testid="study-meaning-choice"
+          >
+            <p class="study-prompt__label">看中文释义，选出对应的单词</p>
+            <p class="study-prompt__meaning" data-testid="study-meaning-cn">
+              {{ currentItem.meaningCn }}
+            </p>
+            <div class="study-options">
+              <button
+                v-for="option in choiceOptions"
+                :key="option.wordId"
+                type="button"
+                class="study-option"
+                :class="{
+                  'study-option--selected': selectedOption === option.wordId,
+                  'study-option--correct': hasAnswered && option.wordId === currentItem.wordId,
+                  'study-option--wrong':
+                    hasAnswered &&
+                    selectedOption === option.wordId &&
+                    option.wordId !== currentItem.wordId,
+                }"
+                :aria-pressed="selectedOption === option.wordId ? 'true' : 'false'"
+                :disabled="hasAnswered"
+                :data-testid="`study-choice-${option.wordId}`"
+                @click="selectOption(option.wordId)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+          </section>
+
+          <section
+            v-else-if="currentMode === 'LISTEN_CHOICE'"
+            class="study-prompt"
+            data-testid="study-listen-choice"
+          >
+            <p class="study-prompt__label">听发音，选出你听到的单词</p>
             <button
               type="button"
-              class="word-card__tool"
-              :class="{ 'word-card__tool--active': currentWord.favorited }"
-              :aria-pressed="currentWord.favorited ? 'true' : 'false'"
-              :aria-label="currentWord.favorited ? '取消收藏这个单词' : '收藏这个单词'"
-              :disabled="favoritePending"
-              data-testid="favorite-toggle"
-              @click="toggleFavorite"
-            >
-              <span aria-hidden="true">{{ currentWord.favorited ? '★' : '☆' }}</span>
-              {{ currentWord.favorited ? '已收藏' : '收藏' }}
-            </button>
-            <button
-              v-if="canSpeak"
-              type="button"
-              class="word-card__tool"
-              :aria-label="`朗读单词 ${currentWord.word}`"
-              data-testid="speak-button"
-              @click="speakCurrentWord"
+              class="study-speak"
+              aria-label="播放单词发音"
+              data-testid="study-speak"
+              @click="playAudio"
             >
               <span aria-hidden="true">🔊</span>
-              朗读
+              播放发音
             </button>
-          </div>
-          <p class="word-card__word" data-testid="word-text">{{ currentWord.word }}</p>
-          <p v-if="currentWord.phonetic" class="word-card__phonetic" data-testid="word-phonetic">
-            {{ currentWord.phonetic }}
-          </p>
-          <p v-if="currentWord.partOfSpeech" class="word-card__pos" data-testid="word-pos">
-            {{ currentWord.partOfSpeech }}
-          </p>
-
-          <div v-if="!revealed" class="word-card__actions">
-            <AppButton
-              type="button"
-              class="vocab-inline-button"
-              data-testid="reveal-button"
-              @click="reveal"
-            >
-              显示释义
-            </AppButton>
-            <p class="word-card__hint">按空格键也可以显示释义</p>
-          </div>
-
-          <div v-else class="word-card__details" data-testid="word-details">
-            <p class="word-card__meaning-cn" data-testid="word-meaning-cn">
-              {{ currentWord.meaningCn }}
-            </p>
-            <p
-              v-if="currentWord.meaningEn"
-              class="word-card__meaning-en"
-              data-testid="word-meaning-en"
-            >
-              {{ currentWord.meaningEn }}
-            </p>
-            <div v-if="currentWord.exampleSentence" class="word-card__example">
-              <p class="word-card__example-sentence" data-testid="word-example">
-                {{ currentWord.exampleSentence }}
-              </p>
-              <p
-                v-if="currentWord.exampleTranslation"
-                class="word-card__example-translation"
-                data-testid="word-example-translation"
+            <audio ref="audioRef" :src="currentAudioUrl" preload="none"></audio>
+            <div class="study-options">
+              <button
+                v-for="option in choiceOptions"
+                :key="option.wordId"
+                type="button"
+                class="study-option"
+                :class="{
+                  'study-option--selected': selectedOption === option.wordId,
+                  'study-option--correct': hasAnswered && option.wordId === currentItem.wordId,
+                  'study-option--wrong':
+                    hasAnswered &&
+                    selectedOption === option.wordId &&
+                    option.wordId !== currentItem.wordId,
+                }"
+                :aria-pressed="selectedOption === option.wordId ? 'true' : 'false'"
+                :disabled="hasAnswered"
+                :data-testid="`study-choice-${option.wordId}`"
+                @click="selectOption(option.wordId)"
               >
-                {{ currentWord.exampleTranslation }}
+                {{ option.label }}
+              </button>
+            </div>
+          </section>
+
+          <section
+            v-else-if="currentMode === 'SPELLING'"
+            class="study-prompt"
+            data-testid="study-spelling"
+          >
+            <p class="study-prompt__label">根据中文释义和首字母拼写单词</p>
+            <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
+            <p class="study-prompt__hint" data-testid="study-spelling-hint">{{ spellingHint }}</p>
+            <form class="study-spelling-form" @submit.prevent="checkSpelling">
+              <input
+                v-model="spellingInput"
+                type="text"
+                class="study-input"
+                :disabled="spellingChecked"
+                placeholder="输入完整单词"
+                aria-label="输入完整单词"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                data-testid="study-spelling-input"
+              />
+              <AppButton
+                type="submit"
+                class="study-inline-button"
+                :disabled="spellingChecked || !spellingInput.trim()"
+                data-testid="study-check-spelling"
+              >
+                检查
+              </AppButton>
+            </form>
+          </section>
+
+          <section v-else class="study-prompt" data-testid="study-flashcard">
+            <p class="study-prompt__label">先回忆，再翻面查看</p>
+            <p class="study-card__word" data-testid="study-word">{{ currentItem.word }}</p>
+            <p v-if="currentItem.phoneticUs || currentItem.phoneticUk" class="study-card__phonetic">
+              {{ currentItem.phoneticUs || currentItem.phoneticUk }}
+            </p>
+            <button
+              v-if="hasAudio(currentItem)"
+              type="button"
+              class="study-speak"
+              aria-label="播放单词发音"
+              data-testid="study-speak"
+              @click="playAudio"
+            >
+              <span aria-hidden="true">🔊</span>
+              播放发音
+            </button>
+            <div v-if="!revealed" class="study-card__actions">
+              <AppButton
+                type="button"
+                class="study-inline-button"
+                data-testid="study-reveal"
+                @click="revealCard"
+              >
+                翻面查看释义
+              </AppButton>
+            </div>
+            <div v-else class="study-flashcard-back" data-testid="study-flashcard-back">
+              <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
+              <p v-if="currentItem.meaningEn" class="study-card__sub">
+                {{ currentItem.meaningEn }}
+              </p>
+              <p v-if="currentItem.collocation" class="study-card__collocation">
+                搭配：{{ currentItem.collocation }}
+              </p>
+              <p v-if="currentItem.exampleSentence" class="study-card__example">
+                {{ currentItem.exampleSentence }}
+              </p>
+              <p v-if="currentItem.exampleTranslation" class="study-card__example-cn">
+                {{ currentItem.exampleTranslation }}
               </p>
             </div>
+          </section>
 
-            <div class="word-card__rate">
+          <div
+            v-if="hasAnswered && currentMode !== 'FLASHCARD'"
+            class="study-feedback"
+            :class="{
+              'study-feedback--correct': selectedCorrect,
+              'study-feedback--wrong': !selectedCorrect,
+            }"
+            data-testid="study-feedback"
+          >
+            <p class="study-feedback__result">{{ selectedCorrect ? '答对了' : '答错了' }}</p>
+            <p class="study-feedback__meaning">
+              {{ currentItem.word }} · {{ currentItem.meaningCn }}
+            </p>
+            <p v-if="currentItem.exampleSentence" class="study-feedback__example">
+              {{ currentItem.exampleSentence }}
+            </p>
+            <p v-if="currentItem.exampleTranslation" class="study-feedback__example-cn">
+              {{ currentItem.exampleTranslation }}
+            </p>
+          </div>
+
+          <div v-if="hasAnswered" class="study-ratings" data-testid="study-ratings">
+            <p class="study-ratings__label">你记得怎么样？选完自动进入下一张</p>
+            <div class="study-ratings__buttons">
               <AppButton
+                v-for="rating in RATINGS"
+                :key="rating.value"
                 type="button"
-                data-testid="review-known"
-                :loading="pendingResult === 'KNOWN'"
+                :variant="rating.value === 'GOOD' ? 'primary' : 'secondary'"
+                class="study-rating-button"
+                :loading="pendingRating === rating.value"
                 :disabled="isSubmitting"
-                @click="submitReview('KNOWN')"
+                :data-testid="`rating-${rating.value}`"
+                @click="submitRating(rating.value)"
               >
-                认识<span class="word-card__key" aria-hidden="true">1</span>
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="secondary"
-                data-testid="review-unsure"
-                :loading="pendingResult === 'UNSURE'"
-                :disabled="isSubmitting"
-                @click="submitReview('UNSURE')"
-              >
-                不确定<span class="word-card__key" aria-hidden="true">2</span>
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="secondary"
-                data-testid="review-forgot"
-                :loading="pendingResult === 'FORGOT'"
-                :disabled="isSubmitting"
-                @click="submitReview('FORGOT')"
-              >
-                忘了<span class="word-card__key" aria-hidden="true">3</span>
+                <span>{{ rating.label }}</span>
+                <span class="study-rating__key" aria-hidden="true">{{ rating.hint }}</span>
               </AppButton>
             </div>
           </div>
         </article>
+
         <p
           v-if="actionError"
-          class="form-alert vocab-action-error"
+          class="form-alert study-action-error"
           role="alert"
-          data-testid="vocab-action-error"
+          data-testid="study-action-error"
         >
           {{ actionError }}
         </p>
       </template>
     </section>
 
-    <p
-      v-if="!isLoading && !loadError && !isFinished"
-      class="vocab-progress"
-      data-testid="vocab-progress"
+    <section class="study-stats" aria-label="学习统计" data-testid="vocab-stats">
+      <div class="study-stat-grid">
+        <article class="study-stat">
+          <p class="study-stat__label">已学</p>
+          <p class="study-stat__value" data-testid="stat-learned">{{ stats.learned }}</p>
+        </article>
+        <article class="study-stat">
+          <p class="study-stat__label">已掌握</p>
+          <p class="study-stat__value" data-testid="stat-mastered">{{ stats.mastered }}</p>
+        </article>
+        <article class="study-stat">
+          <p class="study-stat__label">今日到期</p>
+          <p class="study-stat__value" data-testid="stat-due">{{ stats.dueToday }}</p>
+        </article>
+        <article class="study-stat">
+          <p class="study-stat__label">连续天数</p>
+          <p class="study-stat__value" data-testid="stat-streak">{{ stats.streakDays }}</p>
+        </article>
+      </div>
+
+      <div class="study-panel" data-testid="stats-heatmap">
+        <h2 class="study-panel__title">近 30 天学习记录</h2>
+        <div class="heatmap">
+          <span
+            v-for="day in stats.heatmap"
+            :key="day.date"
+            class="heatmap__cell"
+            :class="`heatmap__cell--${heatmapLevel(day.count)}`"
+            :title="`${day.date}：${day.count} 个`"
+          ></span>
+        </div>
+      </div>
+
+      <div class="study-panel" data-testid="stats-topic-bars">
+        <h2 class="study-panel__title">话题掌握情况</h2>
+        <ul class="topic-bars">
+          <li v-for="topic in stats.byTopic" :key="topic.topic" class="topic-bars__item">
+            <span class="topic-bars__label">{{ topic.label }}</span>
+            <span class="topic-bars__track">
+              <span class="topic-bars__fill" :style="{ width: topicBarWidth(topic) }"></span>
+            </span>
+            <span class="topic-bars__value">{{ topic.mastered }} / {{ topic.total }}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <div
+      v-if="settingsOpen"
+      class="study-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="study-settings-title"
+      data-testid="study-settings-dialog"
     >
-      第 {{ currentIndex + 1 }} / {{ totalCount }}
-    </p>
+      <div class="study-modal__backdrop" @click="closeSettings"></div>
+      <form
+        class="study-modal__panel"
+        data-testid="study-settings-form"
+        @submit.prevent="saveSettings"
+      >
+        <h2 id="study-settings-title" class="study-modal__title">学习设置</h2>
+        <label class="study-field">
+          <span>每日新词数量（5–100）</span>
+          <input
+            v-model.number="settingsForm.newPerDay"
+            type="number"
+            min="5"
+            max="100"
+            class="study-input"
+            data-testid="study-settings-new-per-day"
+          />
+        </label>
+        <label class="study-field">
+          <span>目标记忆率</span>
+          <select
+            v-model.number="settingsForm.targetRetention"
+            class="study-input"
+            data-testid="study-settings-retention"
+          >
+            <option v-for="option in RETENTION_OPTIONS" :key="option" :value="option">
+              {{ retentionLabel(option) }}
+            </option>
+          </select>
+        </label>
+        <p v-if="settingsError" class="form-alert" role="alert">{{ settingsError }}</p>
+        <div class="study-modal__actions">
+          <AppButton
+            type="button"
+            variant="secondary"
+            :disabled="settingsSaving"
+            @click="closeSettings"
+          >
+            取消
+          </AppButton>
+          <AppButton type="submit" :loading="settingsSaving" data-testid="study-settings-save">
+            保存
+          </AppButton>
+        </div>
+      </form>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.vocab-page {
+.study-page {
   display: grid;
-  gap: 1.25rem;
-  width: min(100%, 56rem);
+  gap: var(--space-5);
+  width: min(100%, 60rem);
   margin: 0 auto;
   padding: clamp(1rem, 4vw, 2.5rem);
 }
 
-.vocab-page__header {
+.study-header {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.study-header__actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.study-header__link,
+.study-header__button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.9rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.study-header__link:hover,
+.study-header__button:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.study-progress-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.study-progress-card__row {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.study-progress-bar {
+  height: 0.5rem;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border-radius: 999px;
+}
+
+.study-progress-bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+
+.study-stage {
+  display: grid;
+  gap: var(--space-4);
+  min-height: 22rem;
+  place-items: center;
+}
+
+.study-state {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  width: min(100%, 32rem);
+  padding: var(--space-7) var(--space-6);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
   text-align: center;
 }
 
-.vocab-page__subtitle {
-  margin: 0.5rem 0 0;
-  color: var(--color-text-muted);
-  font-size: 0.94rem;
+.study-state--error {
+  color: var(--color-danger);
+  border-color: var(--color-danger-border);
 }
 
-.vocab-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.9rem;
+.study-state__title {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 1.3rem;
+  font-weight: 700;
 }
 
-.vocab-stats__link {
-  grid-column: 1 / -1;
-  justify-self: center;
-  color: var(--color-primary);
+.study-state__text {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.study-finished__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: center;
+}
+
+.study-link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem 1.3rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
   font-size: 0.92rem;
   font-weight: 600;
   text-decoration: none;
 }
 
-.vocab-stats__link:hover {
-  text-decoration: underline;
+.study-link-button--primary {
+  color: var(--color-surface);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
-.vocab-stat {
-  padding: 1rem;
+.study-link-button:hover {
+  border-color: var(--color-primary);
+}
+
+.study-card {
+  display: grid;
+  gap: var(--space-4);
+  width: min(100%, 40rem);
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.study-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.study-card__badge {
+  padding: 0.15rem 0.55rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.study-card__badge--soft {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.study-card__counter {
+  margin-left: auto;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.study-prompt {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  text-align: center;
+}
+
+.study-prompt__label {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.study-prompt__meaning {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.study-prompt__hint {
+  margin: 0;
+  color: var(--color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+}
+
+.study-options {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.study-option {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-option:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-primary);
+}
+
+.study-option--selected {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.study-option--correct {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+}
+
+.study-option--wrong {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+}
+
+.study-option:disabled {
+  cursor: default;
+}
+
+.study-speak {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 0.75rem 1.4rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.study-speak:hover {
+  background: var(--color-surface-muted);
+}
+
+.study-spelling-form {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.study-input {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 1rem;
+}
+
+.study-input:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.study-inline-button {
+  width: auto;
+  padding: 0.6rem 1.2rem;
+  white-space: nowrap;
+}
+
+.study-card__word {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 2.8rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.study-card__phonetic {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 1rem;
+}
+
+.study-card__sub {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.94rem;
+}
+
+.study-card__collocation {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.study-card__example {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.study-card__example-cn {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.study-card__actions {
+  display: grid;
+  justify-items: center;
+  margin-top: var(--space-2);
+}
+
+.study-flashcard-back {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-4);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.study-feedback {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.study-feedback--correct {
+  background: var(--color-success-soft);
+  border-color: var(--color-success-border);
+}
+
+.study-feedback--wrong {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-border);
+}
+
+.study-feedback__result {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.study-feedback--correct .study-feedback__result {
+  color: var(--color-success);
+}
+
+.study-feedback--wrong .study-feedback__result {
+  color: var(--color-danger);
+}
+
+.study-feedback__meaning {
+  margin: 0;
+  font-weight: 600;
+}
+
+.study-feedback__example {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.study-feedback__example-cn {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.study-ratings {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.study-ratings__label {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.study-ratings__buttons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.study-rating__key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin-left: 0.3rem;
+  padding: 0 0.2rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-subtle);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.study-action-error {
+  width: min(100%, 40rem);
+}
+
+.study-stats {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.study-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.study-stat {
+  padding: var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   text-align: center;
 }
 
-.vocab-stat__label {
+.study-stat__label {
   margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.vocab-stat__value {
-  margin: 0.35rem 0 0;
-  color: var(--color-primary);
-  font-size: 1.7rem;
-  font-weight: 700;
-}
-
-.vocab-stage {
-  display: grid;
-  min-height: 22rem;
-  place-items: center;
-}
-
-.vocab-state {
-  display: grid;
-  gap: 0.9rem;
-  justify-items: center;
-  width: min(100%, 30rem);
-  padding: 2rem 1.5rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-.vocab-state--error {
-  border-color: var(--color-danger-border);
-  color: var(--color-danger);
-}
-
-.vocab-state__title {
-  margin: 0;
-  color: var(--color-success);
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.vocab-state__text {
-  margin: 0;
-  line-height: 1.6;
-}
-
-.vocab-inline-button {
-  width: auto;
-  padding: 0.55rem 1.4rem;
-}
-
-.word-card {
-  position: relative;
-  display: grid;
-  gap: 0.65rem;
-  justify-items: center;
-  width: min(100%, 36rem);
-  padding: clamp(1.5rem, 4vw, 2.5rem);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  text-align: center;
-}
-
-.word-card__tools {
-  position: absolute;
-  top: 0.9rem;
-  right: 0.9rem;
-  display: flex;
-  gap: 0.4rem;
-}
-
-.word-card__tool {
-  display: inline-flex;
-  gap: 0.3rem;
-  align-items: center;
-  padding: 0.35rem 0.7rem;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
   font-size: 0.82rem;
   font-weight: 600;
-  cursor: pointer;
 }
 
-.word-card__tool:hover:not(:disabled) {
-  background: var(--color-surface-muted);
-  border-color: var(--color-primary);
+.study-stat__value {
+  margin: 0.35rem 0 0;
   color: var(--color-primary);
-}
-
-.word-card__tool:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
-}
-
-.word-card__tool--active {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.vocab-action-error {
-  width: min(100%, 36rem);
-}
-
-.word-card__word {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 3rem);
+  font-size: 1.6rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
-.word-card__phonetic {
+.study-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.study-panel__title {
   margin: 0;
-  color: var(--color-text-subtle);
   font-size: 1rem;
 }
 
-.word-card__pos {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.word-card__actions {
+.heatmap {
   display: grid;
-  gap: 0.6rem;
-  justify-items: center;
-  margin-top: 0.75rem;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  gap: 0.3rem;
 }
 
-.word-card__hint {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.82rem;
-}
-
-.word-card__details {
-  display: grid;
-  gap: 0.85rem;
-  width: 100%;
-  margin-top: 0.5rem;
-}
-
-.word-card__meaning-cn {
-  margin: 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-}
-
-.word-card__meaning-en {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.94rem;
-}
-
-.word-card__example {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.85rem 1rem;
+.heatmap__cell {
+  aspect-ratio: 1;
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  text-align: left;
+  border-radius: 0.25rem;
 }
 
-.word-card__example-sentence {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.6;
+.heatmap__cell--1 {
+  background: var(--color-primary-soft);
+  border-color: var(--color-border-strong);
 }
 
-.word-card__example-translation {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  line-height: 1.6;
+.heatmap__cell--2 {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  opacity: 0.65;
 }
 
-.word-card__rate {
+.heatmap__cell--3 {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.topic-bars {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-top: 0.35rem;
-}
-
-.word-card__key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 1.3rem;
-  height: 1.3rem;
-  margin-left: 0.35rem;
-  padding: 0 0.25rem;
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  color: var(--color-text-subtle);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.vocab-progress {
+  gap: var(--space-2);
   margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.topic-bars__item {
+  display: grid;
+  grid-template-columns: 4rem 1fr 4rem;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.topic-bars__label {
+  color: var(--color-text-muted);
   font-weight: 600;
+}
+
+.topic-bars__track {
+  height: 0.5rem;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border-radius: 999px;
+}
+
+.topic-bars__fill {
+  display: block;
+  height: 100%;
+  background: var(--color-success);
+  border-radius: 999px;
+}
+
+.topic-bars__value {
+  color: var(--color-text-subtle);
   text-align: right;
 }
 
-@media (max-width: 640px) {
-  .vocab-stats {
-    grid-template-columns: minmax(0, 1fr);
+.study-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+
+.study-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--color-backdrop);
+}
+
+.study-modal__panel {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  width: min(100%, 24rem);
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.study-modal__title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.study-field {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.study-modal__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 720px) {
+  .study-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .word-card__rate {
-    grid-template-columns: minmax(0, 1fr);
+  .study-ratings__buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .heatmap {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+
+  .study-header {
+    flex-direction: column;
   }
 }
 </style>

@@ -199,6 +199,26 @@ describe('学习目标页 GoalsView', () => {
     expect(wrapper.get('[data-testid="goals-saved"]').text()).toBe('已保存')
   })
 
+  it('考试日期选到今天之前会被拦下，不会提交给服务端', async () => {
+    const { putBodies } = setupGoalsFetch({ goals: makeGoals() })
+    const wrapper = await mountGoals()
+
+    await wrapper.get('[data-testid="goal-exam-date"]').setValue(formatLocalDate(-1))
+    await wrapper.get('[data-testid="goals-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(putBodies).toHaveLength(0)
+    expect(wrapper.text()).toContain('考试日期不能早于今天，请选择今天或之后的日期')
+  })
+
+  it('考试日期输入框的最早可选日期是今天', async () => {
+    setupGoalsFetch({ goals: makeGoals() })
+    const wrapper = await mountGoals()
+
+    const input = wrapper.get('[data-testid="goal-exam-date"]').element as HTMLInputElement
+    expect(input.min).toBe(formatLocalDate(0))
+  })
+
   it('服务端字段校验失败时展示中文原因且不暴露英文提示', async () => {
     setupGoalsFetch({
       goals: makeGoals(),

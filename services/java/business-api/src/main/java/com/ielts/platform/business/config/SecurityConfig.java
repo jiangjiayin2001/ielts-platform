@@ -134,6 +134,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REGISTER).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_LOGIN).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REFRESH).permitAll()
+                        // 素材文件只读访问：音频/图片需要被 <audio>/<img> 直接加载，不经过 Bearer 头。
+                        .requestMatchers(HttpMethod.GET, SecurityPaths.MEDIA_PREFIX).permitAll()
+                        // 运维端与业务管理端互斥：/api/v1/ops/** 只给 OPS，必须写在 ADMIN 规则之前。
+                        .requestMatchers(SecurityPaths.OPS_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.OPS))
                         // Administrator question-bank management: exact ADMIN-only prefix.
                         .requestMatchers(SecurityPaths.ADMIN_PRACTICE)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
@@ -142,6 +147,9 @@ public class SecurityConfig {
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Administrator vocabulary management: exact ADMIN-only prefix.
                         .requestMatchers(SecurityPaths.ADMIN_VOCABULARY)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator asset uploads and library: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_ASSETS)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Equivalent to hasRole("ADMIN") without repeating the role name literal.
                         .requestMatchers(SecurityPaths.ADMIN_PREFIX)

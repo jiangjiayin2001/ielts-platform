@@ -1,15 +1,17 @@
 import { ROUTES } from './routes'
 
-export const USER_ROLES = ['STUDENT', 'ADMIN'] as const
+export const USER_ROLES = ['STUDENT', 'ADMIN', 'OPS'] as const
 
 export type UserRole = (typeof USER_ROLES)[number]
 
 export const ROLE_STUDENT: UserRole = 'STUDENT'
 export const ROLE_ADMIN: UserRole = 'ADMIN'
+export const ROLE_OPS: UserRole = 'OPS'
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   [ROLE_STUDENT]: '学员',
   [ROLE_ADMIN]: '管理员',
+  [ROLE_OPS]: '运维',
 }
 
 export const LOCALES = ['zh-CN', 'en-US'] as const
@@ -51,8 +53,14 @@ export function isStudentRole(role: unknown): boolean {
   return role === ROLE_STUDENT
 }
 
+export function isOpsRole(role: unknown): boolean {
+  return role === ROLE_OPS
+}
+
 export function homePathForRole(role: unknown): string {
-  return isAdminRole(role) ? ROUTES.ADMIN_HOME : ROUTES.STUDENT_HOME
+  if (isOpsRole(role)) return ROUTES.OPS_HOME
+  if (isAdminRole(role)) return ROUTES.ADMIN_HOME
+  return ROUTES.STUDENT_HOME
 }
 
 export function roleLabel(role: unknown): string {

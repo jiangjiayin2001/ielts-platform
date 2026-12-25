@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
-import { getPaperResult, getPaperSession } from '../api/papers'
+import { getPaperResult, getPaperSession, listPapers } from '../api/papers'
 import type {
   PaperPart,
   PaperResultData,
@@ -54,7 +54,7 @@ const result = ref<PaperResultData | null>(null)
 const sessionData = ref<PaperSessionData | null>(null)
 const isLoading = ref(true)
 const loadError = ref('')
-const missingSession = ref(false)
+const noAttempt = ref(false)
 const currentNumber = ref(1)
 const showAnswers = ref(true)
 const replayAudioUrl = ref('')
@@ -266,24 +266,49 @@ function firstQuestionNumber(data: PaperResultData): number {
   return numbers[0] ?? 1
 }
 
+/**
+ * 解析本次要展示的作答记录：URL 带 sessionId 时直接用；否则去试卷列表取这张卷该科目最近一次
+ * 已提交的记录（详情页也因此可以脱离本地存储独立打开）。
+ */
+async function resolveSessionId(): Promise<string> {
+  if (sessionId.value) return sessionId.value
+  if (!paperId.value) return ''
+  try {
+    const papers = await listPapers()
+    const paper = papers.find((item) => item.id === paperId.value)
+    if (!paper) return ''
+    const skills = paper.skills ?? []
+    const preferred = skillParam.value ? skills.filter((s) => s.skill === skillParam.value) : skills
+    const candidates = [...preferred, ...skills.filter((s) => !preferred.includes(s))]
+    const hit = candidates.find((summary) => Boolean(summary.lastResult?.sessionId))
+    return hit?.lastResult?.sessionId ?? ''
+  } catch {
+    return ''
+  }
+}
+
 async function loadResult(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
-  missingSession.value = false
+  noAttempt.value = false
   replayAudioUrl.value = ''
-  if (!sessionId.value) {
+  const targetSessionId = await resolveSessionId()
+  if (!targetSessionId) {
     result.value = null
     sessionData.value = null
-    missingSession.value = true
+    noAttempt.value = true
     isLoading.value = false
     return
   }
+  if (!sessionId.value) {
+    void router.replace({ query: { ...route.query, sessionId: targetSessionId } })
+  }
   try {
-    const data = await getPaperResult(sessionId.value)
+    const data = await getPaperResult(targetSessionId)
     result.value = data
     currentNumber.value = firstQuestionNumber(data)
     try {
-      sessionData.value = await getPaperSession(sessionId.value)
+      sessionData.value = await getPaperSession(targetSessionId)
     } catch {
       sessionData.value = null
     }
@@ -403,15 +428,26 @@ onMounted(() => {
     </section>
 
     <section
-      v-else-if="missingSession"
-      class="paper-result__state paper-result__state--error"
-      role="alert"
-      data-testid="result-missing-session"
+      v-else-if="noAttempt"
+      class="paper-result__state"
+      role="status"
+      data-testid="result-no-attempt"
     >
-      <p>{{ PAPER_EXAM_TEXT.resultMissingSession }}</p>
-      <RouterLink class="paper-result__link" :to="ROUTES.STUDENT_PRACTICE">
-        {{ PAPER_EXAM_TEXT.backToCenter }}
-      </RouterLink>
+      <p>{{ PAPER_EXAM_TEXT.resultNoAttempt }}</p>
+      <p class="paper-result__state-hint">{{ PAPER_EXAM_TEXT.resultNoAttemptHint }}</p>
+      <div class="paper-result__state-actions">
+        <AppButton
+          type="button"
+          class="paper-result__retry"
+          data-testid="result-start-practice"
+          @click="retryPractice"
+        >
+          {{ PAPER_EXAM_TEXT.startThisPaper }}
+        </AppButton>
+        <RouterLink class="paper-result__link" :to="ROUTES.STUDENT_PRACTICE">
+          {{ PAPER_EXAM_TEXT.backToCenter }}
+        </RouterLink>
+      </div>
     </section>
 
     <section
@@ -755,6 +791,21 @@ onMounted(() => {
 
 .paper-result__state--error {
   color: var(--color-danger);
+}
+
+.paper-result__state-hint {
+  margin: 0;
+  max-width: 34rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.paper-result__state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
 }
 
 .paper-result__retry {

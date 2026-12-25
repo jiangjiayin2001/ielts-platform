@@ -95,4 +95,58 @@ public interface AdminPaperMapper {
             @Param("answerJson") String answerJson,
             @Param("explanationJson") String explanationJson,
             @Param("createdAt") Instant createdAt);
+
+    int updatePartQuestion(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId,
+            @Param("number") Integer number,
+            @Param("seq") int seq,
+            @Param("type") String type,
+            @Param("contentJson") String contentJson,
+            @Param("answerJson") String answerJson,
+            @Param("explanationJson") String explanationJson);
+
+    int deletePartQuestion(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId);
+
+    int updatePartQuestionPosition(
+            @Param("questionSetId") String questionSetId,
+            @Param("questionId") String questionId,
+            @Param("number") Integer number,
+            @Param("seq") int seq);
+
+    List<PaperQuestionRow> selectBankQuestions(@Param("questionIds") List<String> questionIds);
+
+    int insertStandaloneQuestionSet(
+            @Param("id") String id,
+            @Param("title") String title,
+            @Param("skill") String skill,
+            @Param("level") String level,
+            @Param("audioUrl") String audioUrl,
+            @Param("instructions") String instructions,
+            @Param("passageText") String passageText,
+            @Param("durationSeconds") Integer durationSeconds,
+            @Param("scene") String scene,
+            @Param("sourceLabel") String sourceLabel,
+            @Param("contentVersion") int contentVersion,
+            @Param("licenseStatus") String licenseStatus,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt);
+
+    int deletePart(
+            @Param("paperId") String paperId,
+            @Param("partId") String partId);
+
+    int shiftPartOrdersUp(
+            @Param("paperId") String paperId,
+            @Param("skill") String skill,
+            @Param("deletedPartOrder") int deletedPartOrder,
+            @Param("offset") int offset);
+
+    int shiftPartOrdersDown(
+            @Param("paperId") String paperId,
+            @Param("skill") String skill,
+            @Param("deletedPartOrder") int deletedPartOrder,
+            @Param("offset") int offset);
 }

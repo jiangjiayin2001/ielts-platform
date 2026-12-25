@@ -1,7 +1,13 @@
 import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 
 import { ROUTES } from '../constants/routes'
-import { homePathForRole, ROLE_ADMIN, ROLE_STUDENT, type UserRole } from '../constants/roles'
+import {
+  homePathForRole,
+  ROLE_ADMIN,
+  ROLE_OPS,
+  ROLE_STUDENT,
+  type UserRole,
+} from '../constants/roles'
 import { useAuthStore } from '../stores/auth'
 
 declare module 'vue-router' {
@@ -10,6 +16,7 @@ declare module 'vue-router' {
     requiresRole?: UserRole
     guestOnly?: boolean
     immersive?: boolean
+    title?: string
   }
 }
 
@@ -30,6 +37,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'register',
     component: () => import('../views/RegisterView.vue'),
     meta: { guestOnly: true },
+  },
+  {
+    path: ROUTES.CHANGE_PASSWORD,
+    name: 'change-password',
+    component: () => import('../views/ChangePasswordView.vue'),
+    meta: { requiresAuth: true, title: '修改密码' },
   },
   {
     path: ROUTES.STUDENT_HOME,
@@ -89,6 +102,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
   },
   {
+    path: ROUTES.STUDENT_VOCABULARY_LIBRARY,
+    name: 'student-vocabulary-library',
+    component: () => import('../views/VocabularyLibraryView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_STUDENT },
+  },
+  {
     path: ROUTES.STUDENT_VOCABULARY_NOTEBOOK,
     name: 'student-vocabulary-notebook',
     component: () => import('../views/VocabularyNotebookView.vue'),
@@ -111,6 +130,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'admin-home',
     component: () => import('../views/AdminHomeView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.ADMIN_ACCOUNTS,
+    name: 'admin-accounts',
+    component: () => import('../views/admin/AccountListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN, title: '账号管理' },
   },
   {
     path: ROUTES.ADMIN_STUDENTS,
@@ -136,9 +161,7 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: ROUTES.ADMIN_PAPERS,
-    name: 'admin-papers',
-    component: () => import('../views/admin/AdminPaperListView.vue'),
-    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+    redirect: { path: ROUTES.ADMIN_CONTENT, query: { tab: 'papers' } },
   },
   {
     path: ROUTES.ADMIN_PAPER_DETAIL,
@@ -148,8 +171,12 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: ROUTES.ADMIN_QUESTION_SETS,
-    name: 'admin-question-sets',
-    component: () => import('../views/admin/AdminQuestionSetListView.vue'),
+    redirect: { path: ROUTES.ADMIN_CONTENT, query: { tab: 'bank' } },
+  },
+  {
+    path: ROUTES.ADMIN_CONTENT,
+    name: 'admin-content',
+    component: () => import('../views/admin/AdminContentView.vue'),
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {
@@ -159,10 +186,39 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
   },
   {
-    // 接口文档公开可读：契约里本来就写明了鉴权方式，前端不需要再拦。
-    path: ROUTES.API_DOCS,
-    name: 'api-docs',
+    path: ROUTES.ADMIN_ASSETS,
+    name: 'admin-assets',
+    component: () => import('../views/admin/AdminAssetListView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_ADMIN },
+  },
+  {
+    path: ROUTES.OPS_HOME,
+    name: 'ops-overview',
+    component: () => import('../views/ops/OpsOverviewView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
+    path: ROUTES.OPS_EVENTS,
+    name: 'ops-events',
+    component: () => import('../views/ops/OpsEventsView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
+    path: ROUTES.OPS_HEALTH,
+    name: 'ops-health',
+    component: () => import('../views/ops/HealthView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
+    path: ROUTES.OPS_API_DOCS,
+    name: 'ops-api-docs',
     component: () => import('../views/ApiDocsView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
+    // 旧地址 /docs 统一重定向到运维端接口文档页，文档从此必须登录且为运维角色。
+    path: ROUTES.API_DOCS,
+    redirect: ROUTES.OPS_API_DOCS,
   },
   {
     path: ROUTES.FORBIDDEN,
@@ -188,15 +244,27 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     const auth = useAuthStore()
 
     if (to.meta.guestOnly) {
-      return auth.isAuthenticated ? { path: homePathForRole(auth.role) } : true
+      if (!auth.isAuthenticated) return true
+      if (auth.mustChangePassword) return { path: ROUTES.CHANGE_PASSWORD }
+      return { path: homePathForRole(auth.role) }
+    }
+
+    // 页面刷新后 accessToken 仅存内存，需凭 localStorage 中的 refreshToken 还原会话。
+    if (to.meta.requiresAuth && !auth.isAuthenticated) {
+      await auth.restoreSession()
+    }
+
+    // 强制改密优先于角色判断：除改密页与登录页外，任何路由都先回到 /change-password。
+    if (
+      auth.isAuthenticated &&
+      auth.mustChangePassword &&
+      to.path !== ROUTES.CHANGE_PASSWORD &&
+      to.path !== ROUTES.LOGIN
+    ) {
+      return { path: ROUTES.CHANGE_PASSWORD }
     }
 
     if (!to.meta.requiresAuth) return true
-
-    // 页面刷新后 accessToken 仅存内存，需凭 localStorage 中的 refreshToken 还原会话。
-    if (!auth.isAuthenticated) {
-      await auth.restoreSession()
-    }
 
     if (!auth.isAuthenticated) {
       return { path: ROUTES.LOGIN, query: { redirect: to.fullPath } }

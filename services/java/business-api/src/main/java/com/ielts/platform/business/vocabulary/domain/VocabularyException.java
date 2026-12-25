@@ -28,6 +28,20 @@ public final class VocabularyException extends RuntimeException {
                 VocabularyErrorCodes.MESSAGE_WORD_NOT_FOUND, List.of());
     }
 
+    /** Study endpoints use the dedicated {@code VOCABULARY_WORD_NOT_FOUND} code (T57). */
+    public static VocabularyException studyWordNotFound() {
+        return new VocabularyException(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.STUDY_WORD_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_WORD_NOT_FOUND, List.of());
+    }
+
+    /** Invalid rating or study mode on the study answer endpoint (T57). */
+    public static VocabularyException ratingInvalid() {
+        return new VocabularyException(HttpStatus.BAD_REQUEST,
+                VocabularyErrorCodes.RATING_INVALID,
+                VocabularyErrorCodes.MESSAGE_RATING_INVALID, List.of());
+    }
+
     public HttpStatus status() {
         return status;
     }

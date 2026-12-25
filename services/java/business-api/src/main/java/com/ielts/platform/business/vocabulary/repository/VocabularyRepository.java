@@ -1,10 +1,16 @@
 package com.ielts.platform.business.vocabulary.repository;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 
 import java.time.Instant;
@@ -65,4 +71,58 @@ public interface VocabularyRepository {
     List<VocabularyNotebookRow> findNotebook(UUID userId, int limit);
 
     int countNotebook(UUID userId);
+
+    // --- T57 FSRS study ---
+
+    Optional<VocabularyReviewRow> findReview(UUID userId, UUID wordId);
+
+    /** Inserts the review row or updates the FSRS fields for the existing (user, word) pair. */
+    void upsertReview(VocabularyReviewRow review);
+
+    Optional<VocabularySettingsRow> findSettings(UUID userId);
+
+    /** Inserts or updates the learner's study settings. */
+    void upsertSettings(VocabularySettingsRow settings);
+
+    /** Due reviews joined with word metadata, ordered by due_at ascending. */
+    List<VocabularyStudyWordRow> findDueReviewWords(UUID userId, Instant now, int limit);
+
+    /** Words never reviewed by this learner, ordered by cefr then word ascending. */
+    List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit);
+
+    /** Same-topic wrong words first, then other words, excluding the given ids. */
+    List<VocabularyDistractorRow> findDistractors(
+            UUID wordId,
+            String topic,
+            List<UUID> excludeWordIds,
+            int limit
+    );
+
+    int countReviews(UUID userId);
+
+    /** Reviews whose state is REVIEW and stability is at least 21 days. */
+    int countMasteredReviews(UUID userId);
+
+    int countDueReviews(UUID userId, Instant now);
+
+    int countReviewsCreatedBetween(UUID userId, Instant start, Instant end);
+
+    List<VocabularyStateCountRow> countReviewsByState(UUID userId);
+
+    List<VocabularyTopicStatRow> countTopicStats(UUID userId);
+
+    List<Instant> findLastReviewTimes(UUID userId);
+
+    String findUserTimezone(UUID userId);
+
+    List<VocabularyStudyWordRow> findLibraryWords(
+            String pattern,
+            String topic,
+            String cefr,
+            UUID userId,
+            int limit,
+            long offset
+    );
+
+    long countLibraryWords(String pattern, String topic, String cefr);
 }

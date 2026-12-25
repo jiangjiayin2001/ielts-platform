@@ -1,10 +1,16 @@
 package com.ielts.platform.business.vocabulary.mapper;
 
+import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -103,4 +109,90 @@ public interface VocabularyMapper {
     );
 
     int countNotebook(@Param("userId") String userId);
+
+    VocabularyReviewRow selectReview(
+            @Param("userId") String userId,
+            @Param("wordId") String wordId
+    );
+
+    int upsertReview(
+            @Param("id") String id,
+            @Param("userId") String userId,
+            @Param("wordId") String wordId,
+            @Param("state") String state,
+            @Param("stability") double stability,
+            @Param("difficulty") double difficulty,
+            @Param("reps") int reps,
+            @Param("lapses") int lapses,
+            @Param("lastReviewAt") Instant lastReviewAt,
+            @Param("dueAt") Instant dueAt,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    VocabularySettingsRow selectSettings(@Param("userId") String userId);
+
+    int upsertSettings(
+            @Param("userId") String userId,
+            @Param("newPerDay") int newPerDay,
+            @Param("targetRetention") double targetRetention,
+            @Param("createdAt") Instant createdAt,
+            @Param("updatedAt") Instant updatedAt
+    );
+
+    List<VocabularyStudyWordRow> selectDueReviewWords(
+            @Param("userId") String userId,
+            @Param("now") Instant now,
+            @Param("limit") int limit
+    );
+
+    List<VocabularyStudyWordRow> selectNewStudyWords(
+            @Param("userId") String userId,
+            @Param("limit") int limit
+    );
+
+    List<VocabularyDistractorRow> selectDistractors(
+            @Param("wordId") String wordId,
+            @Param("topic") String topic,
+            @Param("excludeIds") List<String> excludeIds,
+            @Param("limit") int limit
+    );
+
+    int countReviews(@Param("userId") String userId);
+
+    int countMasteredReviews(@Param("userId") String userId);
+
+    int countDueReviews(
+            @Param("userId") String userId,
+            @Param("now") Instant now
+    );
+
+    int countReviewsCreatedBetween(
+            @Param("userId") String userId,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
+
+    List<VocabularyStateCountRow> countReviewsByState(@Param("userId") String userId);
+
+    List<VocabularyTopicStatRow> countTopicStats(@Param("userId") String userId);
+
+    List<Instant> selectLastReviewTimes(@Param("userId") String userId);
+
+    String selectUserTimezone(@Param("userId") String userId);
+
+    List<VocabularyStudyWordRow> selectLibraryWords(
+            @Param("pattern") String pattern,
+            @Param("topic") String topic,
+            @Param("cefr") String cefr,
+            @Param("userId") String userId,
+            @Param("limit") int limit,
+            @Param("offset") long offset
+    );
+
+    long countLibraryWords(
+            @Param("pattern") String pattern,
+            @Param("topic") String topic,
+            @Param("cefr") String cefr
+    );
 }

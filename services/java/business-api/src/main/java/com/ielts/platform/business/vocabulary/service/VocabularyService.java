@@ -269,7 +269,19 @@ public class VocabularyService {
                 row.meaningZh(),
                 row.source(),
                 row.stage(),
-                formatUtc(row.lastReviewedAt()));
+                formatUtc(row.lastReviewedAt()),
+                masteryOf(row.state(), row.stability()));
+    }
+
+    /** Mastery bucket shared by the notebook and the library: NEW / LEARNING / MASTERED. */
+    public static String masteryOf(String state, Double stability) {
+        if (state == null || state.isBlank()) {
+            return "NEW";
+        }
+        if ("REVIEW".equals(state) && stability != null && stability >= 21.0) {
+            return "MASTERED";
+        }
+        return "LEARNING";
     }
 
     private static int normalizeLimit(String rawLimit, int defaultLimit, int maxLimit) {

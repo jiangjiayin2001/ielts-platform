@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.asset.mapper.AssetMapper">
+
+    <!--
+      Uploaded assets (T55 / V26). Columns are enumerated, every value is bound as a parameter,
+      created_at is supplied by Java in UTC, and LIKE patterns are escaped with ESCAPE '!'.
+      storage_path is relative to the storage root (yyyy/MM/{uuid}.{ext}) and never returned as
+      an absolute filesystem path.
+    -->
+    <resultMap id="AssetResultMap"
+               type="com.ielts.platform.business.asset.domain.AssetRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.lang.String" jdbcType="CHAR" name="id"/>
+            <arg column="kind" javaType="java.lang.String" jdbcType="VARCHAR" name="kind"/>
+            <arg column="mime_type" javaType="java.lang.String" jdbcType="VARCHAR" name="mimeType"/>
+            <arg column="size_bytes" javaType="_long" jdbcType="BIGINT" name="sizeBytes"/>
+            <arg column="checksum_sha256" javaType="java.lang.String" jdbcType="CHAR" name="checksumSha256"/>
+            <arg column="original_name" javaType="java.lang.String" jdbcType="VARCHAR" name="originalName"/>
+            <arg column="storage_path" javaType="java.lang.String" jdbcType="VARCHAR" name="storagePath"/>
+            <arg column="uploaded_by" javaType="java.lang.String" jdbcType="CHAR" name="uploadedBy"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="AssetColumns">
+        id, kind, mime_type, size_bytes, checksum_sha256, original_name, storage_path,
+        uploaded_by, created_at
+    </sql>
+
+    <sql id="AssetFilters">
+        <where>
+            <if test="kind != null">
+                AND kind = #{kind, jdbcType=VARCHAR}
+            </if>
+            <if test="pattern != null">
+                AND LOWER(original_name) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            </if>
+        </where>
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO assets
+            (id, kind, mime_type, size_bytes, checksum_sha256, original_name, storage_path,
+             uploaded_by, created_at)
+        VALUES
+            (#{row.id, jdbcType=CHAR},
+             #{row.kind, jdbcType=VARCHAR},
+             #{row.mimeType, jdbcType=VARCHAR},
+             #{row.sizeBytes, jdbcType=BIGINT},
+             #{row.checksumSha256, jdbcType=CHAR},
+             #{row.originalName, jdbcType=VARCHAR},
+             #{row.storagePath, jdbcType=VARCHAR},
+             #{row.uploadedBy, jdbcType=CHAR},
+             #{row.createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <select id="countAssets" resultType="long">
+        SELECT COUNT(*)
+        FROM assets
+        <include refid="AssetFilters"/>
+    </select>
+
+    <select id="selectAssets" resultMap="AssetResultMap">
+        SELECT
+        <include refid="AssetColumns"/>
+        FROM assets
+        <include refid="AssetFilters"/>
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="selectById" resultMap="AssetResultMap">
+        SELECT
+        <include refid="AssetColumns"/>
+        FROM assets
+        WHERE id = #{assetId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectByStoragePath" resultMap="AssetResultMap">
+        SELECT
+        <include refid="AssetColumns"/>
+        FROM assets
+        WHERE storage_path = #{storagePath, jdbcType=VARCHAR}
+    </select>
+
+    <delete id="deleteById">
+        DELETE FROM assets
+        WHERE id = #{assetId, jdbcType=CHAR}
+    </delete>
+</mapper>

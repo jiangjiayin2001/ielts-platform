@@ -1,14 +1,22 @@
 package com.ielts.platform.business.vocabulary.api;
 
+import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyTodayDataDto;
 import com.ielts.platform.business.vocabulary.service.VocabularyService;
+import com.ielts.platform.business.vocabulary.service.VocabularyStudyService;
 import com.ielts.platform.business.web.ApiResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -17,6 +25,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,9 +41,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class VocabularyController {
 
     private final VocabularyService vocabularyService;
+    private final VocabularyStudyService vocabularyStudyService;
 
-    public VocabularyController(VocabularyService vocabularyService) {
+    public VocabularyController(
+            VocabularyService vocabularyService,
+            VocabularyStudyService vocabularyStudyService
+    ) {
         this.vocabularyService = vocabularyService;
+        this.vocabularyStudyService = vocabularyStudyService;
     }
 
     @GetMapping("/today")
@@ -96,5 +110,60 @@ public class VocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(vocabularyService.getNotebook(limit)));
+    }
+
+    @GetMapping("/study/queue")
+    public ResponseEntity<ApiResponse<VocabularyQueueDataDto>> getStudyQueue(
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.getQueue(limit)));
+    }
+
+    @PostMapping("/study/answer")
+    public ResponseEntity<ApiResponse<VocabularyAnswerDataDto>> answerStudyWord(
+            @RequestBody VocabularyAnswerRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.answer(request)));
+    }
+
+    @GetMapping("/stats")
+    public ResponseEntity<ApiResponse<VocabularyStatsDataDto>> getStudyStats() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.getStats()));
+    }
+
+    @GetMapping("/settings")
+    public ResponseEntity<ApiResponse<VocabularySettingsDto>> getStudySettings() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.getSettings()));
+    }
+
+    @PutMapping("/settings")
+    public ResponseEntity<ApiResponse<VocabularySettingsDto>> updateStudySettings(
+            @RequestBody VocabularySettingsRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyStudyService.updateSettings(request)));
+    }
+
+    @GetMapping("/library")
+    public ResponseEntity<ApiResponse<VocabularyLibraryDataDto>> getLibrary(
+            @RequestParam(name = "topic", required = false) String topic,
+            @RequestParam(name = "cefr", required = false) String cefr,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(
+                        vocabularyStudyService.getLibrary(topic, cefr, keyword, page, size)));
     }
 }

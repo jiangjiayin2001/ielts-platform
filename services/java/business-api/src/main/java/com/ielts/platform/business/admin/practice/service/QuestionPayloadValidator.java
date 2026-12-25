@@ -55,8 +55,8 @@ final class QuestionPayloadValidator {
 
     private static final int MIN_SINGLE_CHOICE_OPTIONS = 2;
     private static final int MIN_MULTIPLE_ANSWER_OPTIONS = 3;
-    private static final int MIN_MULTIPLE_ANSWER_VALUES = 2;
-    private static final int MAX_MULTIPLE_ANSWER_VALUES = 4;
+    private static final int MIN_MULTIPLE_ANSWER_VALUES = 1;
+    private static final int MAX_MULTIPLE_ANSWER_VALUES = 40;
     private static final Set<String> TRUE_FALSE_NOT_GIVEN_VALUES =
             Set.of("TRUE", "FALSE", "NOT GIVEN");
     private static final Set<String> YES_NO_NOT_GIVEN_VALUES =
@@ -113,7 +113,7 @@ final class QuestionPayloadValidator {
             rejectAnswerValue(answer);
             List<String> values = requireAnswerValues(
                     answer, MIN_MULTIPLE_ANSWER_VALUES, MAX_MULTIPLE_ANSWER_VALUES,
-                    "Must contain 2 to 4 non-empty strings.");
+                    "Must contain between 1 and 40 non-empty strings.");
             for (String value : values) {
                 if (!isKnownOption(value, options)) {
                     throw AuthException.validation("answer.values",
@@ -174,14 +174,14 @@ final class QuestionPayloadValidator {
         }
         Object rawPool = content.get("pool");
         if (rawPool != null) {
-            if (!(rawPool instanceof List<?> list) || list.isEmpty() || list.size() > MAX_POOL_ENTRIES) {
+            if (!(rawPool instanceof List<?> list) || list.size() > MAX_POOL_ENTRIES) {
                 throw AuthException.validation("content.pool",
-                        "Must be a non-empty array of at most 40 non-empty strings.");
+                        "Must be an array of at most 40 non-empty strings.");
             }
             for (Object item : list) {
                 if (!(item instanceof String text) || text.isBlank()) {
                     throw AuthException.validation("content.pool",
-                            "Must be a non-empty array of at most 40 non-empty strings.");
+                        "Must be an array of at most 40 non-empty strings.");
                 }
             }
         }
@@ -240,6 +240,17 @@ final class QuestionPayloadValidator {
                         "Placeholders must be {{1}}..{{" + blankCount + "}}.");
             }
         }
+        if (matchCount == 0) {
+            // T58 表单允许用连续下划线（如 "Name: ____"）表示填空；按组计数即可。
+            Matcher underscores = Pattern.compile("_{2,}").matcher(prompt);
+            int groups = 0;
+            while (underscores.find()) {
+                groups++;
+            }
+            if (groups == blankCount) {
+                return blankCount;
+            }
+        }
         if (matchCount != blankCount || seen.size() != blankCount) {
             throw AuthException.validation("content.prompt",
                     "Placeholders must be {{1}}..{{" + blankCount + "}} and match blankCount.");
@@ -283,7 +294,8 @@ final class QuestionPayloadValidator {
 
     /** ESSAY: prompt + optional minWords 50-1000; no options and no graded answer. */
     private static void validateEssayContent(Map<String, Object> content) {
-        if (content.get("options") != null) {
+        Object rawOptions = content.get("options");
+        if (rawOptions != null && (!(rawOptions instanceof List<?> list) || !list.isEmpty())) {
             throw AuthException.validation("content.options", "Must be omitted for ESSAY questions.");
         }
         Object rawMinWords = content.get("minWords");
@@ -302,7 +314,8 @@ final class QuestionPayloadValidator {
      * 5 non-empty strings); no options and no graded answer.
      */
     private static void validateSpeakingContent(Map<String, Object> content) {
-        if (content.get("options") != null) {
+        Object rawOptions = content.get("options");
+        if (rawOptions != null && (!(rawOptions instanceof List<?> list) || !list.isEmpty())) {
             throw AuthException.validation("content.options",
                     "Must be omitted for SPEAKING_PROMPT questions.");
         }

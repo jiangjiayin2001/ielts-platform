@@ -492,7 +492,9 @@ class VocabularyServiceTest {
                 "益处",
                 source,
                 stage,
-                Instant.parse(lastReviewedAt));
+                Instant.parse(lastReviewedAt),
+                null,
+                null);
     }
 
     private static VocabularyWordRow wordRow(UUID id, String word, String level) {

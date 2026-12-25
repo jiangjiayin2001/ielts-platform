@@ -1,15 +1,18 @@
 package com.ielts.platform.business.identity.service;
 
+import com.ielts.platform.business.identity.config.AccountSecurityProperties;
 import com.ielts.platform.business.identity.domain.AuditEntry;
 import com.ielts.platform.business.identity.domain.AuthException;
 import com.ielts.platform.business.identity.domain.RefreshTokenRecord;
 import com.ielts.platform.business.identity.domain.UserAccount;
 import com.ielts.platform.business.identity.dto.AuthSession;
 import com.ielts.platform.business.identity.dto.AuthTokens;
+import com.ielts.platform.business.identity.dto.ChangePasswordRequest;
 import com.ielts.platform.business.identity.dto.LoginRequest;
 import com.ielts.platform.business.identity.dto.LogoutRequest;
 import com.ielts.platform.business.identity.dto.MeResponse;
 import com.ielts.platform.business.identity.dto.MeUser;
+import com.ielts.platform.business.identity.dto.PasswordChangedDto;
 import com.ielts.platform.business.identity.dto.RefreshRequest;
 import com.ielts.platform.business.identity.dto.RegisterRequest;
 import com.ielts.platform.business.identity.dto.UserSummary;
@@ -29,6 +32,7 @@ import java.security.SecureRandom;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -39,16 +43,22 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.ACCOUNT_LOCKED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.EMAIL_ALREADY_EXISTS;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.INVALID_CREDENTIALS;
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_ACCOUNT_LOCKED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_EMAIL_ALREADY_EXISTS;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_INVALID_CREDENTIALS;
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_PASSWORD_UNCHANGED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_TOKEN_EXPIRED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_TOKEN_REVOKED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_UNAUTHORIZED;
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.MESSAGE_WEAK_PASSWORD;
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.PASSWORD_UNCHANGED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.TOKEN_EXPIRED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.TOKEN_REVOKED;
 import static com.ielts.platform.business.identity.domain.AuthErrorCodes.UNAUTHORIZED;
+import static com.ielts.platform.business.identity.domain.AuthErrorCodes.WEAK_PASSWORD;
 
 /**
  * Authentication and personal-space business logic.
@@ -71,6 +81,7 @@ public class AuthService {
     private final AccessTokenService accessTokenService;
     private final AuthRateLimiter rateLimiter;
     private final AuthAuditLogger auditLogger;
+    private final AccountSecurityProperties accountSecurityProperties;
     private final String dummyPasswordHash;
 
     public AuthService(
@@ -79,7 +90,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             AccessTokenService accessTokenService,
             AuthRateLimiter rateLimiter,
-            AuthAuditLogger auditLogger
+            AuthAuditLogger auditLogger,
+            AccountSecurityProperties accountSecurityProperties
     ) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -87,6 +99,7 @@ public class AuthService {
         this.accessTokenService = accessTokenService;
         this.rateLimiter = rateLimiter;
         this.auditLogger = auditLogger;
+        this.accountSecurityProperties = accountSecurityProperties;
         // Random throwaway hash keeps the "unknown email" branch comparable in cost to BCrypt verify.
         this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
@@ -95,7 +108,7 @@ public class AuthService {
     public AuthSession register(RegisterRequest request, String clientIp) {
         String email = normalizeEmail(request.email());
         checkRateLimit(AuthRateLimiter.Operation.REGISTER, clientIp, email);
-        validatePasswordBytes(request.password(), true);
+        PasswordPolicy.validate(request.password());
         validateTimezone(request.timezoneOrDefault());
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -108,7 +121,11 @@ public class AuthService {
                 request.displayName(),
                 request.timezoneOrDefault(),
                 request.localeOrDefault(),
-                now
+                now,
+                false,
+                0,
+                null,
+                null
         );
         try {
             UserAccount saved = userRepository.insert(account);
@@ -120,7 +137,8 @@ public class AuthService {
                     tokens.accessToken(),
                     tokens.accessTokenExpiresIn(),
                     tokens.refreshToken(),
-                    tokens.refreshTokenExpiresAt()
+                    tokens.refreshTokenExpiresAt(),
+                    false
             );
         } catch (DuplicateKeyException ex) {
             throw duplicateEmail(clientIp);
@@ -130,21 +148,63 @@ public class AuthService {
     public AuthSession login(LoginRequest request, String clientIp) {
         String email = normalizeEmail(request.email());
         checkRateLimit(AuthRateLimiter.Operation.LOGIN, clientIp, email);
-        validatePasswordBytes(request.password(), false);
+        PasswordPolicy.validateForLogin(request.password());
 
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         Optional<UserAccount> candidate = userRepository.findByEmail(email);
+        if (candidate.isPresent()) {
+            UserAccount existing = candidate.get();
+            if (UserAccount.STATUS_LOCKED.equals(existing.status())) {
+                Instant lockedUntil = existing.lockedUntil();
+                if (lockedUntil != null && lockedUntil.isAfter(now)) {
+                    auditLogger.record("LOGIN", existing.id(), null, null,
+                            AuditEntry.RESULT_FAILURE, clientIp);
+                    throw AuthException.of(HttpStatus.LOCKED, ACCOUNT_LOCKED, MESSAGE_ACCOUNT_LOCKED);
+                }
+                // Lock window elapsed: auto-unlock before checking the password.
+                userRepository.unlockAccount(existing.id());
+                candidate = Optional.of(new UserAccount(
+                        existing.id(),
+                        existing.email(),
+                        existing.passwordHash(),
+                        existing.role(),
+                        UserAccount.STATUS_ACTIVE,
+                        existing.displayName(),
+                        existing.timezone(),
+                        existing.locale(),
+                        existing.createdAt(),
+                        existing.mustChangePassword(),
+                        0,
+                        null,
+                        existing.passwordChangedAt()
+                ));
+            }
+        }
+
         String hashToCheck = candidate.map(UserAccount::passwordHash).orElse(dummyPasswordHash);
         boolean passwordMatches = passwordEncoder.matches(request.password(), hashToCheck);
-        if (candidate.isEmpty() || !passwordMatches || !UserAccount.STATUS_ACTIVE.equals(candidate.get().status())) {
-            rateLimiter.recordFailedLogin(clientIp, email, Instant.now());
-            auditLogger.record("LOGIN", candidate.map(UserAccount::id).orElse(null), null, null,
-                    AuditEntry.RESULT_FAILURE, clientIp);
+        if (candidate.isEmpty()) {
+            // Unknown email never writes to users (no failed-login row to inflate).
+            rateLimiter.recordFailedLogin(clientIp, email, now);
+            auditLogger.record("LOGIN", null, null, null, AuditEntry.RESULT_FAILURE, clientIp);
+            throw AuthException.of(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS, MESSAGE_INVALID_CREDENTIALS);
+        }
+
+        UserAccount user = candidate.get();
+        if (!passwordMatches) {
+            recordFailedPasswordAttempt(user, email, clientIp, now);
+            throw AuthException.of(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS, MESSAGE_INVALID_CREDENTIALS);
+        }
+        if (!UserAccount.STATUS_ACTIVE.equals(user.status())) {
+            rateLimiter.recordFailedLogin(clientIp, email, now);
+            auditLogger.record("LOGIN", user.id(), null, null, AuditEntry.RESULT_FAILURE, clientIp);
             throw AuthException.of(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS, MESSAGE_INVALID_CREDENTIALS);
         }
 
         rateLimiter.resetFailedLogin(clientIp, email);
-        UserAccount user = candidate.get();
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        if (user.failedLoginCount() > 0) {
+            userRepository.resetFailedLogin(user.id());
+        }
         // Successful login only: a failed login above never reaches this single UPDATE (V11).
         userRepository.updateLastLogin(user.id(), now);
         AuthTokens tokens = issueTokens(user, UUID.randomUUID(), UUID.randomUUID(), now);
@@ -155,8 +215,58 @@ public class AuthService {
                 tokens.accessToken(),
                 tokens.accessTokenExpiresIn(),
                 tokens.refreshToken(),
-                tokens.refreshTokenExpiresAt()
+                tokens.refreshTokenExpiresAt(),
+                user.mustChangePassword()
         );
+    }
+
+    /** Records one wrong-password attempt and locks the account once the threshold is reached. */
+    private void recordFailedPasswordAttempt(UserAccount user, String email, String clientIp, Instant now) {
+        userRepository.incrementFailedLogin(user.id());
+        int failedCount = user.failedLoginCount() + 1;
+        if (failedCount >= accountSecurityProperties.getLockThreshold()) {
+            Instant lockedUntil = now.plus(
+                    Duration.ofMinutes(accountSecurityProperties.getLockDurationMinutes()));
+            userRepository.lockAccount(user.id(), LocalDateTime.ofInstant(lockedUntil, ZoneOffset.UTC));
+        }
+        rateLimiter.recordFailedLogin(clientIp, email, now);
+        auditLogger.record("LOGIN", user.id(), null, null, AuditEntry.RESULT_FAILURE, clientIp);
+    }
+
+    @Transactional
+    public PasswordChangedDto changePassword(
+            UUID currentUserId,
+            ChangePasswordRequest request,
+            String clientIp
+    ) {
+        UserAccount user = userRepository.findById(currentUserId)
+                .orElseThrow(() -> AuthException.of(HttpStatus.UNAUTHORIZED, UNAUTHORIZED, MESSAGE_UNAUTHORIZED));
+        if (!passwordEncoder.matches(request.currentPassword(), user.passwordHash())) {
+            // A wrong current password is not a login attempt: never touch failed_login_count.
+            throw AuthException.of(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS, MESSAGE_INVALID_CREDENTIALS);
+        }
+        if (request.newPassword().equals(request.currentPassword())) {
+            throw AuthException.of(HttpStatus.BAD_REQUEST, PASSWORD_UNCHANGED, MESSAGE_PASSWORD_UNCHANGED);
+        }
+        try {
+            PasswordPolicy.validate(request.newPassword());
+        } catch (AuthException ex) {
+            if (HttpStatus.BAD_REQUEST.equals(ex.status())) {
+                throw AuthException.of(HttpStatus.BAD_REQUEST, WEAK_PASSWORD, MESSAGE_WEAK_PASSWORD);
+            }
+            throw ex;
+        }
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        userRepository.updatePassword(
+                user.id(),
+                passwordEncoder.encode(request.newPassword()),
+                LocalDateTime.ofInstant(now, ZoneOffset.UTC)
+        );
+        refreshTokenRepository.revokeAllForUser(user.id(), now);
+        auditLogger.record("PASSWORD_CHANGED", user.id(), user.role().name(), null,
+                AuditEntry.RESULT_SUCCESS, clientIp);
+        return new PasswordChangedDto(true);
     }
 
     @Transactional
@@ -280,15 +390,9 @@ public class AuthService {
         );
     }
 
-    private static String normalizeEmail(String email) {
+    /** Shared email normalization reused by administrator account provisioning (T53b). */
+    public static String normalizeEmail(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
-    }
-
-    private static void validatePasswordBytes(String password, boolean minimumEight) {
-        int byteLength = password.getBytes(StandardCharsets.UTF_8).length;
-        if (byteLength > 72 || (minimumEight && byteLength < 8)) {
-            throw AuthException.validation("password", "Must be between 8 and 72 bytes.");
-        }
     }
 
     private static void validateTimezone(String timezone) {

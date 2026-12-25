@@ -52,13 +52,27 @@ describe('RegisterView', () => {
     const { wrapper } = await createWrapper()
     await fillBasicForm(wrapper)
 
-    const tooLong = '一'.repeat(25) // 75 bytes
+    const tooLong = 'a'.repeat(73) // 73 bytes
     await wrapper.get('input[name="password"]').setValue(tooLong)
     await wrapper.get('input[name="confirmPassword"]').setValue(tooLong)
     await wrapper.get('form').trigger('submit')
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('密码需 8–72 个字符（中文算 3 个）')
+    expect(wrapper.text()).toContain('密码需 8–72 个字符')
+  })
+
+  it('密码含中文或全角字符时阻止提交', async () => {
+    const fetchMock = stubFetch(async () => mockResponse({ status: 201 }))
+    const { wrapper } = await createWrapper()
+    await fillBasicForm(wrapper)
+    await wrapper.get('input[name="email"]').setValue('chinese.pwd@example.com')
+    await wrapper.get('input[name="displayName"]').setValue('小明')
+    await wrapper.get('input[name="password"]').setValue('Ielts2026！')
+    await wrapper.get('input[name="confirmPassword"]').setValue('Ielts2026！')
+    await wrapper.get('form').trigger('submit')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('密码只能使用英文字母、数字和符号')
   })
 
   it('两次密码不一致时阻止提交', async () => {

@@ -3,6 +3,7 @@ package com.ielts.platform.business.identity.repository;
 import com.ielts.platform.business.identity.domain.UserAccount;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,4 +26,22 @@ public interface IdentityUserRepository {
      * (V11). Failed logins must never call this method.
      */
     void updateLastLogin(UUID userId, Instant loggedInAt);
+
+    /** Increments {@code users.failed_login_count} by one; only for an existing user. */
+    int incrementFailedLogin(UUID userId);
+
+    /** Marks the account LOCKED until the given UTC instant. */
+    int lockAccount(UUID userId, LocalDateTime lockedUntil);
+
+    /** Auto-unlock: status back to ACTIVE, failure counter 0 and locked_until cleared. */
+    int unlockAccount(UUID userId);
+
+    /** Clears the consecutive failure counter after a successful login. */
+    int resetFailedLogin(UUID userId);
+
+    /**
+     * Writes the new password hash, sets {@code password_changed_at} to the given UTC instant
+     * and clears {@code must_change_password} in the same UPDATE.
+     */
+    int updatePassword(UUID userId, String passwordHash, LocalDateTime changedAt);
 }

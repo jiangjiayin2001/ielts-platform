@@ -15,6 +15,7 @@
 | 知道系统怎么分层、服务怎么切 | [03-ARCHITECTURE.md](03-ARCHITECTURE.md) | 有效 |
 | 知道表怎么设计、数据谁能看 | [04-DATABASE-DESIGN.md](04-DATABASE-DESIGN.md) | 有效（以 V12 迁移为准） |
 | 写接口、对齐字段与错误码 | [05-API-CONTRACTS.md](05-API-CONTRACTS.md) | **冻结**（事实源是 `contracts/openapi/platform.yaml`） |
+| 知道试卷包导入导出格式（formatVersion 1） | [paper-package-format.md](paper-package-format.md) | 有效（T58） |
 | 查安全红线（鉴权、管理员访问、密钥） | [06-SECURITY.md](06-SECURITY.md) | 有效 |
 | 把本地环境跑起来、看分支与环境、跑测试门禁 | [07-DEV-ENVIRONMENT.md](07-DEV-ENVIRONMENT.md) | 有效（已并入原 10、13） |
 | 部署到阿里云 | [08-ALIYUN-DEPLOYMENT.md](08-ALIYUN-DEPLOYMENT.md) | 规划 |
@@ -39,6 +40,7 @@ docs/
 ├── 08-ALIYUN-DEPLOYMENT.md      # 工程：部署（规划）
 ├── 09-ASYNC-AI-WORKFLOWS.md     # 架构：异步与 AI 工作流（规划）
 ├── 11-ROADMAP.md                # 产品：分阶段路线
+├── paper-package-format.md      # 工程：试卷包导入导出格式（T58）
 ├── adr/                         # 决策记录（0000 模板 + 0001–0007）
 ├── backlog/                     # 任务看板与任务卡（状态唯一源）
 └── milestones/                  # M0 历史：验收报告存档（合并件），只读

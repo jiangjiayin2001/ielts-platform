@@ -2,10 +2,19 @@ package com.ielts.platform.business.admin.practice.api;
 
 import com.ielts.platform.business.admin.practice.dto.AdminPaperDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperImportResultDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperListDataDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPackageDto;
 import com.ielts.platform.business.admin.practice.dto.AdminPaperPartCreatedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPartDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminPaperPartQuestionsAddedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionBody;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionCreatedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.BankQuestionSelectionRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateAdminPaperPartRequest;
 import com.ielts.platform.business.admin.practice.dto.CreateAdminPaperRequest;
+import com.ielts.platform.business.admin.practice.dto.ExtractQuestionResultDto;
 import com.ielts.platform.business.admin.practice.dto.PatchAdminPaperRequest;
 import com.ielts.platform.business.admin.practice.service.AdminPaperService;
 import com.ielts.platform.business.identity.api.ClientAddress;
@@ -94,6 +103,117 @@ public class AdminPaperController {
                 paperId, request, ClientAddress.resolve(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.LOCATION, PAPER_PATH + paperId)
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping("/{paperId}/parts/{partId}/questions")
+    public ResponseEntity<ApiResponse<AdminQuestionCreatedDto>> addQuestion(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            @Valid @RequestBody AdminQuestionBody request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminQuestionCreatedDto data = adminPaperService.addQuestion(
+                paperId, partId, request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.LOCATION,
+                        PAPER_PATH + paperId + "/parts/" + partId + "/questions/" + data.id())
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PatchMapping("/{paperId}/parts/{partId}/questions/{questionId}")
+    public ResponseEntity<ApiResponse<AdminQuestionCreatedDto>> updateQuestion(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            @PathVariable("questionId") String questionId,
+            @Valid @RequestBody AdminQuestionBody request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminQuestionCreatedDto data = adminPaperService.updateQuestion(
+                paperId, partId, questionId, request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @DeleteMapping("/{paperId}/parts/{partId}/questions/{questionId}")
+    public ResponseEntity<ApiResponse<AdminQuestionDeletedDto>> deleteQuestion(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            @PathVariable("questionId") String questionId,
+            HttpServletRequest httpRequest
+    ) {
+        AdminQuestionDeletedDto data = adminPaperService.deleteQuestion(
+                paperId, partId, questionId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping("/{paperId}/parts/{partId}/questions/from-bank")
+    public ResponseEntity<ApiResponse<AdminPaperPartQuestionsAddedDto>> addQuestionsFromBank(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            @Valid @RequestBody BankQuestionSelectionRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminPaperPartQuestionsAddedDto data = adminPaperService.addQuestionsFromBank(
+                paperId, partId, request, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping("/{paperId}/parts/{partId}/questions/{questionId}/extract")
+    public ResponseEntity<ApiResponse<ExtractQuestionResultDto>> extractQuestion(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            @PathVariable("questionId") String questionId,
+            HttpServletRequest httpRequest
+    ) {
+        ExtractQuestionResultDto data = adminPaperService.extractQuestion(
+                paperId, partId, questionId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @DeleteMapping("/{paperId}/parts/{partId}")
+    public ResponseEntity<ApiResponse<AdminPaperPartDeletedDto>> deletePart(
+            @PathVariable("paperId") String paperId,
+            @PathVariable("partId") String partId,
+            HttpServletRequest httpRequest
+    ) {
+        AdminPaperPartDeletedDto data = adminPaperService.deletePart(
+                paperId, partId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @PostMapping("/import")
+    public ResponseEntity<ApiResponse<AdminPaperImportResultDto>> importPaper(
+            @RequestParam(name = "dryRun", required = false, defaultValue = "false") boolean dryRun,
+            @Valid @RequestBody AdminPaperPackageDto request,
+            HttpServletRequest httpRequest
+    ) {
+        AdminPaperImportResultDto data = adminPaperService.importPaper(
+                request, dryRun, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @GetMapping("/{paperId}/export")
+    public ResponseEntity<ApiResponse<AdminPaperPackageDto>> exportPaper(
+            @PathVariable("paperId") String paperId,
+            HttpServletRequest httpRequest
+    ) {
+        AdminPaperPackageDto data = adminPaperService.exportPaper(
+                paperId, ClientAddress.resolve(httpRequest));
+        return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));
     }

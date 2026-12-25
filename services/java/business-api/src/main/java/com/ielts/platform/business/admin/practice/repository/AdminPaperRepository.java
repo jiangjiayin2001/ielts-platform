@@ -1,9 +1,11 @@
 package com.ielts.platform.business.admin.practice.repository;
 
+import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetWriteRow;
 import com.ielts.platform.business.practice.domain.ExamPaperRow;
 import com.ielts.platform.business.practice.domain.PaperPartRow;
 import com.ielts.platform.business.practice.domain.PaperQuestionRow;
 import com.ielts.platform.business.practice.domain.PaperSkillSummaryRow;
+import com.ielts.platform.business.practice.domain.QuestionType;
 
 import java.time.Instant;
 import java.util.List;
@@ -41,4 +43,33 @@ public interface AdminPaperRepository {
     void createPart(PaperPartRow part, String licenseStatus, int contentVersion, Instant createdAt);
 
     void createQuestion(UUID partId, PaperQuestionRow question, Instant createdAt);
+
+    /** T58: edits one question inside a paper part. */
+    void updatePartQuestion(
+            UUID partId,
+            UUID questionId,
+            Integer number,
+            int seq,
+            QuestionType type,
+            String contentJson,
+            String answerJson,
+            String explanationJson);
+
+    /** T58: deletes one question inside a paper part. */
+    void deletePartQuestion(UUID partId, UUID questionId);
+
+    /** T58: updates only number/seq while renumbering a part after deletion. */
+    void updatePartQuestionPosition(UUID partId, UUID questionId, int number, int seq);
+
+    /** T58: fetches selected bank questions by id (source order restored by the service). */
+    List<PaperQuestionRow> findBankQuestions(List<UUID> questionIds);
+
+    /** T58: creates a standalone question set (extract-to-bank). */
+    void createStandaloneQuestionSet(AdminQuestionSetWriteRow row);
+
+    /** T58: deletes one part; questions cascade at the database level. */
+    int deletePart(UUID paperId, UUID partId);
+
+    /** T58: two-phase part_order compaction within one paper + skill after part deletion. */
+    void compactPartOrdersAfterDelete(UUID paperId, String skill, int deletedPartOrder, int offset);
 }

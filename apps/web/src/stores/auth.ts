@@ -13,6 +13,7 @@ import type {
 import { isAdminRole, isUserRole, type UserRole } from '../constants/roles'
 
 const REFRESH_TOKEN_STORAGE_KEY = 'ielts.refreshToken'
+const MUST_CHANGE_PASSWORD_STORAGE_KEY = 'ielts.mustChangePassword'
 
 /**
  * 令牌存储权衡：
@@ -44,10 +45,34 @@ function writeRefreshToken(token: string | null): void {
   }
 }
 
+/** 强制改密标记与 refreshToken 一样存 localStorage，刷新页面后仍能拦住未改密的账号。 */
+function readMustChangePassword(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(MUST_CHANGE_PASSWORD_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function writeMustChangePassword(value: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (value) {
+      window.localStorage.setItem(MUST_CHANGE_PASSWORD_STORAGE_KEY, 'true')
+    } else {
+      window.localStorage.removeItem(MUST_CHANGE_PASSWORD_STORAGE_KEY)
+    }
+  } catch {
+    // 存储不可用时退化为纯内存标记。
+  }
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserSummary | MeUser | null>(null)
   const accessToken = ref<string | null>(null)
   const refreshToken = ref<string | null>(readRefreshToken())
+  const mustChangePassword = ref<boolean>(readMustChangePassword())
   const isLoading = ref(false)
 
   const isAuthenticated = computed(() => Boolean(accessToken.value && user.value))
@@ -67,6 +92,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   function setSession(session: AuthSession): void {
     user.value = session.user
+    mustChangePassword.value = Boolean(session.mustChangePassword)
+    writeMustChangePassword(mustChangePassword.value)
     applyTokens(session)
   }
 
@@ -74,7 +101,15 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
     accessToken.value = null
     refreshToken.value = null
+    mustChangePassword.value = false
     writeRefreshToken(null)
+    writeMustChangePassword(false)
+  }
+
+  /** 改密成功后清掉强制改密标记，调用方随后主动登出并按角色回首页。 */
+  function clearMustChangePassword(): void {
+    mustChangePassword.value = false
+    writeMustChangePassword(false)
   }
 
   async function login(payload: LoginRequest): Promise<AuthSession> {
@@ -155,6 +190,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     accessToken,
     refreshToken,
+    mustChangePassword,
     isLoading,
     isAuthenticated,
     hasRefreshToken,
@@ -164,6 +200,7 @@ export const useAuthStore = defineStore('auth', () => {
     applyTokens,
     setSession,
     clearSession,
+    clearMustChangePassword,
     login,
     register,
     refresh,

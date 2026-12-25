@@ -11,13 +11,18 @@ public final class AuthErrorCodes {
     public static final String TOKEN_REVOKED = "TOKEN_REVOKED";
     public static final String RATE_LIMITED = "RATE_LIMITED";
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
+    public static final String ACCOUNT_LOCKED = "ACCOUNT_LOCKED";
+    public static final String PASSWORD_UNCHANGED = "PASSWORD_UNCHANGED";
+    public static final String WEAK_PASSWORD = "WEAK_PASSWORD";
 
     public static final String MESSAGE_INVALID_CREDENTIALS = "Invalid email or password.";
     public static final String MESSAGE_UNAUTHORIZED = "Authentication is required.";
     public static final String MESSAGE_TOKEN_EXPIRED = "The refresh token has expired.";
     public static final String MESSAGE_TOKEN_REVOKED = "The refresh token has been revoked.";
     public static final String MESSAGE_EMAIL_ALREADY_EXISTS = "This email is already registered.";
-
+    public static final String MESSAGE_ACCOUNT_LOCKED = "登录失败次数过多，请稍后再试";
+    public static final String MESSAGE_PASSWORD_UNCHANGED = "新密码不能和当前密码相同";
+    public static final String MESSAGE_WEAK_PASSWORD = "密码强度不足，请至少 8 位并包含大小写字母、数字和符号";
     private AuthErrorCodes() {
     }
 }

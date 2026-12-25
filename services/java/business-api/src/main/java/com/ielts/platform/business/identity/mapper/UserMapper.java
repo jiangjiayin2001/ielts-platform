@@ -5,6 +5,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * Native MyBatis mapper for the V10/V11 {@code users} + {@code user_profiles} tables.
@@ -32,5 +34,19 @@ public interface UserMapper {
             @Param("expectedStatus") String expectedStatus,
             @Param("targetStatus") String targetStatus,
             @Param("updatedAt") Instant updatedAt
+    );
+
+    int incrementFailedLogin(@Param("userId") UUID userId);
+
+    int lockAccount(@Param("userId") UUID userId, @Param("lockedUntil") LocalDateTime lockedUntil);
+
+    int unlockAccount(@Param("userId") UUID userId);
+
+    int resetFailedLogin(@Param("userId") UUID userId);
+
+    int updatePassword(
+            @Param("userId") UUID userId,
+            @Param("passwordHash") String hash,
+            @Param("changedAt") LocalDateTime changedAt
     );
 }

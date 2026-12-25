@@ -17,6 +17,11 @@ public final class AdminPracticeErrorCodes {
     public static final String PAPER_PART_CONFLICT = "ADMIN_PRACTICE_PAPER_PART_CONFLICT";
     public static final String PAPER_HAS_SESSIONS = "ADMIN_PRACTICE_PAPER_HAS_SESSIONS";
     public static final String QUESTION_SET_IN_PAPER = "ADMIN_PRACTICE_QUESTION_SET_IN_PAPER";
+    /** T58 new codes (kept in the existing ADMIN_PRACTICE_* error-code family). */
+    public static final String PAPER_QUESTION_NUMBER_DUPLICATED = "PAPER_QUESTION_NUMBER_DUPLICATED";
+    public static final String PAPER_IMPORT_INVALID = "PAPER_IMPORT_INVALID";
+    public static final String QUESTION_SHAPE_INVALID = "QUESTION_SHAPE_INVALID";
+    public static final String PAPER_PART_NOT_FOUND = "PAPER_PART_NOT_FOUND";
 
     public static final String MESSAGE_QUESTION_SET_NOT_FOUND = "The question set does not exist.";
     public static final String MESSAGE_QUESTION_SEQ_CONFLICT =
@@ -34,6 +39,9 @@ public final class AdminPracticeErrorCodes {
             "The exam paper already has practice sessions and cannot be deleted.";
     public static final String MESSAGE_QUESTION_SET_IN_PAPER =
             "这是试卷里的一个部分，请到试卷里删除";
+    public static final String MESSAGE_PAPER_QUESTION_NUMBER_DUPLICATED = "题号与已有题目重复，请更换题号";
+    public static final String MESSAGE_PAPER_IMPORT_INVALID = "试卷包内容有误，请修正后再导入";
+    public static final String MESSAGE_PAPER_PART_NOT_FOUND = "试卷里的这个部分不存在，可能已被删除";
 
     private AdminPracticeErrorCodes() {
     }

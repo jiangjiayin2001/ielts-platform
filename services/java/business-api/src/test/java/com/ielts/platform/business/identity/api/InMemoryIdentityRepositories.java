@@ -10,6 +10,8 @@ import com.ielts.platform.business.identity.security.UserRole;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -68,9 +70,88 @@ public final class InMemoryIdentityRepositories {
             }
             UserAccount updated = new UserAccount(
                     current.id(), current.email(), current.passwordHash(), role, current.status(),
-                    current.displayName(), current.timezone(), current.locale(), current.createdAt());
+                    current.displayName(), current.timezone(), current.locale(), current.createdAt(),
+                    current.mustChangePassword(), current.failedLoginCount(), current.lockedUntil(),
+                    current.passwordChangedAt());
             byId.put(userId, updated);
             byEmail.put(current.email(), updated);
+        }
+
+        @Override
+        public int incrementFailedLogin(UUID userId) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                return 0;
+            }
+            replace(new UserAccount(
+                    current.id(), current.email(), current.passwordHash(), current.role(),
+                    current.status(), current.displayName(), current.timezone(), current.locale(),
+                    current.createdAt(), current.mustChangePassword(),
+                    current.failedLoginCount() + 1, current.lockedUntil(), current.passwordChangedAt()));
+            return 1;
+        }
+
+        @Override
+        public int lockAccount(UUID userId, LocalDateTime lockedUntil) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                return 0;
+            }
+            replace(new UserAccount(
+                    current.id(), current.email(), current.passwordHash(), current.role(),
+                    UserAccount.STATUS_LOCKED, current.displayName(), current.timezone(),
+                    current.locale(), current.createdAt(), current.mustChangePassword(),
+                    current.failedLoginCount(),
+                    lockedUntil == null ? null : lockedUntil.toInstant(ZoneOffset.UTC),
+                    current.passwordChangedAt()));
+            return 1;
+        }
+
+        @Override
+        public int unlockAccount(UUID userId) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                return 0;
+            }
+            replace(new UserAccount(
+                    current.id(), current.email(), current.passwordHash(), current.role(),
+                    UserAccount.STATUS_ACTIVE, current.displayName(), current.timezone(),
+                    current.locale(), current.createdAt(), current.mustChangePassword(),
+                    0, null, current.passwordChangedAt()));
+            return 1;
+        }
+
+        @Override
+        public int resetFailedLogin(UUID userId) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                return 0;
+            }
+            replace(new UserAccount(
+                    current.id(), current.email(), current.passwordHash(), current.role(),
+                    current.status(), current.displayName(), current.timezone(), current.locale(),
+                    current.createdAt(), current.mustChangePassword(), 0,
+                    current.lockedUntil(), current.passwordChangedAt()));
+            return 1;
+        }
+
+        @Override
+        public int updatePassword(UUID userId, String passwordHash, LocalDateTime changedAt) {
+            UserAccount current = byId.get(userId);
+            if (current == null) {
+                return 0;
+            }
+            replace(new UserAccount(
+                    current.id(), current.email(), passwordHash, current.role(),
+                    current.status(), current.displayName(), current.timezone(), current.locale(),
+                    current.createdAt(), false, current.failedLoginCount(), current.lockedUntil(),
+                    changedAt == null ? null : changedAt.toInstant(ZoneOffset.UTC)));
+            return 1;
+        }
+
+        private void replace(UserAccount updated) {
+            byId.put(updated.id(), updated);
+            byEmail.put(updated.email(), updated);
         }
 
         public UserAccount requireByEmail(String email) {

@@ -57,7 +57,7 @@ class UserMapperXmlBindingTest {
     // --- MyBatis configuration really loaded the XML ---
 
     @Test
-    void allSixMapperStatementsAreRegisteredFromXmlWithExpectedCommandTypes() {
+    void allMapperStatementsAreRegisteredFromXmlWithExpectedCommandTypes() {
         Configuration configuration = sqlSessionFactory.getConfiguration();
 
         assertThat(configuration.hasStatement(NAMESPACE + ".selectById")).isTrue();
@@ -66,6 +66,11 @@ class UserMapperXmlBindingTest {
         assertThat(configuration.hasStatement(NAMESPACE + ".insertProfile")).isTrue();
         assertThat(configuration.hasStatement(NAMESPACE + ".updateLastLoginAt")).isTrue();
         assertThat(configuration.hasStatement(NAMESPACE + ".updateStatus")).isTrue();
+        assertThat(configuration.hasStatement(NAMESPACE + ".incrementFailedLogin")).isTrue();
+        assertThat(configuration.hasStatement(NAMESPACE + ".lockAccount")).isTrue();
+        assertThat(configuration.hasStatement(NAMESPACE + ".unlockAccount")).isTrue();
+        assertThat(configuration.hasStatement(NAMESPACE + ".resetFailedLogin")).isTrue();
+        assertThat(configuration.hasStatement(NAMESPACE + ".updatePassword")).isTrue();
 
         assertThat(configuration.getMappedStatement(NAMESPACE + ".selectById").getSqlCommandType())
                 .isEqualTo(SqlCommandType.SELECT);
@@ -79,6 +84,11 @@ class UserMapperXmlBindingTest {
                 .isEqualTo(SqlCommandType.UPDATE);
         assertThat(configuration.getMappedStatement(NAMESPACE + ".updateStatus").getSqlCommandType())
                 .isEqualTo(SqlCommandType.UPDATE);
+        for (String write : new String[]{
+                "incrementFailedLogin", "lockAccount", "unlockAccount", "resetFailedLogin", "updatePassword"}) {
+            assertThat(configuration.getMappedStatement(NAMESPACE + "." + write).getSqlCommandType())
+                    .isEqualTo(SqlCommandType.UPDATE);
+        }
 
         // application.yml mybatis.configuration.map-underscore-to-camel-case is bound.
         assertThat(configuration.isMapUnderscoreToCamelCase()).isTrue();
@@ -94,12 +104,13 @@ class UserMapperXmlBindingTest {
 
         ResultMap resultMap = configuration.getResultMap(resultMapId);
         assertThat(resultMap.getType()).isEqualTo(UserAccount.class);
-        assertThat(resultMap.getConstructorResultMappings()).hasSize(9);
+        assertThat(resultMap.getConstructorResultMappings()).hasSize(13);
         assertThat(resultMap.getConstructorResultMappings())
                 .extracting("property")
                 .containsExactly(
                         "id", "email", "passwordHash", "role", "status",
-                        "displayName", "timezone", "locale", "createdAt"
+                        "displayName", "timezone", "locale", "createdAt",
+                        "mustChangePassword", "failedLoginCount", "lockedUntil", "passwordChangedAt"
                 );
 
         MappedStatement selectById = configuration.getMappedStatement(NAMESPACE + ".selectById");
@@ -138,7 +149,8 @@ class UserMapperXmlBindingTest {
         );
         assertThat(baseColumns).contains(
                 "u.id, u.email, u.password_hash, u.role, u.status",
-                "p.display_name, p.`timezone`, p.locale, u.created_at"
+                "p.display_name, p.`timezone`, p.locale, u.created_at",
+                "u.must_change_password, u.failed_login_count, u.locked_until, u.password_changed_at"
         );
 
         // Conditional UPDATE: SET comes before WHERE, the expected status is bound in WHERE.
@@ -157,7 +169,9 @@ class UserMapperXmlBindingTest {
         String selectByIdSql = normalize(selectById.getSql());
         assertThat(selectByIdSql)
                 .contains("SELECT u.id, u.email, u.password_hash, u.role, u.status, "
-                        + "p.display_name, p.`timezone`, p.locale, u.created_at "
+                        + "p.display_name, p.`timezone`, p.locale, u.created_at, "
+                        + "u.must_change_password, u.failed_login_count, u.locked_until, "
+                        + "u.password_changed_at "
                         + "FROM users u JOIN user_profiles p ON p.user_id = u.id "
                         + "WHERE u.id = ?");
         assertThat(selectByIdSql).doesNotContain("*");
@@ -189,7 +203,11 @@ class UserMapperXmlBindingTest {
                 "Learner",
                 "Asia/Shanghai",
                 "zh-CN",
-                Instant.parse("2026-12-24T00:00:00Z")
+                Instant.parse("2026-12-24T00:00:00Z"),
+                false,
+                0,
+                null,
+                null
         );
 
         BoundSql insert = configuration.getMappedStatement(NAMESPACE + ".insert").getBoundSql(account);

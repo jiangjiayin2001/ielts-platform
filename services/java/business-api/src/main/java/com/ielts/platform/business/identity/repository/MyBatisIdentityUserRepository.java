@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,5 +49,35 @@ public class MyBatisIdentityUserRepository implements IdentityUserRepository {
     @Override
     public void updateLastLogin(UUID userId, Instant loggedInAt) {
         userMapper.updateLastLoginAt(userId.toString(), loggedInAt);
+    }
+
+    @Override
+    @Transactional
+    public int incrementFailedLogin(UUID userId) {
+        return userMapper.incrementFailedLogin(userId);
+    }
+
+    @Override
+    @Transactional
+    public int lockAccount(UUID userId, LocalDateTime lockedUntil) {
+        return userMapper.lockAccount(userId, lockedUntil);
+    }
+
+    @Override
+    @Transactional
+    public int unlockAccount(UUID userId) {
+        return userMapper.unlockAccount(userId);
+    }
+
+    @Override
+    @Transactional
+    public int resetFailedLogin(UUID userId) {
+        return userMapper.resetFailedLogin(userId);
+    }
+
+    @Override
+    @Transactional
+    public int updatePassword(UUID userId, String passwordHash, LocalDateTime changedAt) {
+        return userMapper.updatePassword(userId, passwordHash, changedAt);
     }
 }

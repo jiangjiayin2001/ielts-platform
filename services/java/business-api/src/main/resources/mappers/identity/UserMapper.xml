@@ -10,7 +10,8 @@
     -->
     <sql id="Base_Column_List">
         u.id, u.email, u.password_hash, u.role, u.status,
-        p.display_name, p.`timezone`, p.locale, u.created_at
+        p.display_name, p.`timezone`, p.locale, u.created_at,
+        u.must_change_password, u.failed_login_count, u.locked_until, u.password_changed_at
     </sql>
 
     <resultMap id="UserResultMap" type="com.ielts.platform.business.identity.domain.UserAccount" autoMapping="false">
@@ -25,6 +26,10 @@
             <arg column="timezone" javaType="java.lang.String" jdbcType="VARCHAR" name="timezone"/>
             <arg column="locale" javaType="java.lang.String" jdbcType="VARCHAR" name="locale"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="must_change_password" javaType="_boolean" jdbcType="TINYINT" name="mustChangePassword"/>
+            <arg column="failed_login_count" javaType="_int" jdbcType="INTEGER" name="failedLoginCount"/>
+            <arg column="locked_until" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lockedUntil"/>
+            <arg column="password_changed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="passwordChangedAt"/>
         </constructor>
     </resultMap>
 
@@ -74,6 +79,48 @@
         UPDATE users
         SET last_login_at = #{lastLoginAt, jdbcType=TIMESTAMP}
         WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <!-- Account security writes (V25). Every UPDATE refreshes updated_at in UTC. -->
+
+    <update id="incrementFailedLogin">
+        UPDATE users
+        SET failed_login_count = failed_login_count + 1,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{userId, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler}
+    </update>
+
+    <update id="lockAccount">
+        UPDATE users
+        SET status = 'LOCKED',
+            locked_until = #{lockedUntil, jdbcType=TIMESTAMP},
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{userId, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler}
+    </update>
+
+    <update id="unlockAccount">
+        UPDATE users
+        SET status = 'ACTIVE',
+            failed_login_count = 0,
+            locked_until = NULL,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{userId, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler}
+    </update>
+
+    <update id="resetFailedLogin">
+        UPDATE users
+        SET failed_login_count = 0,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{userId, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE users
+        SET password_hash = #{passwordHash, jdbcType=VARCHAR},
+            password_changed_at = #{changedAt, jdbcType=TIMESTAMP},
+            must_change_password = 0,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{userId, jdbcType=CHAR, typeHandler=com.ielts.platform.business.persistence.UuidTypeHandler}
     </update>
 
     <!--
