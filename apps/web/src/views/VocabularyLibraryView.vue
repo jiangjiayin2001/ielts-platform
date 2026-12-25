@@ -9,7 +9,8 @@ import type {
   VocabularyLibraryItem,
   VocabularyTopic,
 } from '../api/types'
-import { addVocabularyFavorite, getVocabularyLibrary } from '../api/vocabulary'
+import { getVocabularyLibrary } from '../api/vocabulary'
+import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
@@ -44,9 +45,9 @@ const keyword = ref('')
 const isLoading = ref(true)
 const loadError = ref('')
 const selectedWord = ref<VocabularyLibraryItem | null>(null)
-const favoritePending = ref(false)
 const favoriteMessage = ref('')
-const favoriteError = ref('')
+/** 点「加入生词本」先选分类，面板自己调接口落库。 */
+const favoritePickerOpen = ref(false)
 const canSpeak = computed(() => isSpeechSupported())
 
 function toErrorMessage(error: unknown): string {
@@ -125,10 +126,11 @@ function goPage(next: number): void {
 function openDrawer(item: VocabularyLibraryItem): void {
   selectedWord.value = item
   favoriteMessage.value = ''
-  favoriteError.value = ''
+  favoritePickerOpen.value = false
 }
 
 function closeDrawer(): void {
+  favoritePickerOpen.value = false
   selectedWord.value = null
 }
 
@@ -136,20 +138,16 @@ function speak(item: VocabularyLibraryItem): void {
   speakEnglishWord(item.word)
 }
 
-async function addFavorite(): Promise<void> {
-  const word = selectedWord.value
-  if (!word || favoritePending.value) return
-  favoritePending.value = true
+function openFavoritePicker(): void {
+  if (!selectedWord.value || favoritePickerOpen.value) return
   favoriteMessage.value = ''
-  favoriteError.value = ''
-  try {
-    await addVocabularyFavorite(word.wordId)
-    favoriteMessage.value = '已加入生词本'
-  } catch (error) {
-    favoriteError.value = toErrorMessage(error)
-  } finally {
-    favoritePending.value = false
-  }
+  favoritePickerOpen.value = true
+}
+
+/** 分类选择面板回调：收藏已由面板完成，这里只更新提示。 */
+function onFavoritePicked(folderName: string | null): void {
+  favoritePickerOpen.value = false
+  favoriteMessage.value = folderName ? `已收藏到「${folderName}」` : '已加入生词本（未分类）'
 }
 
 onMounted(() => {
@@ -399,17 +397,23 @@ onMounted(() => {
             <button
               type="button"
               class="library-drawer__button library-drawer__button--primary"
-              :disabled="favoritePending"
               data-testid="library-add-favorite"
-              @click="addFavorite"
+              @click="openFavoritePicker"
             >
               加入生词本
             </button>
           </div>
+          <FavoriteFolderPicker
+            v-if="favoritePickerOpen"
+            :word-id="selectedWord.wordId"
+            :word="selectedWord.word"
+            inline
+            @done="onFavoritePicked"
+            @close="favoritePickerOpen = false"
+          />
           <p v-if="favoriteMessage" class="library-drawer__success" role="status">
             {{ favoriteMessage }}
           </p>
-          <p v-if="favoriteError" class="form-alert" role="alert">{{ favoriteError }}</p>
         </div>
       </div>
     </aside>

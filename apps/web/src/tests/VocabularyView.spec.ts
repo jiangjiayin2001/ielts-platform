@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  VocabularyFolder,
   VocabularyLibraryItem,
   VocabularySettings,
   VocabularyStatsData,
@@ -10,6 +11,9 @@ import type {
 import { ERROR_CODES } from '../constants/errorCodes'
 import VocabularyView from '../views/VocabularyView.vue'
 import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
+
+/** 收藏面板里出现的分类。 */
+const FOLDER: VocabularyFolder = { id: 'folder-writing', name: '写作高频', wordCount: 3 }
 
 function makeItem(overrides: Partial<VocabularyStudyItem> = {}): VocabularyStudyItem {
   return {
@@ -190,6 +194,28 @@ function setupFetch(
         }),
       })
     }
+    if (url.includes('/api/v1/vocabulary/folders') && method === 'POST') {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      return mockResponse({
+        body: successEnvelope({
+          folder: { id: 'folder-new', name: String(body.name ?? '新分类'), wordCount: 0 },
+        }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/folders') && method === 'GET') {
+      return mockResponse({
+        body: successEnvelope({ items: [FOLDER], total: 1 }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/favorites/') && method === 'PUT') {
+      return mockResponse({
+        body: successEnvelope({
+          wordId: 'word-1',
+          folderId: FOLDER.id,
+          folderName: FOLDER.name,
+        }),
+      })
+    }
     if (url.includes('/api/v1/vocabulary/favorites') && method === 'POST') {
       return mockResponse({
         body: successEnvelope({
@@ -345,7 +371,7 @@ describe('今日学习页 VocabularyView', () => {
     expect((input.element as HTMLInputElement).value).toBe('benefit')
   })
 
-  it('学习卡片上可以直接收藏，再点一次取消收藏', async () => {
+  it('收藏先选分类：选中分类后落库，再点一次取消收藏', async () => {
     stubRandom(0)
     const { fetchMock } = setupFetch([makeItem()])
     const wrapper = mountView()
@@ -355,13 +381,24 @@ describe('今日学习页 VocabularyView', () => {
     await wrapper.get('[data-testid="study-favorite"]').trigger('click')
     await flushPromises()
 
-    const postCall = fetchMock.mock.calls.find(
-      ([input, init]) =>
-        String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
-    )
-    expect(postCall).toBeTruthy()
+    // 点「收藏」先把分类面板亮出来，此时还没写库
+    expect(wrapper.findAll('[data-testid="favorite-folder-picker"]')).toHaveLength(1)
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
+      ),
+    ).toBe(false)
+
+    await wrapper.get(`[data-testid="favorite-folder-${FOLDER.id}"]`).trigger('click')
+    await flushPromises()
+
+    const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(putCall).toBeTruthy()
+    expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({ folderId: FOLDER.id })
+    expect(wrapper.findAll('[data-testid="favorite-folder-picker"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="study-favorite"]').text()).toContain('已收藏')
-    expect(wrapper.get('[data-testid="study-favorite-notice"]').text()).toContain('已加入生词本')
+    expect(wrapper.get('[data-testid="study-favorite-notice"]').text()).toContain('写作高频')
 
     await wrapper.get('[data-testid="study-favorite"]').trigger('click')
     await flushPromises()
@@ -370,7 +407,54 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-favorite"]').text()).not.toContain('已收藏')
   })
 
-  it('答错后主动问要不要加入生词本，选加入即收藏', async () => {
+  it('分类面板里可以选「未分类」，走普通收藏接口', async () => {
+    stubRandom(0)
+    const { fetchMock } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-favorite"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="favorite-folder-none"]').trigger('click')
+    await flushPromises()
+
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
+    )
+    expect(postCall).toBeTruthy()
+    expect(wrapper.get('[data-testid="study-favorite-notice"]').text()).toContain('未分类')
+  })
+
+  it('分类面板里可以现场新建分类并直接收藏进去', async () => {
+    stubRandom(0)
+    const { fetchMock } = setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-favorite"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="favorite-folder-new-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="favorite-folder-new-input"]').setValue('听力场景')
+    await wrapper.get('.folder-picker__create').trigger('submit')
+    await flushPromises()
+
+    const postFolder = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/vocabulary/folders') && init?.method === 'POST',
+    )
+    expect(postFolder).toBeTruthy()
+    const putCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith('/api/v1/vocabulary/favorites/word-1/folder') &&
+        init?.method === 'PUT',
+    )
+    expect(putCall).toBeTruthy()
+    expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({ folderId: 'folder-new' })
+    expect(wrapper.get('[data-testid="study-favorite-notice"]').text()).toContain('听力场景')
+  })
+
+  it('答错后主动问要不要加入生词本，选加入并挑分类即收藏', async () => {
     stubRandom(0)
     const { fetchMock } = setupFetch([makeItem()])
     const wrapper = mountView()
@@ -382,12 +466,11 @@ describe('今日学习页 VocabularyView', () => {
 
     await wrapper.get('[data-testid="study-collect-accept"]').trigger('click')
     await flushPromises()
+    await wrapper.get(`[data-testid="favorite-folder-${FOLDER.id}"]`).trigger('click')
+    await flushPromises()
 
-    const postCall = fetchMock.mock.calls.find(
-      ([input, init]) =>
-        String(input).endsWith('/api/v1/vocabulary/favorites') && init?.method === 'POST',
-    )
-    expect(postCall).toBeTruthy()
+    const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(putCall).toBeTruthy()
     expect(wrapper.findAll('[data-testid="study-collect-prompt"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="study-favorite"]').text()).toContain('已收藏')
   })

@@ -12,7 +12,6 @@ import type {
   VocabularyTopicStat,
 } from '../api/types'
 import {
-  addVocabularyFavorite,
   answerVocabularyStudy,
   getVocabularySettings,
   getVocabularyStats,
@@ -22,6 +21,7 @@ import {
   updateVocabularySettings,
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
+import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
 import { isSpeechSupported, speakEnglishWord } from '../utils/speech'
@@ -102,6 +102,8 @@ const spellingInputRef = ref<HTMLInputElement | null>(null)
 const favoritedIds = ref<string[]>([])
 const favoriteBusy = ref(false)
 const favoriteNotice = ref('')
+/** 收藏时先弹出分类选择面板，选中分类才算收藏完成。 */
+const favoritePickerOpen = ref(false)
 const collectDeclined = ref(false)
 const canSpeak = computed(() => isSpeechSupported())
 
@@ -266,6 +268,7 @@ function resetCardState(): void {
   spellingCorrect.value = null
   revealed.value = false
   favoriteNotice.value = ''
+  favoritePickerOpen.value = false
   collectDeclined.value = false
   cardStartedAt.value = Date.now()
   if (currentMode.value === 'SPELLING') {
@@ -281,18 +284,17 @@ function focusSpellingInput(): void {
 async function toggleFavorite(): Promise<boolean> {
   const item = currentItem.value
   if (!item || favoriteBusy.value) return false
+  if (!favoritedIds.value.includes(item.wordId)) {
+    // 还没收藏：先让学员选分类，选中后由选择面板自己调接口。
+    favoritePickerOpen.value = true
+    return false
+  }
   favoriteBusy.value = true
   actionError.value = ''
   try {
-    if (favoritedIds.value.includes(item.wordId)) {
-      await removeVocabularyFavorite(item.wordId)
-      favoritedIds.value = favoritedIds.value.filter((id) => id !== item.wordId)
-      favoriteNotice.value = '已从生词本移除'
-    } else {
-      await addVocabularyFavorite(item.wordId)
-      favoritedIds.value = [...favoritedIds.value, item.wordId]
-      favoriteNotice.value = '已加入生词本，可在生词本里分类'
-    }
+    await removeVocabularyFavorite(item.wordId)
+    favoritedIds.value = favoritedIds.value.filter((id) => id !== item.wordId)
+    favoriteNotice.value = '已从生词本移除'
     return true
   } catch (error) {
     actionError.value = toErrorMessage(error)
@@ -300,6 +302,17 @@ async function toggleFavorite(): Promise<boolean> {
   } finally {
     favoriteBusy.value = false
   }
+}
+
+/** 分类选择面板回调：收藏完成，把词标成已收藏并提示落在哪个分类。 */
+function onFavoritePicked(folderName: string | null): void {
+  const item = currentItem.value
+  favoritePickerOpen.value = false
+  if (!item) return
+  if (!favoritedIds.value.includes(item.wordId)) {
+    favoritedIds.value = [...favoritedIds.value, item.wordId]
+  }
+  favoriteNotice.value = folderName ? `已收藏到「${folderName}」` : '已加入生词本（未分类）'
 }
 
 async function collectWord(): Promise<void> {
@@ -649,19 +662,28 @@ onBeforeUnmount(() => {
             <span class="study-card__counter" data-testid="study-counter">
               第 {{ currentIndex + 1 }} / {{ items.length }} 张
             </span>
-            <button
-              type="button"
-              class="study-card__favorite"
-              :class="{ 'study-card__favorite--on': currentFavorited }"
-              :disabled="favoriteBusy"
-              :aria-pressed="currentFavorited ? 'true' : 'false'"
-              :aria-label="currentFavorited ? '从生词本移除' : '加入生词本'"
-              data-testid="study-favorite"
-              @click="toggleFavorite"
-            >
-              <span aria-hidden="true">{{ currentFavorited ? '★' : '☆' }}</span>
-              {{ currentFavorited ? '已收藏' : '收藏' }}
-            </button>
+            <div class="study-card__favorite-slot">
+              <button
+                type="button"
+                class="study-card__favorite"
+                :class="{ 'study-card__favorite--on': currentFavorited }"
+                :disabled="favoriteBusy"
+                :aria-pressed="currentFavorited ? 'true' : 'false'"
+                :aria-label="currentFavorited ? '从生词本移除' : '加入生词本'"
+                data-testid="study-favorite"
+                @click="toggleFavorite"
+              >
+                <span aria-hidden="true">{{ currentFavorited ? '★' : '☆' }}</span>
+                {{ currentFavorited ? '已收藏' : '收藏' }}
+              </button>
+              <FavoriteFolderPicker
+                v-if="favoritePickerOpen && currentItem"
+                :word-id="currentItem.wordId"
+                :word="currentItem.word"
+                @done="onFavoritePicked"
+                @close="favoritePickerOpen = false"
+              />
+            </div>
           </div>
 
           <p
@@ -1248,6 +1270,11 @@ onBeforeUnmount(() => {
   color: var(--color-text-subtle);
   font-size: 0.82rem;
   font-weight: 600;
+}
+
+.study-card__favorite-slot {
+  position: relative;
+  display: inline-flex;
 }
 
 .study-card__favorite {

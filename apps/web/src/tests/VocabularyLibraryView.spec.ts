@@ -61,6 +61,26 @@ function setupFetch(
         }),
       })
     }
+    if (url.pathname.includes('/api/v1/vocabulary/folders') && init?.method !== 'POST') {
+      return mockResponse({
+        body: successEnvelope({
+          items: [{ id: 'folder-writing', name: '写作高频', wordCount: 3 }],
+          total: 1,
+        }),
+      })
+    }
+    if (url.pathname.includes('/api/v1/vocabulary/favorites/') && init?.method === 'PUT') {
+      scenario.favoriteBodies.push(
+        init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {},
+      )
+      return mockResponse({
+        body: successEnvelope({
+          wordId: 'word-1',
+          folderId: 'folder-writing',
+          folderName: '写作高频',
+        }),
+      })
+    }
     if (url.pathname.includes('/api/v1/vocabulary/favorites') && init?.method === 'POST') {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
       scenario.favoriteBodies.push(body)
@@ -173,7 +193,7 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     expect(lastRequest).toContain('keyword=benefit')
   })
 
-  it('点击卡片打开详情抽屉，展示例句搭配并可加入生词本', async () => {
+  it('点击卡片打开详情抽屉，选分类后加入生词本', async () => {
     const scenario = setupFetch(() => ({ items: [makeItem()] }))
     const wrapper = mountLibrary()
     await flushPromises()
@@ -186,8 +206,14 @@ describe('词库浏览页 VocabularyLibraryView', () => {
 
     await wrapper.get('[data-testid="library-add-favorite"]').trigger('click')
     await flushPromises()
-    expect(scenario.favoriteBodies).toEqual([{ wordId: 'word-1' }])
-    expect(wrapper.get('[data-testid="library-drawer"]').text()).toContain('已加入生词本')
+    // 先亮出分类面板，还没落库
+    expect(wrapper.findAll('[data-testid="favorite-folder-picker"]')).toHaveLength(1)
+    expect(scenario.favoriteBodies).toEqual([])
+
+    await wrapper.get('[data-testid="favorite-folder-folder-writing"]').trigger('click')
+    await flushPromises()
+    expect(scenario.favoriteBodies).toEqual([{ folderId: 'folder-writing' }])
+    expect(wrapper.get('[data-testid="library-drawer"]').text()).toContain('写作高频')
 
     await wrapper.get('[data-testid="library-drawer-close"]').trigger('click')
     expect(wrapper.findAll('[data-testid="library-drawer"]')).toHaveLength(0)
