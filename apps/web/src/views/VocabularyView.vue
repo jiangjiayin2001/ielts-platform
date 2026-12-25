@@ -160,6 +160,23 @@ const spellingCaretIndex = computed(() => {
   return Math.min(spellingInput.value.length, Math.max(0, total - 1))
 })
 
+/** 拼写题只收拉丁字母，允许词内连字符、撇号和空格（well-being / o'clock）。 */
+const SPELLING_DISALLOWED = /[^A-Za-z'\- ]/g
+
+function applySpellingInput(raw: string, el?: HTMLInputElement | null): void {
+  const maxLength = currentItem.value?.word.length ?? 40
+  const cleaned = raw.replace(SPELLING_DISALLOWED, '').slice(0, maxLength)
+  spellingInput.value = cleaned
+  if (el && el.value !== cleaned) {
+    el.value = cleaned
+  }
+}
+
+function onSpellingInput(event: Event): void {
+  const target = event.target as HTMLInputElement
+  applySpellingInput(target.value, target)
+}
+
 const spellingHint = computed(() => {
   const word = currentItem.value?.word ?? ''
   if (!word) return ''
@@ -703,7 +720,7 @@ onBeforeUnmount(() => {
                 </div>
                 <input
                   ref="spellingInputRef"
-                  v-model="spellingInput"
+                  :value="spellingInput"
                   type="text"
                   class="study-spelling-capture"
                   :disabled="spellingChecked"
@@ -712,7 +729,9 @@ onBeforeUnmount(() => {
                   autocomplete="off"
                   autocapitalize="off"
                   spellcheck="false"
+                  lang="en"
                   data-testid="study-spelling-input"
+                  @input="onSpellingInput"
                 />
               </div>
               <AppButton
@@ -1355,8 +1374,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 0.35rem;
   align-items: center;
-  justify-content: center;
-  padding: 0.2rem 0;
+  justify-content: flex-start;
+  padding: 0.2rem 0 0.2rem 0.15rem;
 }
 
 .study-spelling-slot {

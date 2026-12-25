@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-27
+    image: ielts-web:m0-29
     logging: *default-logging
     ports:
       - "${WEB_PORT:-5173}:8080"

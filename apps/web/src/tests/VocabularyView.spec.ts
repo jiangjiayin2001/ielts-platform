@@ -306,6 +306,30 @@ describe('今日学习页 VocabularyView', () => {
     })
   })
 
+  it('拼写输入只收英文字母，中文和数字会被丢掉', async () => {
+    stubRandom(0.3)
+    setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const input = wrapper.get('[data-testid="study-spelling-input"]')
+    await input.setValue('词')
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toContain('已填 0 个')
+
+    await input.setValue('be词ne1')
+    expect((input.element as HTMLInputElement).value).toBe('bene')
+    expect(wrapper.get('[data-testid="study-spelling-hint"]').text()).toContain('已填 4 个')
+    const slots = wrapper
+      .get('[data-testid="study-spelling-slots"]')
+      .findAll('.study-spelling-slot')
+    expect(slots.map((slot) => slot.text()).join('')).toBe('bene')
+
+    // 超过单词长度也不会往格子里多塞字母。
+    await input.setValue('benefitbenefit')
+    expect((input.element as HTMLInputElement).value).toBe('benefit')
+  })
+
   it('学习卡片上可以直接收藏，再点一次取消收藏', async () => {
     stubRandom(0)
     const { fetchMock } = setupFetch([makeItem()])
