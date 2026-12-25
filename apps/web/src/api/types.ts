@@ -873,12 +873,15 @@ export interface VocabularyBook {
   description: string | null
   level: string | null
   wordCount: number
-  selected: boolean
+  added: boolean
+  active: boolean
+  newPerDay: number | null
+  targetRetention: number | null
 }
 
 export interface VocabularyBookListData {
   items: VocabularyBook[]
-  selectedBookId: string | null
+  activeBookId: string | null
 }
 
 export interface AdminVocabularyTag {

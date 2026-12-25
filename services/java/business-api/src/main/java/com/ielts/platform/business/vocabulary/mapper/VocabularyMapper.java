@@ -206,12 +206,26 @@ public interface VocabularyMapper {
 
     VocabularySettingsRow selectSettings(@Param("userId") String userId);
 
+    VocabularySettingsRow selectBookSettings(
+            @Param("userId") String userId,
+            @Param("bookId") String bookId
+    );
+
+    List<VocabularySettingsRow> selectUserSettings(@Param("userId") String userId);
+
     int upsertSettings(
             @Param("userId") String userId,
+            @Param("bookId") String bookId,
             @Param("newPerDay") int newPerDay,
             @Param("targetRetention") double targetRetention,
+            @Param("active") boolean active,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt
+    );
+
+    int removeBook(
+            @Param("userId") String userId,
+            @Param("bookId") String bookId
     );
 
     List<VocabularyStudyWordRow> selectDueReviewWords(
@@ -315,14 +329,13 @@ public interface VocabularyMapper {
 
     String selectBookId(@Param("bookId") String bookId);
 
-    String selectSelectedBookId(@Param("userId") String userId);
+    String selectActiveBookId(@Param("userId") String userId);
 
     String selectDefaultBookId();
 
-    int updateSelectedBook(
+    int activateBook(
             @Param("userId") String userId,
             @Param("bookId") String bookId,
-            @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt
     );
 

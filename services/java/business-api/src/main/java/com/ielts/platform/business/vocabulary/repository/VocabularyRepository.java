@@ -116,10 +116,20 @@ public interface VocabularyRepository {
     /** V33: appends one answered-card log row (weekly / monthly report aggregation). */
     void insertAnswerLog(VocabularyAnswerLogRow log);
 
+    /** The active book's learning plan (the one the learner is studying), if any. */
     Optional<VocabularySettingsRow> findSettings(UUID userId);
 
-    /** Inserts or updates the learner's study settings. */
+    /** One added book's learning plan, if the learner has added that book. */
+    Optional<VocabularySettingsRow> findBookSettings(UUID userId, UUID bookId);
+
+    /** Every book the learner has added, each with its own plan. */
+    List<VocabularySettingsRow> findUserSettings(UUID userId);
+
+    /** Inserts or updates one book's learning plan (keyed by user + book). */
     void upsertSettings(VocabularySettingsRow settings);
+
+    /** Removes one added book; callers are responsible for re-activating another book. */
+    int removeBook(UUID userId, UUID bookId);
 
     /** Due reviews joined with word metadata, ordered by due_at ascending. */
     List<VocabularyStudyWordRow> findDueReviewWords(UUID userId, Instant now, int limit);
@@ -198,13 +208,15 @@ public interface VocabularyRepository {
 
     Optional<UUID> findBookId(UUID bookId);
 
-    Optional<UUID> findSelectedBookId(UUID userId);
+    /** The book the learner is currently studying, if any. */
+    Optional<UUID> findActiveBookId(UUID userId);
 
-    /** Fallback book for learners who never picked one: lowest sort_order. */
+    /** Fallback book for learners who never added one: lowest sort_order. */
     Optional<UUID> findDefaultBookId();
 
-    /** The book a learner is studying: the explicit choice, else the default book. */
+    /** The book a learner is studying: the active book, else the default book. */
     Optional<UUID> findEffectiveBookId(UUID userId);
 
-    int updateSelectedBook(UUID userId, UUID bookId);
+    /** Marks one added book as active and clears the flag on the learner's other books. */
+    int activateBook(UUID userId, UUID bookId);
 }

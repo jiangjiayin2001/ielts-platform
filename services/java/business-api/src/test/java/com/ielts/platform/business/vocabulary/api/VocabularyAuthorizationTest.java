@@ -1275,8 +1275,25 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
+        public Optional<VocabularySettingsRow> findBookSettings(UUID userId, UUID bookId) {
+            VocabularySettingsRow row = settings.get(userId);
+            return row != null && bookId.equals(row.bookId()) ? Optional.of(row) : Optional.empty();
+        }
+
+        @Override
+        public List<VocabularySettingsRow> findUserSettings(UUID userId) {
+            VocabularySettingsRow row = settings.get(userId);
+            return row == null ? List.of() : List.of(row);
+        }
+
+        @Override
         public void upsertSettings(VocabularySettingsRow row) {
             settings.put(row.userId(), row);
+        }
+
+        @Override
+        public int removeBook(UUID userId, UUID bookId) {
+            return settings.remove(userId) == null ? 0 : 1;
         }
 
         @Override
@@ -1481,7 +1498,7 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public java.util.Optional<UUID> findSelectedBookId(UUID userId) {
+        public java.util.Optional<UUID> findActiveBookId(UUID userId) {
             return java.util.Optional.of(BOOK_ID);
         }
 
@@ -1496,7 +1513,7 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public int updateSelectedBook(UUID userId, UUID bookId) {
+        public int activateBook(UUID userId, UUID bookId) {
             return 1;
         }
 

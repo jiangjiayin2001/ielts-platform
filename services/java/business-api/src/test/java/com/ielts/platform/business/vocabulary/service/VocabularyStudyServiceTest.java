@@ -358,6 +358,7 @@ class VocabularyStudyServiceTest {
     @DisplayName("settings validates the new-word quota and allowed target retentions")
     void settingsValidateBoundaries() {
         when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.empty());
+        when(repository.findEffectiveBookId(STUDENT_ID)).thenReturn(Optional.of(BOOK_ID));
 
         assertThatThrownBy(() -> service.updateSettings(
                 new VocabularySettingsRequest(4, 0.9)))
@@ -442,7 +443,11 @@ class VocabularyStudyServiceTest {
 
     private static VocabularySettingsRow settings(int newPerDay, double retention) {
         return new VocabularySettingsRow(
-                STUDENT_ID, newPerDay, retention,
+                STUDENT_ID,
+                BOOK_ID,
+                newPerDay,
+                retention,
+                true,
                 Instant.parse("2026-12-01T00:00:00Z"),
                 Instant.parse("2026-12-01T00:00:00Z"));
     }

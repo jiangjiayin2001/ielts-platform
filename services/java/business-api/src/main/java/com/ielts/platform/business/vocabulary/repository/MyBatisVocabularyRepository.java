@@ -269,13 +269,30 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
+    public Optional<VocabularySettingsRow> findBookSettings(UUID userId, UUID bookId) {
+        return Optional.ofNullable(mapper.selectBookSettings(userId.toString(), bookId.toString()));
+    }
+
+    @Override
+    public List<VocabularySettingsRow> findUserSettings(UUID userId) {
+        return mapper.selectUserSettings(userId.toString());
+    }
+
+    @Override
     public void upsertSettings(VocabularySettingsRow settings) {
         mapper.upsertSettings(
                 settings.userId().toString(),
+                settings.bookId() == null ? null : settings.bookId().toString(),
                 settings.newPerDay(),
                 settings.targetRetention(),
+                settings.active(),
                 settings.createdAt(),
                 settings.updatedAt());
+    }
+
+    @Override
+    public int removeBook(UUID userId, UUID bookId) {
+        return mapper.removeBook(userId.toString(), bookId.toString());
     }
 
     @Override
@@ -454,8 +471,8 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public Optional<UUID> findSelectedBookId(UUID userId) {
-        return Optional.ofNullable(mapper.selectSelectedBookId(userId.toString()))
+    public Optional<UUID> findActiveBookId(UUID userId) {
+        return Optional.ofNullable(mapper.selectActiveBookId(userId.toString()))
                 .map(UUID::fromString);
     }
 
@@ -466,12 +483,12 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
 
     @Override
     public Optional<UUID> findEffectiveBookId(UUID userId) {
-        return findSelectedBookId(userId).or(this::findDefaultBookId);
+        return findActiveBookId(userId).or(this::findDefaultBookId);
     }
 
     @Override
-    public int updateSelectedBook(UUID userId, UUID bookId) {
+    public int activateBook(UUID userId, UUID bookId) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        return mapper.updateSelectedBook(userId.toString(), bookId.toString(), now, now);
+        return mapper.activateBook(userId.toString(), bookId.toString(), now);
     }
 }

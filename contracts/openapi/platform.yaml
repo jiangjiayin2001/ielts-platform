@@ -4118,6 +4118,309 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/vocabulary/books:
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyBooks
+      summary: List word books with the learner's per-book study plan
+      description: >-
+        Returns every word book together with the authenticated learner's per-book state:
+        added is true once the book has been added to the learner's study list, and active is
+        true for the single book currently being studied. Added books also carry the plan
+        newPerDay (5–200) and targetRetention (0.8/0.85/0.9/0.95); books not yet added leave
+        both null. activeBookId names the active book, or null when no book has been added
+        yet. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: Word books and the learner's per-book plans.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Vocabulary
+      operationId: addVocabularyBook
+      summary: Add a word book and set its study plan
+      description: >-
+        Adds the word book to the learner's study list with its own plan and makes it the book
+        currently being studied (any other added book is deactivated). newPerDay must be an
+        integer 5–200 and targetRetention one of 0.8/0.85/0.9/0.95; invalid values or unknown
+        request properties return 400 VALIDATION_ERROR. An unknown book returns 404
+        VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularySettingsRequest'
+      responses:
+        '200':
+          description: The refreshed word-book list.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown word book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_FOUND
+                  message: 该词书不存在，请刷新后重试。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/books/{bookId}:
+    put:
+      tags:
+        - Vocabulary
+      operationId: activateVocabularyBook
+      summary: Make an added word book the one currently being studied
+      description: >-
+        Switches the learner's active book to the given one. The book must already be in the
+        learner's study list; otherwise 409 VOCABULARY_BOOK_NOT_ADDED is returned. An unknown
+        book returns 404 VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The refreshed word-book list.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown word book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_FOUND
+                  message: 该词书不存在，请刷新后重试。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: The word book is not in the learner's study list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_ADDED
+                  message: 请先把这本词书加入学习，再继续操作。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Vocabulary
+      operationId: removeVocabularyBook
+      summary: Remove a word book from the learner's study list
+      description: >-
+        Removes the word book and its per-book plan. If it was the active book, the learner's
+        oldest remaining added book becomes active; when none remain, the learner has no active
+        book until one is added again. Removing a book that was never added returns 409
+        VOCABULARY_BOOK_NOT_ADDED; an unknown book returns 404 VOCABULARY_BOOK_NOT_FOUND.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The refreshed word-book list.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown word book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_FOUND
+                  message: 该词书不存在，请刷新后重试。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: The word book is not in the learner's study list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_ADDED
+                  message: 请先把这本词书加入学习，再继续操作。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/books/{bookId}/settings:
+    put:
+      tags:
+        - Vocabulary
+      operationId: updateVocabularyBookPlan
+      summary: Change one added word book's study plan
+      description: >-
+        Updates the plan (newPerDay, targetRetention) of an already added word book without
+        changing which book is active. newPerDay must be an integer 5–200 and targetRetention
+        one of 0.8/0.85/0.9/0.95. The book must be in the learner's study list; otherwise 409
+        VOCABULARY_BOOK_NOT_ADDED is returned. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularySettingsRequest'
+      responses:
+        '200':
+          description: The refreshed word-book list.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown word book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_FOUND
+                  message: 该词书不存在，请刷新后重试。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: The word book is not in the learner's study list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_ADDED
+                  message: 请先把这本词书加入学习，再继续操作。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/vocabulary/{wordId}/review:
     post:
       tags:
@@ -6566,6 +6869,8 @@ components:
         - ADMIN_PRACTICE_PAPER_HAS_SESSIONS
         - ADMIN_PRACTICE_QUESTION_SET_IN_PAPER
         - VOCAB_WORD_NOT_FOUND
+        - VOCABULARY_BOOK_NOT_FOUND
+        - VOCABULARY_BOOK_NOT_ADDED
         - ADMIN_VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_EXISTS
         - OPS_INVALID_FILTER
@@ -9943,6 +10248,80 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/VocabularyReviewData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularySettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [newPerDay, targetRetention]
+      properties:
+        newPerDay:
+          type: integer
+          minimum: 5
+          maximum: 200
+          description: Number of new words to study per day for one word book.
+        targetRetention:
+          type: number
+          enum: [0.8, 0.85, 0.9, 0.95]
+          description: Desired memory retention for the spaced-repetition schedule.
+
+    VocabularyBook:
+      type: object
+      additionalProperties: false
+      required: [bookId, name, description, level, wordCount, added, active]
+      properties:
+        bookId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        level:
+          type: string
+          description: Free-form level label shown on the book card (for example A1–A2).
+        wordCount:
+          type: integer
+          minimum: 0
+        added:
+          type: boolean
+          description: True once the learner has added this book to their study list.
+        active:
+          type: boolean
+          description: True for the single book the learner is currently studying.
+        newPerDay:
+          type: integer
+          nullable: true
+          minimum: 5
+          maximum: 200
+          description: Per-book daily new-word target; null until the book is added.
+        targetRetention:
+          type: number
+          nullable: true
+          enum: [0.8, 0.85, 0.9, 0.95]
+          description: Per-book desired retention; null until the book is added.
+
+    VocabularyBookListData:
+      type: object
+      additionalProperties: false
+      required: [items, activeBookId]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyBook'
+        activeBookId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+
+    VocabularyBookListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyBookListData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 

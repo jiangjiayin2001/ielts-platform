@@ -244,7 +244,7 @@ public class VocabularyController {
                 .body(ApiResponse.ok(vocabularyCatalogService.getTags()));
     }
 
-    /** 词书列表：带 wordCount 与当前选中的一本。 */
+    /** 词书列表：带已添加状态、每本书的学习计划与当前正在学的一本。 */
     @GetMapping("/books")
     public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> listBooks() {
         return ResponseEntity.ok()
@@ -252,13 +252,45 @@ public class VocabularyController {
                 .body(ApiResponse.ok(vocabularyCatalogService.getBooks()));
     }
 
-    /** 切换当前学习的词书。 */
+    /** 添加词书并设置学习计划，同时设为当前学习词书。 */
+    @PostMapping("/books/{bookId}")
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> addBook(
+            @PathVariable("bookId") String bookId,
+            @RequestBody VocabularySettingsRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.addBook(bookId, request)));
+    }
+
+    /** 切换当前学习的词书（必须是已加入的词书）。 */
     @PutMapping("/books/{bookId}")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> selectBook(
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> activateBook(
             @PathVariable("bookId") String bookId
     ) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyCatalogService.selectBook(bookId)));
+                .body(ApiResponse.ok(vocabularyCatalogService.activateBook(bookId)));
+    }
+
+    /** 修改一本已加入词书的学习计划。 */
+    @PutMapping("/books/{bookId}/settings")
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> updateBookPlan(
+            @PathVariable("bookId") String bookId,
+            @RequestBody VocabularySettingsRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.updateBookPlan(bookId, request)));
+    }
+
+    /** 把一本词书移出学习。 */
+    @DeleteMapping("/books/{bookId}")
+    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> removeBook(
+            @PathVariable("bookId") String bookId
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.removeBook(bookId)));
     }
 }

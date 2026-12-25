@@ -199,10 +199,13 @@ function setupFetch(
               description: null,
               level: 'B2',
               wordCount: scenario.items.length,
-              selected: true,
+              added: true,
+              active: true,
+              newPerDay: 15,
+              targetRetention: 0.9,
             },
           ],
-          selectedBookId: BOOK_ID,
+          activeBookId: BOOK_ID,
         }),
       })
     }
@@ -216,10 +219,13 @@ function setupFetch(
               description: null,
               level: 'B2',
               wordCount: scenario.items.length,
-              selected: true,
+              added: true,
+              active: true,
+              newPerDay: 15,
+              targetRetention: 0.9,
             },
           ],
-          selectedBookId: BOOK_ID,
+          activeBookId: BOOK_ID,
         }),
       })
     }

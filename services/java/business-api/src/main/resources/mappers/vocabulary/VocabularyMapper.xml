@@ -179,8 +179,11 @@
         <constructor>
             <idArg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
                    typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="book_id" javaType="java.util.UUID" jdbcType="CHAR" name="bookId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="new_per_day" javaType="_int" jdbcType="INTEGER" name="newPerDay"/>
             <arg column="target_retention" javaType="_double" jdbcType="DOUBLE" name="targetRetention"/>
+            <arg column="is_active" javaType="_boolean" jdbcType="TINYINT" name="active"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
             <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
         </constructor>
@@ -738,25 +741,51 @@
     </insert>
 
     <select id="selectSettings" resultMap="VocabularySettingsResultMap">
-        SELECT s.user_id, s.new_per_day, s.target_retention, s.created_at, s.updated_at
+        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.is_active = 1
+        LIMIT 1
+    </select>
+
+    <select id="selectBookSettings" resultMap="VocabularySettingsResultMap">
+        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
+        FROM vocab_settings s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.book_id = #{bookId, jdbcType=CHAR}
+        LIMIT 1
+    </select>
+
+    <select id="selectUserSettings" resultMap="VocabularySettingsResultMap">
+        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
+        FROM vocab_settings s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+        ORDER BY s.created_at ASC
     </select>
 
     <insert id="upsertSettings">
         INSERT INTO vocab_settings
-            (user_id, new_per_day, target_retention, created_at, updated_at)
+            (user_id, book_id, new_per_day, target_retention, is_active, created_at, updated_at)
         VALUES
             (#{userId, jdbcType=CHAR},
+             #{bookId, jdbcType=CHAR},
              #{newPerDay, jdbcType=INTEGER},
              #{targetRetention, jdbcType=DOUBLE},
+             #{active, jdbcType=TINYINT},
              #{createdAt, jdbcType=TIMESTAMP},
              #{updatedAt, jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
             new_per_day = #{newPerDay, jdbcType=INTEGER},
             target_retention = #{targetRetention, jdbcType=DOUBLE},
+            is_active = #{active, jdbcType=TINYINT},
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
     </insert>
+
+    <delete id="removeBook">
+        DELETE FROM vocab_settings
+        WHERE user_id = #{userId, jdbcType=CHAR}
+          AND book_id = #{bookId, jdbcType=CHAR}
+    </delete>
 
     <select id="selectDueReviewWords" resultMap="VocabularyStudyWordResultMap">
         SELECT
@@ -1014,21 +1043,23 @@
         SELECT b.id FROM vocab_books b WHERE b.id = #{bookId, jdbcType=CHAR}
     </select>
 
-    <select id="selectSelectedBookId" resultType="java.lang.String">
-        SELECT s.book_id FROM vocab_settings s WHERE s.user_id = #{userId, jdbcType=CHAR}
+    <select id="selectActiveBookId" resultType="java.lang.String">
+        SELECT s.book_id
+        FROM vocab_settings s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.is_active = 1
+        LIMIT 1
     </select>
 
     <select id="selectDefaultBookId" resultType="java.lang.String">
         SELECT b.id FROM vocab_books b ORDER BY b.sort_order ASC, b.name ASC LIMIT 1
     </select>
 
-    <insert id="updateSelectedBook">
-        INSERT INTO vocab_settings (user_id, new_per_day, target_retention, book_id, created_at, updated_at)
-        VALUES (#{userId, jdbcType=CHAR}, 15, 0.9, #{bookId, jdbcType=CHAR},
-                #{createdAt, jdbcType=TIMESTAMP}, #{updatedAt, jdbcType=TIMESTAMP})
-        ON DUPLICATE KEY UPDATE
-            book_id = VALUES(book_id),
-            updated_at = VALUES(updated_at)
-    </insert>
+    <update id="activateBook">
+        UPDATE vocab_settings
+        SET is_active = (book_id = #{bookId, jdbcType=CHAR}),
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE user_id = #{userId, jdbcType=CHAR}
+    </update>
 
 </mapper>

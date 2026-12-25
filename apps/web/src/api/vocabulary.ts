@@ -291,6 +291,39 @@ export async function selectVocabularyBook(bookId: string): Promise<VocabularyBo
   return envelope.data
 }
 
+/** 添加一本词书并设置它的学习计划，同时设为当前词书。 */
+export async function addVocabularyBook(
+  bookId: string,
+  plan: VocabularySettings,
+): Promise<VocabularyBookListData> {
+  const envelope = await request<VocabularyBookListData>(
+    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
+    { method: 'POST', body: plan },
+  )
+  return envelope.data
+}
+
+/** 修改一本已加入词书的学习计划。 */
+export async function updateVocabularyBookPlan(
+  bookId: string,
+  plan: VocabularySettings,
+): Promise<VocabularyBookListData> {
+  const envelope = await request<VocabularyBookListData>(
+    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}/settings`,
+    { method: 'PUT', body: plan },
+  )
+  return envelope.data
+}
+
+/** 把一本词书移出学习。 */
+export async function removeVocabularyBook(bookId: string): Promise<VocabularyBookListData> {
+  const envelope = await request<VocabularyBookListData>(
+    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
+    { method: 'DELETE' },
+  )
+  return envelope.data
+}
+
 export interface VocabularyLibraryParams {
   tag?: string
   cefr?: VocabularyLevel | ''
@@ -482,6 +515,9 @@ export const vocabularyApi = {
   getVocabularyTags,
   getVocabularyBooks,
   selectVocabularyBook,
+  addVocabularyBook,
+  updateVocabularyBookPlan,
+  removeVocabularyBook,
   getVocabularyLibrary,
   listAdminVocabulary,
   createAdminVocabularyWord,

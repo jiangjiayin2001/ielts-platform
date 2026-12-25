@@ -362,10 +362,18 @@ public class VocabularyStudyService {
         }
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularySettingsRow existing = repository.findSettings(userId).orElse(null);
+        UUID bookId = existing != null
+                ? existing.bookId()
+                : repository.findEffectiveBookId(userId).orElse(null);
+        if (bookId == null) {
+            throw VocabularyException.bookNotFound();
+        }
         VocabularySettingsRow row = new VocabularySettingsRow(
                 userId,
+                bookId,
                 newPerDay,
                 requestedRetention,
+                true,
                 existing == null ? now : existing.createdAt(),
                 now);
         repository.upsertSettings(row);
@@ -480,8 +488,10 @@ public class VocabularyStudyService {
     private VocabularySettingsRow settingsOf(UUID userId) {
         return repository.findSettings(userId).orElseGet(() -> new VocabularySettingsRow(
                 userId,
+                null,
                 VocabularySettingsRow.DEFAULT_NEW_PER_DAY,
                 VocabularySettingsRow.DEFAULT_TARGET_RETENTION,
+                false,
                 null,
                 null));
     }

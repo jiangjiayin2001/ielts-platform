@@ -80,10 +80,13 @@ function setupFetch(
               description: null,
               level: 'B2',
               wordCount: 3,
-              selected: true,
+              added: true,
+              active: true,
+              newPerDay: 15,
+              targetRetention: 0.9,
             },
           ],
-          selectedBookId: 'book-ielts',
+          activeBookId: 'book-ielts',
         }),
       })
     }

@@ -56,6 +56,13 @@ public final class VocabularyException extends RuntimeException {
                 VocabularyErrorCodes.MESSAGE_BOOK_NOT_FOUND, List.of());
     }
 
+    /** 学员对一本尚未加入学习的词书做切换/改计划/移除：按未加入返回 409。 */
+    public static VocabularyException bookNotAdded() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.BOOK_NOT_ADDED,
+                VocabularyErrorCodes.MESSAGE_BOOK_NOT_ADDED, List.of());
+    }
+
     /**
      * 生词本分类不存在，或不属于当前学员。两种情况共用 404，避免泄露别人有哪些分类。
      */
