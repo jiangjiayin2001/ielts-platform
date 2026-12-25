@@ -507,7 +507,7 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="study-review-link"]').text()).toBe('复习 · 3')
   })
 
-  it('展示学习统计：四个数字、30 天热力图和话题掌握条', async () => {
+  it('展示学习统计：四个数字和话题掌握条', async () => {
     setupFetch([makeItem()], { stats: makeStats() })
     const wrapper = mountView()
     await flushPromises()
@@ -516,7 +516,9 @@ describe('今日学习页 VocabularyView', () => {
     expect(wrapper.get('[data-testid="stat-mastered"]').text()).toBe('4')
     expect(wrapper.get('[data-testid="stat-due"]').text()).toBe('3')
     expect(wrapper.get('[data-testid="stat-streak"]').text()).toBe('5')
-    expect(wrapper.findAll('.heatmap__cell')).toHaveLength(30)
+    // 热力图已下线，不再渲染。
+    expect(wrapper.findAll('[data-testid="stats-heatmap"]')).toHaveLength(0)
+    expect(wrapper.findAll('.heatmap__cell')).toHaveLength(0)
     const topicPanel = wrapper.get('[data-testid="stats-topic-bars"]')
     expect(topicPanel.text()).toContain('健康')
     expect(topicPanel.text()).toContain('3 / 10')

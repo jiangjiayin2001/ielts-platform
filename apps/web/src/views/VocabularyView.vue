@@ -468,13 +468,6 @@ async function saveSettings(): Promise<void> {
   }
 }
 
-function heatmapLevel(count: number): number {
-  if (count <= 0) return 0
-  if (count < 5) return 1
-  if (count < 15) return 2
-  return 3
-}
-
 function topicBarWidth(topic: VocabularyTopicStat): string {
   if (topic.total <= 0) return '0%'
   return `${Math.min(100, Math.round((topic.mastered / topic.total) * 100))}%`
@@ -958,19 +951,6 @@ onBeforeUnmount(() => {
           <p class="study-stat__label">连续天数</p>
           <p class="study-stat__value" data-testid="stat-streak">{{ stats.streakDays }}</p>
         </article>
-      </div>
-
-      <div v-if="!isReviewMode" class="study-panel" data-testid="stats-heatmap">
-        <h2 class="study-panel__title">近 30 天学习记录</h2>
-        <div class="heatmap">
-          <span
-            v-for="day in stats.heatmap"
-            :key="day.date"
-            class="heatmap__cell"
-            :class="`heatmap__cell--${heatmapLevel(day.count)}`"
-            :title="`${day.date}：${day.count} 个`"
-          ></span>
-        </div>
       </div>
 
       <div v-if="!isReviewMode" class="study-panel" data-testid="stats-topic-bars">
@@ -1717,35 +1697,6 @@ onBeforeUnmount(() => {
   font-size: 1rem;
 }
 
-.heatmap {
-  display: grid;
-  grid-template-columns: repeat(15, minmax(0, 1fr));
-  gap: 0.3rem;
-}
-
-.heatmap__cell {
-  aspect-ratio: 1;
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border);
-  border-radius: 0.25rem;
-}
-
-.heatmap__cell--1 {
-  background: var(--color-primary-soft);
-  border-color: var(--color-border-strong);
-}
-
-.heatmap__cell--2 {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  opacity: 0.65;
-}
-
-.heatmap__cell--3 {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
-}
-
 .topic-bars {
   display: grid;
   gap: var(--space-2);
@@ -1844,10 +1795,6 @@ onBeforeUnmount(() => {
 
   .study-ratings__buttons {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .heatmap {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
   }
 
   .study-header {
