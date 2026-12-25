@@ -608,6 +608,35 @@ describe('机考答题页 PaperExamView', () => {
     expect(readMarks().highlights).toEqual([])
   })
 
+  it('题干和选项文字也能划词高亮与记笔记', async () => {
+    setupFetch()
+    const { wrapper } = await mountExam()
+
+    const question = wrapper.get('[data-question-number="1"]')
+    expect(
+      question
+        .get('[data-testid="exam-question"] .exam-question__prompt')
+        .attributes('data-highlight-scope'),
+    ).toBeDefined()
+
+    const firstOption = question.findAll('[data-testid="exam-option"]')[0]
+    selectTextIn(firstOption.get('.exam-option__text').element, 'Alpha')
+    await wrapper.trigger('mouseup')
+    await nextTick()
+    expect(wrapper.find('[data-testid="highlight-toolbar"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="highlight-button"]').trigger('click')
+    await nextTick()
+
+    const marks = wrapper.findAll('mark.exam-highlight')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].text()).toBe('Alpha')
+    expect(marks[0].element.closest('[data-testid="exam-option"]')).not.toBeNull()
+    expect(readMarks().highlights).toEqual([
+      expect.objectContaining({ anchorText: 'Alpha', occurrence: 0 }),
+    ])
+  })
+
   it('笔记保存后抽屉出现条目，可单条删除并同步更新 localStorage', async () => {
     setupFetch()
     const { wrapper } = await mountExam()

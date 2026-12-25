@@ -407,7 +407,22 @@ function goToQuestion(index: number) {
   answerSheetOpen.value = false
 }
 
-function selectOption(question: PracticeQuestion, option: string) {
+/** 题干与选项都能划词标注，所以刚划出来的文字或已有高亮上的点击不要顺带改答案。 */
+function clickIsMarkGesture(event: MouseEvent): boolean {
+  const target = event.target
+  if (target instanceof Element && target.closest('[data-highlight-id]')) return true
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
+  if (selection.toString().trim().length < 2) return false
+  const host = event.currentTarget
+  if (!(host instanceof Element)) return false
+  const node = selection.getRangeAt(0).commonAncestorContainer
+  const anchor = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
+  return anchor !== null && host.contains(anchor)
+}
+
+function selectOption(question: PracticeQuestion, option: string, event?: MouseEvent) {
+  if (event && clickIsMarkGesture(event)) return
   if (question.type === 'MULTIPLE_ANSWER') {
     toggleMulti(question, option)
     return
@@ -902,7 +917,7 @@ onMounted(async () => {
                     class="practice__option"
                     :class="{ 'practice__option--selected': isOptionSelected(question, option) }"
                     :aria-pressed="isOptionSelected(question, option)"
-                    @click="selectOption(question, option)"
+                    @click="selectOption(question, option, $event)"
                   >
                     <span
                       v-if="

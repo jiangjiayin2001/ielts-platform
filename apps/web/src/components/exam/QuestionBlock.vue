@@ -181,8 +181,24 @@ function isSingleSelected(index: number): boolean {
   return singleValue.value === label || (text !== '' && singleValue.value === text)
 }
 
-function selectSingle(questionNumber: number, index: number): void {
-  if (props.disabled) return
+/**
+ * 题干与选项都可以划词高亮/记笔记，所以点在“刚划出来的文字”或已有高亮上时不要顺带改答案。
+ */
+function selectionBlocksClick(event: MouseEvent): boolean {
+  const target = event.target
+  if (target instanceof Element && target.closest('[data-highlight-id]')) return true
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
+  if (selection.toString().trim().length < 2) return false
+  const host = event.currentTarget
+  if (!(host instanceof Element)) return false
+  const node = selection.getRangeAt(0).commonAncestorContainer
+  const anchor = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
+  return anchor !== null && host.contains(anchor)
+}
+
+function selectSingle(event: MouseEvent, questionNumber: number, index: number): void {
+  if (props.disabled || selectionBlocksClick(event)) return
   emit('change', questionNumber, optionLabel(index))
 }
 
@@ -199,8 +215,8 @@ function isMultiDisabled(index: number): boolean {
   return multipleValue.value.length >= maxChoices.value
 }
 
-function toggleMulti(questionNumber: number, index: number): void {
-  if (isMultiDisabled(index)) return
+function toggleMulti(event: MouseEvent, questionNumber: number, index: number): void {
+  if (isMultiDisabled(index) || selectionBlocksClick(event)) return
   const label = optionLabel(index)
   const current = multipleValue.value
   const next = current.includes(label)
@@ -209,8 +225,8 @@ function toggleMulti(questionNumber: number, index: number): void {
   emit('change', questionNumber, next)
 }
 
-function selectJudgement(questionNumber: number, value: string): void {
-  if (props.disabled) return
+function selectJudgement(event: MouseEvent, questionNumber: number, value: string): void {
+  if (props.disabled || selectionBlocksClick(event)) return
   emit('change', questionNumber, value)
 }
 
@@ -219,8 +235,8 @@ function isMatchingSelected(entry: string): boolean {
   return key !== '' && singleValue.value.trim().toLowerCase() === key
 }
 
-function selectMatching(questionNumber: number, entry: string): void {
-  if (props.disabled) return
+function selectMatching(event: MouseEvent, questionNumber: number, entry: string): void {
+  if (props.disabled || selectionBlocksClick(event)) return
   const key = matchingPoolKey(entry)
   if (!key) return
   emit('change', questionNumber, key)
@@ -291,7 +307,7 @@ function speakingPartLabel(part: string | null | undefined): string {
     </header>
 
     <template v-if="question.type === 'COMPLETION' && promptTokens.length > 0">
-      <p class="exam-question__prompt exam-question__prompt--inline">
+      <p class="exam-question__prompt exam-question__prompt--inline" data-highlight-scope>
         <template v-for="(token, tokenIndex) in promptTokens" :key="tokenIndex">
           <template v-if="token.kind === 'text'">{{ token.text }}</template>
           <span v-else class="exam-inline-blank">
@@ -312,7 +328,7 @@ function speakingPartLabel(part: string | null | undefined): string {
         </template>
       </p>
     </template>
-    <p v-else class="exam-question__prompt">{{ content.prompt }}</p>
+    <p v-else class="exam-question__prompt" data-highlight-scope>{{ content.prompt }}</p>
 
     <div v-if="question.type === 'SINGLE_CHOICE'" class="exam-options">
       <button
@@ -324,10 +340,10 @@ function speakingPartLabel(part: string | null | undefined): string {
         :disabled="disabled"
         :aria-pressed="isSingleSelected(index)"
         data-testid="exam-option"
-        @click="selectSingle(question.number, index)"
+        @click="selectSingle($event, question.number, index)"
       >
         <span class="exam-option__badge">{{ optionLabel(index) }}</span>
-        <span class="exam-option__text">{{ option }}</span>
+        <span class="exam-option__text" data-highlight-scope>{{ option }}</span>
       </button>
     </div>
 
@@ -343,12 +359,12 @@ function speakingPartLabel(part: string | null | undefined): string {
         role="checkbox"
         :aria-checked="isMultiSelected(index)"
         data-testid="exam-option"
-        @click="toggleMulti(question.number, index)"
+        @click="toggleMulti($event, question.number, index)"
       >
         <span class="exam-option__badge">
           {{ isMultiSelected(index) ? '✓' : optionLabel(index) }}
         </span>
-        <span class="exam-option__text">{{ option }}</span>
+        <span class="exam-option__text" data-highlight-scope>{{ option }}</span>
       </button>
     </div>
 
@@ -366,7 +382,7 @@ function speakingPartLabel(part: string | null | undefined): string {
         :disabled="disabled"
         :aria-pressed="singleValue === value"
         data-testid="exam-judgement-option"
-        @click="selectJudgement(question.number, value)"
+        @click="selectJudgement($event, question.number, value)"
       >
         <strong>{{ value }}</strong>
         <span>{{ judgementLabel(value) }}</span>
@@ -387,7 +403,7 @@ function speakingPartLabel(part: string | null | undefined): string {
         :disabled="disabled"
         :aria-pressed="singleValue === value"
         data-testid="exam-judgement-option"
-        @click="selectJudgement(question.number, value)"
+        @click="selectJudgement($event, question.number, value)"
       >
         <strong>{{ value }}</strong>
         <span>{{ judgementLabel(value) }}</span>
@@ -404,12 +420,12 @@ function speakingPartLabel(part: string | null | undefined): string {
         :disabled="disabled"
         :aria-pressed="isMatchingSelected(entry)"
         data-testid="exam-option"
-        @click="selectMatching(question.number, entry)"
+        @click="selectMatching($event, question.number, entry)"
       >
         <span v-if="!hasPrefixedOptionLabel(entry)" class="exam-option__badge">
           {{ matchingPoolKey(entry).toUpperCase() }}
         </span>
-        <span class="exam-option__text">{{ entry }}</span>
+        <span class="exam-option__text" data-highlight-scope>{{ entry }}</span>
       </button>
       <p v-if="pool.length === 0" class="exam-question__hint">此题暂无匹配选项</p>
     </div>
@@ -608,6 +624,8 @@ function speakingPartLabel(part: string | null | undefined): string {
   font-size: 0.96rem;
   line-height: 1.75;
   white-space: pre-line;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .exam-question__prompt--inline {
@@ -685,6 +703,8 @@ function speakingPartLabel(part: string | null | undefined): string {
 
 .exam-option__text {
   line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .exam-judgements {
