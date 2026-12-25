@@ -110,7 +110,7 @@ const props = withDefaults(defineProps<{ mode?: 'study' | 'review' }>(), { mode:
 const isReviewMode = computed(() => props.mode === 'review')
 const pageTitle = computed(() => (isReviewMode.value ? '每日复习' : '今日学习'))
 const pageHint = computed(() =>
-  isReviewMode.value ? '从学过的词里抽一批来复习，今天到期的排在前面' : '',
+  isReviewMode.value ? '从学过的词里抽一批来复习：今天到期的、答错过的排前面' : '',
 )
 const reviewMeta = ref<{ learnedCount: number; dueCount: number } | null>(null)
 const dueReviewCount = computed(() => reviewMeta.value?.dueCount ?? stats.value.dueToday)

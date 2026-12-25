@@ -459,6 +459,41 @@ class VocabularyAuthorizationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    /** 答错过的词（lapses>0）即使今天不到期，也要排在没答错过的词前面，限量抽样时优先被抽到。 */
+    @Test
+    void reviewQueuePutsForgottenWordsFirst() throws Exception {
+        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+        fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
+        fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
+        studyAnswer(WORD_ONE_ID, "GOOD");
+        studyAnswer(WORD_THREE_ID, "GOOD");
+        // climate 先错两次，再答对一次：lapses 累积到 2，但下次到期在未来。
+        studyAnswer(WORD_TWO_ID, "AGAIN");
+        studyAnswer(WORD_TWO_ID, "AGAIN");
+        studyAnswer(WORD_TWO_ID, "GOOD");
+
+        MvcResult limited = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/study/review/queue?limit=1",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext limitedJson = JsonPath.parse(limited.getResponse().getContentAsString());
+        List<Map<String, Object>> limitedItems = limitedJson.read("$.data.items");
+        assertThat(limitedItems).hasSize(1);
+        assertThat(limitedItems.get(0).get("word")).isEqualTo("climate");
+
+        MvcResult full = mockMvc.perform(
+                        authenticatedGet("/api/v1/vocabulary/study/review/queue?limit=10",
+                                STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isOk())
+                .andReturn();
+        DocumentContext fullJson = JsonPath.parse(full.getResponse().getContentAsString());
+        List<Map<String, Object>> fullItems = fullJson.read("$.data.items");
+        assertThat(fullItems).hasSize(3);
+        assertThat(fullItems.get(0).get("word")).isEqualTo("climate");
+        assertThat((Integer) fullJson.read("$.data.learnedCount")).isEqualTo(3);
+    }
+
     @Test
     void studentTodayMarksFavoritedWords() throws Exception {
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
@@ -1084,7 +1119,7 @@ class VocabularyAuthorizationTest {
                     .filter(row -> words.containsKey(row.wordId()))
                     .sorted(Comparator
                             .comparing((VocabularyReviewRow row) -> row.dueAt().isAfter(now))
-                            .thenComparing(VocabularyReviewRow::dueAt)
+                            .thenComparingInt(row -> row.lapses() >= 2 ? 0 : row.lapses() == 1 ? 1 : 2)
                             .thenComparing(row -> words.get(row.wordId()).word()))
                     .limit(limit)
                     .map(row -> toStudyWord(words.get(row.wordId()), row))

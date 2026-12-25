@@ -315,8 +315,9 @@
     </select>
 
     <!--
-      每日复习抽词：只从「学过的词」里抽（有 FSRS 复习记录的行），今天到期的排最前，
-      其余用「当天种子」打散——同一天刷新多次拿到的顺序一致，不会每次换一批。
+      每日复习抽词：只从「学过的词」里抽（有 FSRS 复习记录的行），今天到期的排最前；
+      同一档里按「答错过几次」分层（lapses 越多越靠前，限量抽样时错过的词更容易被抽到）；
+      同档内用「当天种子」打散——同一天刷新多次顺序一致，不会每次换一批。
     -->
     <select id="selectReviewWords" resultMap="VocabularyStudyWordResultMap">
         SELECT
@@ -330,7 +331,9 @@
         ORDER BY
             CASE WHEN rv.due_at IS NOT NULL AND rv.due_at &lt;= #{now, jdbcType=TIMESTAMP}
                  THEN 0 ELSE 1 END ASC,
-            rv.due_at ASC,
+            CASE WHEN rv.lapses &gt;= 2 THEN 0
+                 WHEN rv.lapses = 1 THEN 1
+                 ELSE 2 END ASC,
             RAND(#{seed, jdbcType=BIGINT})
         LIMIT #{limit, jdbcType=INTEGER}
     </select>
