@@ -621,7 +621,7 @@ function speakingPartLabel(part: string | null | undefined): string {
 .exam-question__prompt {
   margin: 0;
   color: var(--color-text);
-  font-size: 0.96rem;
+  font-size: calc(0.96rem * var(--exam-text-scale, 1));
   line-height: 1.75;
   white-space: pre-line;
   -webkit-user-select: text;
@@ -653,7 +653,7 @@ function speakingPartLabel(part: string | null | undefined): string {
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   color: var(--color-text);
-  font-size: 0.92rem;
+  font-size: calc(0.92rem * var(--exam-text-scale, 1));
   text-align: left;
   cursor: pointer;
   transition:

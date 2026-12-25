@@ -1394,7 +1394,7 @@ onUnmounted(() => {
   max-width: 68ch;
   margin: 0;
   color: var(--color-text);
-  font-size: 16px;
+  font-size: calc(16px * var(--exam-text-scale, 1));
   line-height: 1.9;
   overflow-wrap: anywhere;
   white-space: pre-wrap;

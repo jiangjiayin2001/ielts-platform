@@ -252,7 +252,7 @@ function visibleGroupInstructions(part: PaperPart, group: GroupedQuestions): str
 .exam-group__instructions {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--exam-text-scale, 1));
   line-height: 1.65;
   white-space: pre-line;
 }
@@ -260,7 +260,7 @@ function visibleGroupInstructions(part: PaperPart, group: GroupedQuestions): str
 .exam-group__shared {
   margin: 0;
   color: var(--color-text);
-  font-size: 0.9rem;
+  font-size: calc(0.9rem * var(--exam-text-scale, 1));
   line-height: 1.75;
   white-space: pre-line;
 }

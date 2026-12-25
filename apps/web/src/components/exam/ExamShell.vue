@@ -37,10 +37,17 @@ const emit = defineEmits<{
 
 const AUDIO_RATES = [0.75, 1, 1.25, 1.5] as const
 const WARNING_SECONDS = 300
+const CRITICAL_SECONDS = 60
+const FONT_SCALE_STEP = 0.15
+const FONT_SCALE_MIN = 0.75
+const FONT_SCALE_MAX = 1.5
 
 const activePane = ref<'material' | 'questions'>('material')
 const materialPaneRef = ref<HTMLElement | null>(null)
 const questionsPaneRef = ref<HTMLElement | null>(null)
+
+const helpOpen = ref(false)
+const fontScale = ref(1)
 
 const audioRef = ref<HTMLAudioElement | null>(null)
 const isPlaying = ref(false)
@@ -50,7 +57,16 @@ const playbackRate = ref(1)
 const audioFailed = ref(false)
 
 const timerDisplay = computed(() => formatHhMmSs(props.remainingSeconds))
-const isTimerWarning = computed(() => props.remainingSeconds <= WARNING_SECONDS)
+const timerLevel = computed<'normal' | 'low' | 'critical'>(() => {
+  if (props.remainingSeconds <= CRITICAL_SECONDS) return 'critical'
+  if (props.remainingSeconds <= WARNING_SECONDS) return 'low'
+  return 'normal'
+})
+const timerHint = computed(() =>
+  timerLevel.value === 'critical' ? PAPER_EXAM_TEXT.timeCriticalWarning : '',
+)
+const canDecreaseFont = computed(() => fontScale.value > FONT_SCALE_MIN)
+const canIncreaseFont = computed(() => fontScale.value < FONT_SCALE_MAX)
 const progressMax = computed(() =>
   Number.isFinite(duration.value) && duration.value > 0 ? duration.value : 1,
 )
@@ -129,6 +145,14 @@ function onAudioError(): void {
   isPlaying.value = false
 }
 
+function decreaseFont(): void {
+  fontScale.value = Math.max(FONT_SCALE_MIN, fontScale.value - FONT_SCALE_STEP)
+}
+
+function increaseFont(): void {
+  fontScale.value = Math.min(FONT_SCALE_MAX, fontScale.value + FONT_SCALE_STEP)
+}
+
 function focusPane(pane: 'material' | 'questions'): void {
   activePane.value = pane
   const target = pane === 'material' ? materialPaneRef.value : questionsPaneRef.value
@@ -147,7 +171,7 @@ watch(
 </script>
 
 <template>
-  <div class="exam-shell" data-testid="exam-shell">
+  <div class="exam-shell" :style="{ '--exam-text-scale': fontScale }" data-testid="exam-shell">
     <header class="exam-shell__header" data-testid="exam-shell-header">
       <div class="exam-shell__title-group">
         <span class="exam-shell__title" data-testid="exam-paper-title">{{ title }}</span>
@@ -160,16 +184,51 @@ watch(
       <div class="exam-shell__timer-wrap">
         <span
           class="exam-shell__timer"
-          :class="{ 'exam-shell__timer--warning': isTimerWarning }"
+          :class="`exam-shell__timer--${timerLevel}`"
           role="timer"
-          aria-live="polite"
+          :aria-live="timerLevel === 'critical' ? 'assertive' : 'polite'"
           data-testid="exam-countdown"
         >
           {{ timerDisplay }}
         </span>
+        <span
+          v-if="timerHint"
+          class="exam-shell__timer-hint"
+          role="alert"
+          data-testid="exam-countdown-hint"
+        >
+          {{ timerHint }}
+        </span>
       </div>
 
       <div class="exam-shell__actions">
+        <div
+          class="exam-shell__font"
+          role="group"
+          :aria-label="PAPER_EXAM_TEXT.fontIncrease"
+          data-testid="exam-font-controls"
+        >
+          <button
+            type="button"
+            class="exam-shell__button exam-shell__button--ghost exam-shell__font-btn"
+            :disabled="!canDecreaseFont"
+            :aria-label="PAPER_EXAM_TEXT.fontDecrease"
+            data-testid="font-decrease"
+            @click="decreaseFont"
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            class="exam-shell__button exam-shell__button--ghost exam-shell__font-btn"
+            :disabled="!canIncreaseFont"
+            :aria-label="PAPER_EXAM_TEXT.fontIncrease"
+            data-testid="font-increase"
+            @click="increaseFont"
+          >
+            A+
+          </button>
+        </div>
         <slot name="header-actions" />
         <button
           v-if="showPause"
@@ -199,6 +258,14 @@ watch(
           @click="emit('quit')"
         >
           {{ PAPER_EXAM_TEXT.quit }}
+        </button>
+        <button
+          type="button"
+          class="exam-shell__button exam-shell__button--ghost"
+          data-testid="help-button"
+          @click="helpOpen = true"
+        >
+          {{ PAPER_EXAM_TEXT.help }}
         </button>
       </div>
     </header>
@@ -346,6 +413,44 @@ watch(
         <span>{{ PAPER_EXAM_TEXT.pausedOverlay }}</span>
       </button>
     </div>
+
+    <div
+      v-if="helpOpen"
+      class="exam-shell__help-backdrop"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="PAPER_EXAM_TEXT.helpTitle"
+      data-testid="exam-help-dialog"
+      @click.self="helpOpen = false"
+    >
+      <section class="exam-shell__help">
+        <header class="exam-shell__help-header">
+          <h2 class="exam-shell__help-title">{{ PAPER_EXAM_TEXT.helpTitle }}</h2>
+          <button
+            type="button"
+            class="exam-shell__help-close"
+            data-testid="exam-help-close"
+            @click="helpOpen = false"
+          >
+            ×
+          </button>
+        </header>
+        <div class="exam-shell__help-body">
+          <p class="exam-shell__help-line">
+            顶部显示科目、当前部分与剩余时间；时间不足会变色提醒。
+          </p>
+          <p class="exam-shell__help-line">
+            左侧是材料（文章或音频），右侧是题目；阅读/听力按部分翻页作答。
+          </p>
+          <p class="exam-shell__help-line">
+            底部答题卡可跳题，「Review」可标记题目待回看，答案会自动保存。
+          </p>
+          <p class="exam-shell__help-line">
+            选中文字可以高亮或记笔记；「A- / A+」可调整材料与题目的字号。
+          </p>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -407,6 +512,7 @@ watch(
 .exam-shell__timer-wrap {
   display: flex;
   flex: 0 0 auto;
+  gap: 0.4rem;
   align-items: center;
 }
 
@@ -425,9 +531,19 @@ watch(
   letter-spacing: 0.04em;
 }
 
-.exam-shell__timer--warning {
-  background: var(--color-danger);
+.exam-shell__timer--low {
+  background: #b45309;
+}
+
+.exam-shell__timer--critical {
+  background: #b91c1c;
+}
+
+.exam-shell__timer-hint {
   color: var(--color-exam-bar-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .exam-shell__actions {
@@ -474,6 +590,18 @@ watch(
 .exam-shell__audio-rate:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.exam-shell__font {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.exam-shell__font-btn {
+  min-width: 2.2rem;
+  padding: 0.3rem 0.35rem;
+  font-size: 0.8rem;
 }
 
 .exam-shell__audio {
@@ -624,6 +752,62 @@ watch(
 .exam-shell__footer[inert] {
   pointer-events: none;
   user-select: none;
+}
+
+.exam-shell__help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--color-backdrop);
+}
+
+.exam-shell__help {
+  width: min(100%, 30rem);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.22);
+}
+
+.exam-shell__help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.exam-shell__help-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.exam-shell__help-close {
+  width: 1.9rem;
+  height: 1.9rem;
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.exam-shell__help-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.95rem 1rem 1.1rem;
+}
+
+.exam-shell__help-line {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.7;
 }
 
 @media (max-width: 899px) {
