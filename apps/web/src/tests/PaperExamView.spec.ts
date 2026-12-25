@@ -267,6 +267,82 @@ describe('机考答题页 PaperExamView', () => {
     expect(wrapper.get('.exam-reading__passage').text()).toContain('第二段原文')
   })
 
+  it('答题条按 Part 分段：只列当前 Part 题号，可用按钮翻到下一个 Part', async () => {
+    const base = makeSessionData()
+    const allQuestions = base.parts[0].questions
+    const session = makeSessionData({
+      parts: [
+        {
+          id: 'part-1',
+          partLabel: 'Passage 1',
+          partOrder: 1,
+          title: 'The quiet return of the tram',
+          instructions: '',
+          passageText: '第一篇文章原文',
+          questions: allQuestions.slice(0, 3),
+        },
+        {
+          id: 'part-2',
+          partLabel: 'Passage 2',
+          partOrder: 2,
+          title: 'What makes a street worth walking down',
+          instructions: '',
+          passageText: '第二篇文章原文',
+          questions: allQuestions.slice(3, 5),
+        },
+      ],
+    })
+    setupFetch(session)
+    const { wrapper } = await mountExam()
+
+    expect(wrapper.findAll('[data-testid="answer-strip-item"]')).toHaveLength(3)
+    expect(wrapper.get('[data-testid="exam-part-progress"]').text()).toBe('第 1 / 2 部分')
+    expect(wrapper.get('[data-testid="exam-part-prev"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('[data-testid="exam-question"]')).toHaveLength(3)
+
+    await wrapper.get('[data-testid="exam-part-next"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="exam-part-progress"]').text()).toBe('第 2 / 2 部分')
+    expect(wrapper.get('[data-testid="exam-part-next"]').attributes('disabled')).toBeDefined()
+    const numbers = wrapper
+      .findAll('[data-testid="answer-strip-item"]')
+      .map((item) => item.attributes('data-number'))
+    expect(numbers).toEqual(['4', '5'])
+    expect(wrapper.get('[data-testid="exam-questions"]').text()).toContain(
+      'What makes a street worth walking down',
+    )
+    expect(wrapper.get('.exam-reading__passage').text()).toContain('第二篇文章原文')
+
+    await wrapper.get('[data-testid="exam-part-prev"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="exam-part-progress"]').text()).toBe('第 1 / 2 部分')
+    expect(wrapper.get('.exam-reading__passage').text()).toContain('第一篇文章原文')
+  })
+
+  it('本地存的是已交卷会话时重新开一次作答，落在新会话上而不是死会话', async () => {
+    window.localStorage.setItem(`paper-session:${PAPER_ID}:READING`, 'session-old')
+    const submittedSession = makeSessionData({ sessionId: 'session-old', status: 'SUBMITTED' })
+    const freshSession = makeSessionData({ status: 'IN_PROGRESS' })
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/paper-sessions/session-old') && init?.method === 'GET') {
+        return mockResponse({ body: successEnvelope(submittedSession) })
+      }
+      if (url.endsWith(`/api/v1/papers/${PAPER_ID}/sessions`) && init?.method === 'POST') {
+        return mockResponse({ status: 201, body: successEnvelope(freshSession) })
+      }
+      return mockResponse({ status: 404, body: errorEnvelope('NOT_FOUND') })
+    })
+
+    const { wrapper } = await mountExam()
+
+    expect(wrapper.get('[data-testid="exam-paper-title"]').text()).toBe('剑桥雅思 19 Test 1')
+    expect(wrapper.find('[data-testid="exam-submit-error"]').exists()).toBe(false)
+    expect(window.localStorage.getItem(`paper-session:${PAPER_ID}:READING`)).toBe(SESSION_ID)
+  })
+
   it('点击单选题选项后经 debounce 调用保存草稿接口并显示已自动保存', async () => {
     const fetchMock = setupFetch()
     const { wrapper } = await mountExam()

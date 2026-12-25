@@ -481,6 +481,7 @@ export interface PaperSessionData {
   paperId: string
   paperTitle: string
   skill: PaperSkill
+  status?: 'IN_PROGRESS' | 'SUBMITTED' | string
   timeLimitSeconds: number
   startedAt: string
   parts: PaperPart[]

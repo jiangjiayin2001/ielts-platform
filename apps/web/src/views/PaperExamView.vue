@@ -136,6 +136,33 @@ const currentPart = computed<PaperPart | null>(() => {
   return sortedParts.value[0] ?? null
 })
 
+// 机考形态：一个 Part 一个 Part 作答，底部只列当前 Part 的题号，用按钮翻到下一个 Part。
+const currentPartQuestions = computed<PaperSessionQuestion[]>(() => {
+  const part = currentPart.value
+  if (!part) return allQuestions.value
+  return [...(part.questions ?? [])].sort((a, b) => a.number - b.number)
+})
+
+const partIndex = computed(() => {
+  const part = currentPart.value
+  if (!part) return 0
+  const index = sortedParts.value.findIndex((item) => item.id === part.id)
+  return index >= 0 ? index : 0
+})
+
+const partCount = computed(() => sortedParts.value.length)
+const canGoPrevPart = computed(() => partIndex.value > 0)
+const canGoNextPart = computed(() => partIndex.value < partCount.value - 1)
+
+const partIndicatorLabel = computed(() =>
+  partCount.value > 1 ? PAPER_EXAM_TEXT.partIndicator(partIndex.value + 1, partCount.value) : '',
+)
+
+const nextPartHint = computed(() => {
+  const next = sortedParts.value[partIndex.value + 1]
+  return next ? `${PAPER_EXAM_TEXT.nextPart}：${partHeading(next)} · ${next.title}` : ''
+})
+
 const readingParts = computed(() =>
   sortedParts.value.filter((part) => (part.passageText ?? '').trim() !== ''),
 )
@@ -573,7 +600,13 @@ async function loadSession(): Promise<void> {
     let data: PaperSessionData | null = null
     if (storedSessionId) {
       try {
-        data = await getPaperSession(storedSessionId)
+        const loaded = await getPaperSession(storedSessionId)
+        // 已交卷的会话不能再用：清掉本地记录，重新开一次作答（「再练一遍」走这条路）。
+        if (loaded.status === 'SUBMITTED') {
+          removeStoredSessionId(id, examSkill)
+        } else {
+          data = loaded
+        }
       } catch {
         removeStoredSessionId(id, examSkill)
       }
@@ -610,6 +643,19 @@ function jumpToQuestion(questionNumber: number): void {
       .getElementById(`exam-q-${questionNumber}`)
       ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
+}
+
+function partFirstNumber(part: PaperPart | null | undefined): number | null {
+  const numbers = (part?.questions ?? []).map((question) => question.number)
+  return numbers.length > 0 ? Math.min(...numbers) : null
+}
+
+function goToPartByOffset(offset: number): void {
+  if (disabled.value) return
+  const target = sortedParts.value[partIndex.value + offset]
+  const number = partFirstNumber(target)
+  if (number === null) return
+  jumpToQuestion(number)
 }
 
 function selectWritingTask(index: number): void {
@@ -1110,15 +1156,48 @@ onUnmounted(() => {
         </template>
 
         <template #footer>
-          <AnswerCardStrip
-            :questions="allQuestions"
-            :answered-numbers="answeredNumbers"
-            :current-number="currentNumber"
-            :marked-numbers="markedNumbers"
-            :disabled="disabled"
-            @select="selectQuestion"
-            @toggle-mark="toggleMark"
-          />
+          <div class="exam-partbar" data-testid="exam-part-bar">
+            <button
+              type="button"
+              class="exam-partbar__nav"
+              :disabled="disabled || !canGoPrevPart"
+              :aria-label="PAPER_EXAM_TEXT.prevPart"
+              data-testid="exam-part-prev"
+              @click="goToPartByOffset(-1)"
+            >
+              ‹ {{ PAPER_EXAM_TEXT.prevPart }}
+            </button>
+
+            <span
+              v-if="partIndicatorLabel"
+              class="exam-partbar__progress"
+              data-testid="exam-part-progress"
+            >
+              {{ partIndicatorLabel }}
+            </span>
+
+            <AnswerCardStrip
+              :questions="currentPartQuestions"
+              :answered-numbers="answeredNumbers"
+              :current-number="currentNumber"
+              :marked-numbers="markedNumbers"
+              :disabled="disabled"
+              @select="selectQuestion"
+              @toggle-mark="toggleMark"
+            />
+
+            <button
+              type="button"
+              class="exam-partbar__nav exam-partbar__nav--next"
+              :disabled="disabled || !canGoNextPart"
+              :aria-label="PAPER_EXAM_TEXT.nextPart"
+              :title="nextPartHint || PAPER_EXAM_TEXT.lastPartHint"
+              data-testid="exam-part-next"
+              @click="goToPartByOffset(1)"
+            >
+              {{ PAPER_EXAM_TEXT.nextPart }} ›
+            </button>
+          </div>
         </template>
       </ExamShell>
 
@@ -1575,10 +1654,82 @@ onUnmounted(() => {
   object-fit: contain;
 }
 
+.exam-partbar {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
+.exam-partbar :deep(.answer-strip) {
+  flex: 1 1 auto;
+  padding: 0;
+  border-top: 0;
+}
+
+.exam-partbar__progress {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.exam-partbar__nav {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.2rem;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.6rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.exam-partbar__nav--next {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.exam-partbar__nav--next:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.exam-partbar__nav:disabled {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 @media (max-width: 899px) {
   .paper-exam__progress,
   .paper-exam__save {
     display: none;
+  }
+
+  .exam-partbar {
+    gap: 0.3rem;
+    padding: 0.4rem 0.45rem;
+  }
+
+  .exam-partbar__nav {
+    padding: 0 0.45rem;
+    font-size: 0.74rem;
   }
 
   .exam-writing {
@@ -1593,6 +1744,10 @@ onUnmounted(() => {
 @media (max-width: 599px) {
   .exam-reading__passage {
     font-size: 16px;
+  }
+
+  .exam-partbar__progress {
+    display: none;
   }
 
   .paper-exam__notes-button {

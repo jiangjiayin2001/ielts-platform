@@ -11,6 +11,7 @@ public record PaperSessionDataDto(
         String paperId,
         String paperTitle,
         String skill,
+        String status,
         Integer timeLimitSeconds,
         String startedAt,
         List<PaperPartDto> parts,

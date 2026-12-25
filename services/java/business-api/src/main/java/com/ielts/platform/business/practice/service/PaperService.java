@@ -490,6 +490,7 @@ public class PaperService {
                 paper.id().toString(),
                 paper.title(),
                 session.skill(),
+                session.status().name(),
                 session.timeLimitSeconds(),
                 formatUtc(session.startedAt()),
                 partDtos,
