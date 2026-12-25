@@ -341,6 +341,44 @@ describe('管理端「题库与试卷」页 AdminContentView', () => {
     expect(wrapper.find('[data-testid="bank-add-question-button"]').exists()).toBe(true)
   })
 
+  it('题库按试卷分组：同一份试卷的 Part 1→4 排在一起，独立题组排最后', async () => {
+    mockApi({
+      bankSets: [
+        makeBankSetItem({
+          id: 'set-p2',
+          title: 'A talk about a city farm',
+          partLabel: 'Part 2',
+          paperTitle: '剑桥雅思 19 Test 1',
+          sortOrder: 2,
+        }),
+        makeBankSetItem({
+          id: 'set-p1',
+          title: 'Booking a course',
+          partLabel: 'Part 1',
+          paperTitle: '剑桥雅思 19 Test 1',
+          sortOrder: 1,
+        }),
+        makeBankSetItem({ id: 'set-solo', title: '阅读独立题组', skill: 'READING' }),
+      ],
+    })
+    const { wrapper } = await mountContent(`${ROUTES.ADMIN_CONTENT}?tab=bank`)
+
+    const groups = wrapper.findAll('[data-testid="bank-group"]')
+    expect(groups).toHaveLength(2)
+    expect(groups[0]!.get('[data-testid="bank-group-title"]').text()).toBe('剑桥雅思 19 Test 1')
+    expect(groups[0]!.get('[data-testid="bank-group-meta"]').text()).toBe('2 个部分 · 4 题')
+    expect(groups[1]!.get('[data-testid="bank-group-title"]').text()).toBe('独立题组')
+
+    const paperItems = groups[0]!.findAll('[data-testid="bank-list-item"]')
+    expect(paperItems).toHaveLength(2)
+    // 同一份试卷内按 Part 编号排序，即使接口先返回 Part 2
+    expect(paperItems[0]!.get('[data-testid="bank-list-meta"]').text()).toBe('Part 1 · 听力 · 2 题')
+    expect(paperItems[1]!.get('[data-testid="bank-list-meta"]').text()).toBe('Part 2 · 听力 · 2 题')
+
+    const soloItem = groups[1]!.get('[data-testid="bank-list-item"]')
+    expect(soloItem.get('[data-testid="bank-list-meta"]').text()).toBe('阅读 · 2 题')
+  })
+
   it('点击「存入题库」调用 extract 接口，成功后显示中文提示与「去看看」链接', async () => {
     const fetchMock = mockApi()
     const { wrapper, router } = await mountContent()

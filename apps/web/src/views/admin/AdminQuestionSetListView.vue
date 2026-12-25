@@ -28,7 +28,8 @@ import {
   ADMIN_QUESTION_SET_SKILLS,
   ADMIN_QUESTION_SET_SKILL_LABELS,
   ADMIN_QUESTION_SET_TEXT,
-  adminQuestionSetDifficultyLabel,
+  adminQuestionSetPartNumber,
+  adminQuestionSetSkillOrder,
   adminQuestionSetSkillLabel,
   type AdminQuestionSetFormValue,
 } from '../../constants/questionSetsAdmin'
@@ -169,17 +170,53 @@ function goNextPage(): void {
   void loadQuestionSets()
 }
 
-function subtitleText(item: AdminQuestionSetItem): string {
-  const paper = item.paperTitle?.trim()
-  if (!paper) {
-    return ADMIN_QUESTION_SET_TEXT.unassignedPaper
-  }
-  const part = item.partLabel?.trim()
-  return part ? `${paper} · ${part}` : paper
+interface PaperGroup {
+  key: string
+  title: string
+  items: AdminQuestionSetItem[]
+  partCount: number
+  questionCount: number
 }
 
-function sourceText(item: AdminQuestionSetItem): string {
-  return item.sourceLabel?.trim() || ADMIN_QUESTION_SET_TEXT.followPaperLabel
+/**
+ * 题库按「试卷 + Part」存放，所以列表也按试卷分组展示：
+ * 同一份试卷的 Part 1…Part 4 排在一起，没有归属试卷的题组统一放到最后的「独立题组」。
+ */
+const paperGroups = computed<PaperGroup[]>(() => {
+  const map = new Map<string, PaperGroup>()
+  for (const item of items.value) {
+    const title = item.paperTitle?.trim() || ADMIN_QUESTION_SET_TEXT.unassignedPaper
+    let group = map.get(title)
+    if (!group) {
+      group = { key: title, title, items: [], partCount: 0, questionCount: 0 }
+      map.set(title, group)
+    }
+    group.items.push(item)
+    group.partCount += 1
+    group.questionCount += item.questionCount
+  }
+  const groups = [...map.values()]
+  for (const group of groups) group.items.sort(compareGroupItems)
+  return groups.sort((a, b) => {
+    const aIndependent = a.title === ADMIN_QUESTION_SET_TEXT.unassignedPaper
+    const bIndependent = b.title === ADMIN_QUESTION_SET_TEXT.unassignedPaper
+    if (aIndependent !== bIndependent) return aIndependent ? 1 : -1
+    return a.title.localeCompare(b.title, 'zh-Hans-CN')
+  })
+})
+
+function compareGroupItems(a: AdminQuestionSetItem, b: AdminQuestionSetItem): number {
+  const bySkill = adminQuestionSetSkillOrder(a.skill) - adminQuestionSetSkillOrder(b.skill)
+  if (bySkill !== 0) return bySkill
+  const byPart = adminQuestionSetPartNumber(a.partLabel) - adminQuestionSetPartNumber(b.partLabel)
+  if (byPart !== 0) return byPart
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+  return a.title.localeCompare(b.title, 'zh-Hans-CN')
+}
+
+function partText(item: AdminQuestionSetItem): string {
+  const label = item.partLabel?.trim()
+  return label ? label : ADMIN_QUESTION_SET_TEXT.unlabeled
 }
 
 function openCreateDialog(): void {
@@ -451,95 +488,114 @@ onMounted(() => {
         {{ ADMIN_QUESTION_SET_TEXT.empty }}
       </div>
 
-      <div v-else class="table-wrapper">
-        <table class="data-table" data-testid="qs-table">
-          <thead>
-            <tr>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnTitle }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnSkill }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnSourceLabel }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnScene }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnDifficulty }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnQuestionCount }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnPublished }}</th>
-              <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnUpdatedAt }}</th>
-              <th scope="col" class="col-actions">{{ ADMIN_QUESTION_SET_TEXT.columnActions }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in items"
-              :key="item.id"
-              data-testid="qs-row"
-              :data-question-set-id="item.id"
-            >
-              <td data-testid="qs-cell-title" :title="item.instructions || undefined">
-                <span class="cell-title">{{ item.title }}</span>
-                <span class="cell-subtitle" data-testid="qs-cell-subtitle">
-                  {{ subtitleText(item) }}
-                </span>
-              </td>
-              <td data-testid="qs-cell-skill">{{ adminQuestionSetSkillLabel(item.skill) }}</td>
-              <td data-testid="qs-cell-sourceLabel">{{ sourceText(item) }}</td>
-              <td data-testid="qs-cell-scene">
-                {{ item.scene?.trim() || ADMIN_QUESTION_SET_TEXT.unlabeled }}
-              </td>
-              <td data-testid="qs-cell-difficulty">
-                {{ adminQuestionSetDifficultyLabel(item.difficulty) }}
-              </td>
-              <td data-testid="qs-cell-questionCount">
-                {{ item.questionCount }} {{ ADMIN_QUESTION_SET_TEXT.questionCountSuffix }}
-              </td>
-              <td data-testid="qs-cell-published">
-                <label class="status-toggle">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    class="status-toggle__input"
-                    :checked="item.published"
-                    :disabled="togglingId === item.id"
-                    :aria-label="ADMIN_QUESTION_SET_TEXT.togglePublishedLabel(item.title)"
-                    data-testid="qs-published-toggle"
-                    @change="togglePublished(item)"
-                  />
-                  <span class="status-toggle__text">
-                    {{
-                      item.published
-                        ? ADMIN_QUESTION_SET_TEXT.publishedYes
-                        : ADMIN_QUESTION_SET_TEXT.publishedNo
-                    }}
-                  </span>
-                </label>
-              </td>
-              <td data-testid="qs-cell-updatedAt">{{ formatDateTime(item.updatedAt) }}</td>
-              <td class="col-actions">
-                <RouterLink
-                  class="table-link"
-                  :to="adminPracticeDetailPath(item.id)"
-                  data-testid="qs-questions-link"
+      <div v-else class="paper-groups" data-testid="qs-groups">
+        <section
+          v-for="group in paperGroups"
+          :key="group.key"
+          class="paper-group"
+          data-testid="qs-paper-group"
+          :data-paper="group.title"
+        >
+          <header class="paper-group__header">
+            <h2 class="paper-group__title" data-testid="qs-paper-title">{{ group.title }}</h2>
+            <span class="paper-group__meta" data-testid="qs-paper-meta">
+              {{ ADMIN_QUESTION_SET_TEXT.groupMeta(group.partCount, group.questionCount) }}
+            </span>
+          </header>
+
+          <div class="table-wrapper">
+            <table class="data-table" data-testid="qs-table">
+              <colgroup>
+                <col class="col-part" />
+                <col />
+                <col class="col-count" />
+                <col class="col-status" />
+                <col class="col-updated" />
+                <col class="col-actions" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnPart }}</th>
+                  <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnTitle }}</th>
+                  <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnQuestionCount }}</th>
+                  <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnPublished }}</th>
+                  <th scope="col">{{ ADMIN_QUESTION_SET_TEXT.columnUpdatedAt }}</th>
+                  <th scope="col" class="col-actions">
+                    {{ ADMIN_QUESTION_SET_TEXT.columnActions }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in group.items"
+                  :key="item.id"
+                  data-testid="qs-row"
+                  :data-question-set-id="item.id"
                 >
-                  {{ ADMIN_QUESTION_SET_TEXT.questionsLink }}
-                </RouterLink>
-                <button
-                  type="button"
-                  class="table-action"
-                  data-testid="qs-edit-button"
-                  @click="openEditDialog(item)"
-                >
-                  {{ ADMIN_QUESTION_SET_TEXT.editButton }}
-                </button>
-                <button
-                  type="button"
-                  class="table-action table-action--danger"
-                  data-testid="qs-delete-button"
-                  @click="openDeleteDialog(item)"
-                >
-                  {{ ADMIN_QUESTION_SET_TEXT.deleteButton }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  <td data-testid="qs-cell-part">
+                    <span class="part-chip">{{ partText(item) }}</span>
+                    <span class="skill-tag" data-testid="qs-cell-skill">
+                      {{ adminQuestionSetSkillLabel(item.skill) }}
+                    </span>
+                  </td>
+                  <td data-testid="qs-cell-title" :title="item.instructions || undefined">
+                    <span class="cell-title">{{ item.title }}</span>
+                  </td>
+                  <td data-testid="qs-cell-questionCount">
+                    {{ item.questionCount }} {{ ADMIN_QUESTION_SET_TEXT.questionCountSuffix }}
+                  </td>
+                  <td data-testid="qs-cell-published">
+                    <label class="status-toggle">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        class="status-toggle__input"
+                        :checked="item.published"
+                        :disabled="togglingId === item.id"
+                        :aria-label="ADMIN_QUESTION_SET_TEXT.togglePublishedLabel(item.title)"
+                        data-testid="qs-published-toggle"
+                        @change="togglePublished(item)"
+                      />
+                      <span class="status-toggle__text">
+                        {{
+                          item.published
+                            ? ADMIN_QUESTION_SET_TEXT.publishedYes
+                            : ADMIN_QUESTION_SET_TEXT.publishedNo
+                        }}
+                      </span>
+                    </label>
+                  </td>
+                  <td data-testid="qs-cell-updatedAt">{{ formatDateTime(item.updatedAt) }}</td>
+                  <td class="col-actions">
+                    <RouterLink
+                      class="table-link"
+                      :to="adminPracticeDetailPath(item.id)"
+                      data-testid="qs-questions-link"
+                    >
+                      {{ ADMIN_QUESTION_SET_TEXT.questionsLink }}
+                    </RouterLink>
+                    <button
+                      type="button"
+                      class="table-action"
+                      data-testid="qs-edit-button"
+                      @click="openEditDialog(item)"
+                    >
+                      {{ ADMIN_QUESTION_SET_TEXT.editButton }}
+                    </button>
+                    <button
+                      type="button"
+                      class="table-action table-action--danger"
+                      data-testid="qs-delete-button"
+                      @click="openDeleteDialog(item)"
+                    >
+                      {{ ADMIN_QUESTION_SET_TEXT.deleteButton }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
 
       <div class="pager" data-testid="qs-pager">
@@ -717,6 +773,37 @@ onMounted(() => {
   color: var(--color-danger);
 }
 
+.paper-groups {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.paper-group {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.paper-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: baseline;
+  padding-bottom: 0.55rem;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.paper-group__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.paper-group__meta {
+  margin-left: auto;
+  color: var(--color-text-subtle);
+  font-size: 0.84rem;
+}
+
 .table-wrapper {
   width: 100%;
   max-width: 100%;
@@ -726,10 +813,31 @@ onMounted(() => {
 
 .data-table {
   width: 100%;
-  min-width: 1080px;
+  min-width: 820px;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.92rem;
+}
+
+.col-part {
+  width: 150px;
+}
+
+.col-count {
+  width: 90px;
+}
+
+.col-status {
+  width: 108px;
+}
+
+.col-updated {
+  width: 138px;
+}
+
+.col-actions {
+  width: 236px;
 }
 
 .data-table th,
@@ -738,42 +846,49 @@ onMounted(() => {
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
-  white-space: nowrap;
 }
 
 .data-table th {
   color: var(--color-text-subtle);
   font-size: 0.82rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.data-table th.col-actions,
-.data-table td.col-actions {
-  position: sticky;
-  right: 0;
-  background: var(--color-surface);
-  border-left: 1px solid var(--color-border);
-  box-shadow: -6px 0 10px -8px var(--color-border-strong);
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
-.data-table th.col-actions {
-  z-index: 2;
+.data-table tbody tr:hover td {
+  background: var(--color-surface-muted);
 }
 
 .data-table td.col-actions {
-  z-index: 1;
+  white-space: nowrap;
+}
+
+.part-chip {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.skill-tag {
+  margin-left: 0.35rem;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  white-space: nowrap;
 }
 
 .cell-title {
   display: block;
   font-weight: 600;
-}
-
-.cell-subtitle {
-  display: block;
-  margin-top: 0.15rem;
-  color: var(--color-text-subtle);
-  font-size: 0.8rem;
+  line-height: 1.45;
 }
 
 .status-toggle {

@@ -113,14 +113,20 @@ describe('管理员题库管理 AdminQuestionSetListView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('渲染题库管理标题、新列与空题源「跟随试卷」，操作列含题目链接', async () => {
+  it('按试卷分组展示：同一份试卷的 Part 1→4 排在一起，独立题组排最后', async () => {
     stubFetch(async () =>
       mockResponse({
         body: successEnvelope(
           makePageData([
+            makeItem({
+              id: 'qs-p2',
+              title: 'A talk about a city farm',
+              partLabel: 'Part 2',
+              questionCount: 4,
+            }),
             makeItem(),
             makeItem({
-              id: 'qs-2',
+              id: 'qs-solo',
               title: '阅读独立题组',
               skill: 'READING',
               partLabel: null,
@@ -134,21 +140,26 @@ describe('管理员题库管理 AdminQuestionSetListView', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('h1').text()).toBe('题库管理')
-    expect(wrapper.text()).toContain('试卷里的每个部分、以及单独成组的练习，都在这里管理')
-    expect(wrapper.get('[data-testid="qs-table"]').text()).toContain('题源')
-    expect(wrapper.get('[data-testid="qs-table"]').text()).toContain('题目数')
+    expect(wrapper.text()).toContain('题库按试卷的 Part 存放')
+    expect(wrapper.get('[data-testid="qs-table"]').text()).toContain('Part')
 
-    const firstRow = wrapper.findAll('[data-testid="qs-row"]')[0]!
+    const groups = wrapper.findAll('[data-testid="qs-paper-group"]')
+    expect(groups).toHaveLength(2)
+    expect(groups[0]!.get('[data-testid="qs-paper-title"]').text()).toBe('自编模拟卷 1 · 完整一套')
+    expect(groups[0]!.get('[data-testid="qs-paper-meta"]').text()).toBe('2 个部分 · 14 题')
+    expect(groups[1]!.get('[data-testid="qs-paper-title"]').text()).toBe('独立题组')
+
+    const rows = groups[0]!.findAll('[data-testid="qs-row"]')
+    expect(rows).toHaveLength(2)
+    // 同一份试卷内按 Part 编号排序，即使接口先返回 Part 2
+    expect(rows[0]!.get('[data-testid="qs-cell-part"]').text()).toContain('Part 1')
+    expect(rows[1]!.get('[data-testid="qs-cell-part"]').text()).toContain('Part 2')
+
+    const firstRow = rows[0]!
+    expect(firstRow.get('[data-testid="qs-cell-part"]').text()).toContain('听力')
     expect(firstRow.get('[data-testid="qs-cell-title"]').text()).toContain('Test 1 Part 1')
     expect(firstRow.get('[data-testid="qs-cell-title"]').attributes('title')).toBe('请按说明完成')
-    expect(firstRow.get('[data-testid="qs-cell-subtitle"]').text()).toBe(
-      '自编模拟卷 1 · 完整一套 · Part 1',
-    )
-    expect(firstRow.get('[data-testid="qs-cell-skill"]').text()).toBe('听力')
-    expect(firstRow.get('[data-testid="qs-cell-sourceLabel"]').text()).toBe('自编模拟卷 1')
     expect(firstRow.get('[data-testid="qs-cell-questionCount"]').text()).toBe('10 题')
-    expect(firstRow.get('[data-testid="qs-cell-scene"]').text()).toBe('日常生活')
-    expect(firstRow.get('[data-testid="qs-cell-difficulty"]').text()).toBe('中等')
     expect(firstRow.get('[data-testid="qs-published-toggle"]').attributes('role')).toBe('switch')
     expect(firstRow.get('[data-testid="qs-questions-link"]').attributes('href')).toBe(
       '/admin/practice/qs-1',
@@ -156,23 +167,23 @@ describe('管理员题库管理 AdminQuestionSetListView', () => {
     expect(firstRow.find('[data-testid="qs-edit-button"]').exists()).toBe(true)
     expect(firstRow.find('[data-testid="qs-delete-button"]').exists()).toBe(true)
 
-    const secondRow = wrapper.findAll('[data-testid="qs-row"]')[1]!
-    expect(secondRow.get('[data-testid="qs-cell-sourceLabel"]').text()).toBe('跟随试卷')
-    expect(secondRow.get('[data-testid="qs-cell-subtitle"]').text()).toBe('独立题组')
+    const soloRow = groups[1]!.get('[data-testid="qs-row"]')
+    expect(soloRow.get('[data-testid="qs-cell-part"]').text()).toContain('—')
+    expect(soloRow.get('[data-testid="qs-cell-part"]').text()).toContain('阅读')
   })
 
-  it('每页条数切换为 50 时以 limit=50 且 page=1 重新请求', async () => {
+  it('每页条数切换为 100 时以 limit=100 且 page=1 重新请求', async () => {
     const fetchMock = stubFetch(async () =>
-      mockResponse({ body: successEnvelope(makePageData([makeItem()], { total: 60 })) }),
+      mockResponse({ body: successEnvelope(makePageData([makeItem()], { total: 160 })) }),
     )
     const { wrapper } = await mountView()
 
-    await wrapper.get('[data-testid="qs-limit-select"]').setValue(50)
+    await wrapper.get('[data-testid="qs-limit-select"]').setValue(100)
     await flushPromises()
 
     const lastCall = fetchMock.mock.calls.at(-1)
     const lastUrl = urlOf(lastCall?.[0] ?? '')
-    expect(lastUrl.searchParams.get('limit')).toBe('50')
+    expect(lastUrl.searchParams.get('limit')).toBe('100')
     expect(lastUrl.searchParams.get('page')).toBe('1')
   })
 

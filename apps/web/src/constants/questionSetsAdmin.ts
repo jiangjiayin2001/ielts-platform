@@ -63,7 +63,7 @@ export const ADMIN_QUESTION_SET_DIFFICULTY_LABELS: Record<AdminQuestionSetDiffic
   HARD: '困难',
 }
 
-export const ADMIN_QUESTION_SET_DEFAULT_LIMIT = 20
+export const ADMIN_QUESTION_SET_DEFAULT_LIMIT = 50
 export const ADMIN_QUESTION_SET_LIMIT_OPTIONS = [20, 50, 100] as const
 export const ADMIN_QUESTION_SET_TITLE_MAX_LENGTH = 100
 export const ADMIN_QUESTION_SET_PART_LABEL_MAX_LENGTH = 32
@@ -93,7 +93,10 @@ export interface AdminQuestionSetFormValue {
 
 export const ADMIN_QUESTION_SET_TEXT = {
   pageTitle: '题库管理',
-  pageSubtitle: '试卷里的每个部分、以及单独成组的练习，都在这里管理',
+  pageSubtitle: '题库按试卷的 Part 存放：一份试卷下分 Part 1 听力、Part 2 听力……，另有独立题组',
+  groupHint: '按试卷分组',
+  groupMeta: (partCount: number, questionCount: number) =>
+    `${partCount} 个部分 · ${questionCount} 题`,
   filterAll: '全部',
   skillLabel: '技能',
   publishedLabel: '上架状态',
@@ -200,6 +203,18 @@ export function adminQuestionSetSkillLabel(value: string): string {
     ADMIN_QUESTION_SET_SKILL_LABELS[value as AdminPracticeSkill] ??
     ADMIN_QUESTION_SET_TEXT.unlabeled
   )
+}
+
+/** Part 名称里的序号，用于同一份试卷内按 Part 1→4 排序；没有编号的排到最后。 */
+export function adminQuestionSetPartNumber(partLabel: string | null | undefined): number {
+  const match = /(\d+)/.exec(partLabel ?? '')
+  return match ? Number(match[1]) : 999
+}
+
+/** 同一份试卷内按技能归堆（听力→阅读→写作→口语），同技能再按 Part 编号。 */
+export function adminQuestionSetSkillOrder(skill: string): number {
+  const index = ADMIN_QUESTION_SET_SKILLS.indexOf(skill as AdminPracticeSkill)
+  return index === -1 ? ADMIN_QUESTION_SET_SKILLS.length : index
 }
 
 export function adminQuestionSetDifficultyLabel(value: string | null | undefined): string {

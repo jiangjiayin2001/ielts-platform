@@ -64,7 +64,11 @@ import {
   type NewQuestionSetFormValue,
 } from '../../constants/contentAdmin'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../../constants/errorCodes'
-import type { AdminQuestionSetFormValue } from '../../constants/questionSetsAdmin'
+import {
+  adminQuestionSetPartNumber,
+  adminQuestionSetSkillOrder,
+  type AdminQuestionSetFormValue,
+} from '../../constants/questionSetsAdmin'
 import { ROUTES } from '../../constants/routes'
 import { editorStateFromLegacy, type EditorQuestionState } from '../../utils/adminContentQuestion'
 
@@ -174,6 +178,55 @@ const paperTotalPages = computed(() => Math.max(1, paperPageMeta.value?.totalPag
 const bankTotalPages = computed(() =>
   Math.max(1, Math.ceil(bankTotal.value / Math.max(1, bankPageSize.value))),
 )
+
+interface BankGroup {
+  key: string
+  title: string
+  items: AdminQuestionSetItem[]
+  questionCount: number
+}
+
+/**
+ * 题库按「试卷 + Part」存放，所以左侧列表也按试卷分组：
+ * 同一份试卷的 Part 1…Part 4 排在一起，没有归属试卷的题组放到最后的「独立题组」。
+ */
+const bankGroups = computed<BankGroup[]>(() => {
+  const map = new Map<string, BankGroup>()
+  for (const set of bankSets.value) {
+    const title = set.paperTitle?.trim() || CONTENT_TEXT.bankIndependentGroup
+    let group = map.get(title)
+    if (!group) {
+      group = { key: title, title, items: [], questionCount: 0 }
+      map.set(title, group)
+    }
+    group.items.push(set)
+    group.questionCount += set.questionCount
+  }
+  const groups = [...map.values()]
+  for (const group of groups) group.items.sort(compareBankSets)
+  return groups.sort((a, b) => {
+    const aIndependent = a.title === CONTENT_TEXT.bankIndependentGroup
+    const bIndependent = b.title === CONTENT_TEXT.bankIndependentGroup
+    if (aIndependent !== bIndependent) return aIndependent ? 1 : -1
+    return a.title.localeCompare(b.title, 'zh-Hans-CN')
+  })
+})
+
+function compareBankSets(a: AdminQuestionSetItem, b: AdminQuestionSetItem): number {
+  const bySkill = adminQuestionSetSkillOrder(a.skill) - adminQuestionSetSkillOrder(b.skill)
+  if (bySkill !== 0) return bySkill
+  const byPart = adminQuestionSetPartNumber(a.partLabel) - adminQuestionSetPartNumber(b.partLabel)
+  if (byPart !== 0) return byPart
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+  return a.title.localeCompare(b.title, 'zh-Hans-CN')
+}
+
+/** 题组在题库列表里的副标题：带上 Part 名，读起来就是「Part 1 · 听力 · 10 题」。 */
+function bankSetMeta(set: AdminQuestionSetItem): string {
+  const summary = CONTENT_TEXT.bankSummary(contentSkillLabel(set.skill), set.questionCount)
+  const part = set.partLabel?.trim()
+  return part ? `${part} · ${summary}` : summary
+}
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return formatErrorMessage(error.code)
@@ -1087,23 +1140,39 @@ async function onEditMetaSubmit(value: AdminQuestionSetFormValue): Promise<void>
             </AppButton>
           </div>
           <template v-else>
-            <div class="content-list__items">
-              <button
-                v-for="set in bankSets"
-                :key="set.id"
-                type="button"
-                class="content-list__item"
-                :class="{ 'content-list__item--selected': set.id === selectedSetId }"
-                :aria-current="set.id === selectedSetId ? 'true' : undefined"
-                data-testid="bank-list-item"
-                @click="selectBankSet(set.id)"
-              >
-                <span class="content-list__title">{{ set.title }}</span>
-                <span class="content-list__meta">
-                  {{ CONTENT_TEXT.bankSummary(contentSkillLabel(set.skill), set.questionCount) }}
+            <section
+              v-for="group in bankGroups"
+              :key="group.key"
+              class="content-bank-group"
+              data-testid="bank-group"
+              :data-paper="group.title"
+            >
+              <p class="content-bank-group__header">
+                <span class="content-bank-group__title" data-testid="bank-group-title">
+                  {{ group.title }}
                 </span>
-              </button>
-            </div>
+                <span class="content-bank-group__meta" data-testid="bank-group-meta">
+                  {{ CONTENT_TEXT.bankGroupMeta(group.items.length, group.questionCount) }}
+                </span>
+              </p>
+              <div class="content-list__items">
+                <button
+                  v-for="set in group.items"
+                  :key="set.id"
+                  type="button"
+                  class="content-list__item"
+                  :class="{ 'content-list__item--selected': set.id === selectedSetId }"
+                  :aria-current="set.id === selectedSetId ? 'true' : undefined"
+                  data-testid="bank-list-item"
+                  @click="selectBankSet(set.id)"
+                >
+                  <span class="content-list__title">{{ set.title }}</span>
+                  <span class="content-list__meta" data-testid="bank-list-meta">
+                    {{ bankSetMeta(set) }}
+                  </span>
+                </button>
+              </div>
+            </section>
             <div v-if="bankTotalPages > 1" class="content-pagination" data-testid="bank-pagination">
               <AppButton
                 type="button"
@@ -1404,6 +1473,36 @@ async function onEditMetaSubmit(value: AdminQuestionSetFormValue): Promise<void>
 .content-list__items {
   display: grid;
   gap: var(--space-2);
+}
+
+.content-bank-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.content-bank-group__header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.content-bank-group__title {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-bank-group__meta {
+  flex: none;
+  color: var(--color-text-subtle);
+  font-size: 12px;
 }
 
 .content-list__item {

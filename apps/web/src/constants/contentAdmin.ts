@@ -203,6 +203,9 @@ export const CONTENT_TEXT = {
   bankEditMeta: '编辑属性',
   bankDeleteSet: '删除题组',
   bankSummary: (skill: string, count: number) => `${skill} · ${count} 题`,
+  bankIndependentGroup: '独立题组',
+  bankGroupMeta: (partCount: number, questionCount: number) =>
+    `${partCount} 个部分 · ${questionCount} 题`,
   bankLevelLabel: '等级',
   bankInstructionsLabel: '说明',
   bankPassageLabel: '文章正文',
