@@ -2,6 +2,7 @@ package com.ielts.platform.business.writing.worker;
 
 import com.ielts.platform.business.writing.domain.RuleBasedWritingReviewer;
 import com.ielts.platform.business.writing.domain.WritingReviewProvider;
+import com.ielts.platform.business.writing.domain.WritingReviewOutcome;
 import com.ielts.platform.business.writing.domain.WritingReviewRow;
 import com.ielts.platform.business.writing.domain.WritingReviewStatus;
 import com.ielts.platform.business.writing.domain.WritingTaskType;
@@ -47,14 +48,16 @@ class WritingReviewWorkerTest {
     void claimedTaskIsProcessedAndCompletedOnlyOnce() {
         WritingReviewRow row = row(0, UUID.randomUUID());
         when(repository.claimPending(eq(row.id()), any())).thenReturn(1, 0);
-        when(provider.review(row.taskType(), row.promptText(), row.essayText()))
-                .thenReturn(new RuleBasedWritingReviewer()
-                        .review(row.taskType(), row.promptText(), row.essayText()));
+        when(provider.runReview(row.taskType(), row.promptText(), row.essayText()))
+                .thenReturn(new WritingReviewOutcome(
+                        new RuleBasedWritingReviewer()
+                                .review(row.taskType(), row.promptText(), row.essayText()),
+                        "rule-based-v1"));
 
         worker.processOne(row);
         worker.processOne(row);
 
-        verify(provider, times(1)).review(row.taskType(), row.promptText(), row.essayText());
+        verify(provider, times(1)).runReview(row.taskType(), row.promptText(), row.essayText());
         ArgumentCaptor<String> reportJson = ArgumentCaptor.forClass(String.class);
         verify(repository, times(1)).markCompleted(
                 eq(row.id()), reportJson.capture(), eq("rule-based-v1"), eq("v1"), any());
@@ -67,7 +70,7 @@ class WritingReviewWorkerTest {
     void failedAttemptReturnsToPendingWithBackoff() {
         WritingReviewRow row = row(1, UUID.randomUUID());
         when(repository.claimPending(eq(row.id()), any())).thenReturn(1);
-        when(provider.review(any(), any(), any()))
+        when(provider.runReview(any(), any(), any()))
                 .thenThrow(new IllegalStateException("boom"));
 
         Instant before = Instant.now();
@@ -87,7 +90,7 @@ class WritingReviewWorkerTest {
     void thirdFailedAttemptMarksReviewFailedWithTruncatedMessage() {
         WritingReviewRow row = row(2, UUID.randomUUID());
         when(repository.claimPending(eq(row.id()), any())).thenReturn(1);
-        when(provider.review(any(), any(), any()))
+        when(provider.runReview(any(), any(), any()))
                 .thenThrow(new IllegalStateException("x".repeat(400)));
 
         worker.processOne(row);
@@ -106,14 +109,16 @@ class WritingReviewWorkerTest {
         when(repository.findPending(any(), eq(3))).thenReturn(List.of(first, second));
         when(repository.claimPending(eq(first.id()), any())).thenReturn(0);
         when(repository.claimPending(eq(second.id()), any())).thenReturn(1);
-        when(provider.review(any(), any(), any()))
-                .thenAnswer(invocation -> new RuleBasedWritingReviewer().review(
-                        WritingTaskType.TASK2, "Prompt", "word ".repeat(40)));
+        when(provider.runReview(any(), any(), any()))
+                .thenAnswer(invocation -> new WritingReviewOutcome(
+                        new RuleBasedWritingReviewer().review(
+                                WritingTaskType.TASK2, "Prompt", "word ".repeat(40)),
+                        "rule-based-v1"));
 
         worker.pollPendingReviews();
 
         verify(repository).findPending(any(), eq(3));
-        verify(provider, times(1)).review(second.taskType(), second.promptText(), second.essayText());
+        verify(provider, times(1)).runReview(second.taskType(), second.promptText(), second.essayText());
         verify(repository).markCompleted(
                 eq(second.id()), any(), eq("rule-based-v1"), eq("v1"), any());
     }

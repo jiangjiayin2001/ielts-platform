@@ -1,10 +1,34 @@
 # 09 — 异步 AI 工作流与 Agent 设计
 
-> 状态：规划
+> 状态：现状 + 规划（§1.1 已实现并测过；§1.2 及其后各节仍为规划）
 > 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
-> 最后核对：2026-12-26
+> 最后核对：2026-12-26（T85 Step 1 落地）
 
 ## 1. 写作批改链路
+
+### 1.1 现状（T85 Step 1，已实现）
+
+```text
+Client
+  -> POST /api/v1/writing/reviews            (business-api)
+      -> 同库事务: 写 writing_reviews(PENDING)  (V21)
+  -> WritingReviewWorker (@Scheduled 2s, claim 抢占, MAX_ATTEMPTS=3, 退避 30s*attempt)
+      -> WritingReviewProvider.runReview(...)
+          -> DegradingWritingReviewer (@Primary)
+              -> AiServiceWritingReviewer  (POST http://ai-service:8000/v1/writing/review)
+              -> 失败/超时/非 2xx -> RuleBasedWritingReviewer 兜底
+      -> 写回 report_json + model_id + rubric_version, 状态置 COMPLETED
+  -> Client 轮询 GET /api/v1/writing/reviews/{id} 取 report
+```
+
+事实约束（都可在代码里核）：
+- **没有 MQ**：`compose.yaml` 无 RocketMQ，链路是「HTTP 调用 + worker 既有重试」，不是 Outbox。
+- **AI 侧是确定性启发式，不是模型**：`services/ai-service/src/ai_service/writing/analyzer.py` 按词数/段落/衔接词/TTR/常见错误表打分，`LIMITATIONS_NOTE` 明确「非官方分数」，与 Java 规则引擎是**两套独立实现**，分数可能不同。
+- **默认关闭**：`app.writing.ai.enabled=false`，未配置时不注册 `AiServiceWritingReviewer`，全部走规则引擎，`model_id=rule-based-v1`。
+- **降级可追溯**：AI 失败时记 `model_id=rule-based-v1-fallback`，不谎称来自 AI。
+- 已测：`AiServiceWritingReviewerTest` 5 例（HTTP 桩映射/500/空 criteria/超时/modelId）、`DegradingWritingReviewerTest` 4 例、ai-service `tests/test_writing.py` 4 例。
+
+### 1.2 目标形态（规划，未实现）
 
 ```text
 Client

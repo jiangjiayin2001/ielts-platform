@@ -1,6 +1,7 @@
 package com.ielts.platform.business.writing.worker;
 
 import com.ielts.platform.business.writing.domain.WritingReviewProvider;
+import com.ielts.platform.business.writing.domain.WritingReviewOutcome;
 import com.ielts.platform.business.writing.domain.WritingReviewRow;
 import com.ielts.platform.business.writing.dto.WritingReportDto;
 import com.ielts.platform.business.writing.repository.WritingReviewRepository;
@@ -32,7 +33,6 @@ import java.util.List;
 @Component
 @ConditionalOnProperty(name = "app.writing.worker.enabled", havingValue = "true", matchIfMissing = true)
 public class WritingReviewWorker {
-    public static final String MODEL_ID = "rule-based-v1";
     public static final String RUBRIC_VERSION = "v1";
     static final int MAX_BATCH_SIZE = 3;
     static final int MAX_ATTEMPTS = 3;
@@ -79,15 +79,16 @@ public class WritingReviewWorker {
         }
         int attempt = row.attemptCount() + 1;
         try {
-            WritingReportDto report = provider.review(
+            WritingReviewOutcome outcome = provider.runReview(
                     row.taskType(), row.promptText(), row.essayText());
+            WritingReportDto report = outcome.report();
             if (report == null) {
                 throw new IllegalStateException("Review provider returned no report.");
             }
             String reportJson = objectMapper.writeValueAsString(report);
             Instant completedAt = now();
             transactionTemplate.executeWithoutResult(status -> repository.markCompleted(
-                    row.id(), reportJson, MODEL_ID, RUBRIC_VERSION, completedAt));
+                    row.id(), reportJson, outcome.modelId(), RUBRIC_VERSION, completedAt));
         } catch (RuntimeException ex) {
             handleFailure(row, attempt, ex);
         }

@@ -27,7 +27,7 @@
 | practice | `business.practice` | 70 | 题库、开练、交卷、判分、历史、错题/强化、机考 | `question_sets`、`questions`、`practice_sessions`、`practice_answers` | `05-API-CONTRACTS` |
 | identity | `business.identity` | 47 | 注册/登录/刷新/登出/`/me`、令牌轮换、限流 | `users`、`refresh_tokens`、`user_profiles` | `06-SECURITY` |
 | ops | `business.ops` | 47 | 运营事件查询与导出 | `ops_events` | `05-API-CONTRACTS` |
-| writing | `business.writing` | 30 | 作文提交、规则引擎评分、报告 | `writing_reviews` | `09-ASYNC-AI-WORKFLOWS`（规划） |
+| writing | `business.writing` | 34 | 作文提交、规则引擎评分、可选 AI 服务评分（默认关闭，失败降级规则） | `writing_reviews` | `09-ASYNC-AI-WORKFLOWS` §1.1（现状） |
 | asset | `business.asset` | 16 | 上传凭证与元数据（本地卷） | `assets` | `07-DEV-ENVIRONMENT` |
 | dashboard | `business.dashboard` | 9 | 首页统计（今日词汇/题目、连续天数） | 多表只读 | `PROJECT_STATUS` §3 |
 | goals | `business.goals` | 8 | 学习目标 | `learning_goals` | `05-API-CONTRACTS` |

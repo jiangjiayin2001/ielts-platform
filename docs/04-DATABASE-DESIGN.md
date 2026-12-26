@@ -47,10 +47,10 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ### 学习数据
 - `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V17 已建，接口 `GoalsController` 已接；2026-12-26 实测库中 1 行）
-- 词汇模块的 11 张表已于 V16–V36 落地，见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准；`vocab_progress`（V16）自 V27 起不再写入，仅作历史保留
+- 词汇模块的 11 张表已于 V16–V36 落地（`V37` 只给学员自建词书加 `(owner_user_id, name)` 唯一键，不新增表），见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准；`vocab_progress`（V16）自 V27 起不再写入，仅作历史保留
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
 
-### 3.1 词汇模块实际表结构（V36 实测，`information_schema` 核对）
+### 3.1 词汇模块实际表结构（V37 实测，`information_schema` 核对，2026-12-26）
 
 词书选择业务依赖下面 5 张表，其余 7 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags`）属于词库、生词本与标签，不在选择流程里改结构。
 
@@ -118,7 +118,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ## 6. 迁移要求
 
-- 每个迁移文件唯一递增版本；**V1–V36 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
+- 每个迁移文件唯一递增版本；**V1–V37 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
 - 迁移内不写业务种子数据；管理员账号由受控运维脚本创建。
 - 生产变更优先 expand-and-contract，避免一次发布同时破坏旧版本。
 - 删除列/表必须先确认无旧代码依赖并有备份。
