@@ -29,7 +29,7 @@
 | 有哪些任务、卡在哪 | [project-management/TASK_REGISTRY.md](project-management/TASK_REGISTRY.md) | **有效（任务唯一源）** |
 | 判断"哪份文档能信" | [project-governance/SOURCE_OF_TRUTH.md](project-governance/SOURCE_OF_TRUTH.md) | 有效 |
 | 命名与写作规范 | [standards/FILE_NAMING.md](standards/FILE_NAMING.md)、[standards/DOCUMENTATION_STANDARDS.md](standards/DOCUMENTATION_STANDARDS.md) | 有效 |
-| 看模块与代码的对应关系 | [architecture/MODULE-MAP.md](architecture/MODULE-MAP.md)、[modules/vocabulary.md](modules/vocabulary.md) | 有效 |
+| 看模块与代码的对应关系 | [architecture/MODULE-MAP.md](architecture/MODULE-MAP.md)、[modules/vocabulary.md](modules/vocabulary.md)、[modules/writing.md](modules/writing.md) | 有效 |
 | 看某次审计查出了什么 | [project-governance/](project-governance/)（`AUDIT-2026-12-26.md` 起） | 历史/留痕 |
 | 查某个技术决策为什么这么定 | [adr/](adr/)（0001–0009：单仓与服务边界、服务通信与数据归属、认证令牌、并发与幂等、持久层选型、改用原生 MyBatis、分层与索引基线、旧词汇 SRS 退役方案、写作批改接 AI 的 HTTP+降级） | **冻结** |
 | 多个 AI agent 怎么协作 | [../collab/README.md](../collab/README.md) + [../collab/05-协作流程手册.md](../collab/05-协作流程手册.md)（附录含派单模板与踩坑） | 有效 |
@@ -52,7 +52,7 @@ docs/
 ├── paper-package-format.md      # 工程：试卷包导入导出格式（T58）
 ├── architecture/                # 模块与代码的真实映射（MODULE-MAP.md）
 ├── standards/                   # 命名与文档规范（FILE_NAMING / DOCUMENTATION_STANDARDS）
-├── modules/                     # 业务模块设计（vocabulary.md）
+├── modules/                     # 业务模块设计（vocabulary.md / writing.md）
 ├── project-management/          # PROJECT_STATUS / ROADMAP / TASK_REGISTRY
 ├── project-governance/          # SOURCE_OF_TRUTH、审计报告、交付说明
 ├── adr/                         # 决策记录（0000 模板 + 0001–0009）

@@ -30,6 +30,7 @@
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **17 通过** |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
+| 写作链路 | `scripts\e2e\writing-review.ps1` | **12 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
 | 全量门禁 | `corepack pnpm ci:check` | **exit 0**，四段（web / Java / Python / OpenAPI）依次 PASS |
 

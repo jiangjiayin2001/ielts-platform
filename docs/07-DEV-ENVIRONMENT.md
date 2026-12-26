@@ -280,6 +280,14 @@ pwsh scripts/e2e/smoke.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDe
 冒烟会注册一个 `e2e+<随机>@example.com` 的临时学员用于 403 校验，不改其他数据；
 清理时按该前缀删即可。浏览器入口固定为 `http://localhost:5173`。
 
+写作批改链路验收（12 项：提交 → 轮询 → 报告结构 → 同文幂等 → `model_id` 引擎口径）：
+
+```powershell
+pwsh scripts/e2e/writing-review.ps1 -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass'
+```
+
+该脚本每次用唯一正文避开同文去重，结束会按 `reviewId` 精确删除自己产生的记录（`-KeepData` 可保留，`-SkipDbCheck` 可跳过 `model_id` 校验）。
+
 Web 代理链路：
 
 ```powershell

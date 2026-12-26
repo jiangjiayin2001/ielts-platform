@@ -1,0 +1,80 @@
+# 写作模块（writing）
+
+> 状态：有效
+> 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/writing/**`、`services/ai-service/src/ai_service/writing/**`、`V21__writing_reviews.sql`、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26（T85/T88）
+
+## 1. 边界
+
+写作模块负责：接收作文提交、排队批改、产出结构化报告、返回历史与对比。**不负责**教学评分标准本身（那在引擎里），也不负责前端渲染。
+
+进程内边界：
+
+```text
+api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属校验）
+  -> service/WritingReviewService  事务边界、版本链、幂等
+      -> repository/WritingReviewRepository（MyBatis）
+      -> worker/WritingReviewWorker  @Scheduled 轮询 PENDING，调用引擎，写回报告
+          -> domain/WritingReviewProvider（端口）
+              -> DegradingWritingReviewer (@Primary)
+                  -> AiServiceWritingReviewer（HTTP 调 ai-service）
+                  -> RuleBasedWritingReviewer（确定性规则，兜底）
+```
+
+## 2. 数据
+
+表 `writing_reviews`（V21 建；无 T85 迁移——引擎切换不改变表结构）：
+
+| 列 | 用途 |
+|---|---|
+| `id` / `root_id` / `version` | 同一篇作文的多次修改按版本链组织，`root_id` 指向首版 |
+| `status` | `PENDING` / `PROCESSING` / `RETRYING` / `COMPLETED` / `FAILED` |
+| `essay_text` / `word_count` / `content_hash` | 正文、词数、去重键 |
+| `report_json` | `WritingReportDto` 序列化结果 |
+| `model_id` | **谁真正产出了这份报告**：`rule-based-v1` / `ai-service-heuristic-v1` / `rule-based-v1-fallback` |
+| `rubric_version` | 评分口径版本（当前 `v1`），口径变更必须升版本 |
+| `attempt_count` / `next_attempt_at` / `error_message` | 重试与失败可追溯 |
+
+## 3. 业务规则（指到方法）
+
+1. **提交即入队**：`WritingReviewService.submit` 在一个事务里写 `PENDING` 行，立即返回 `202 + reviewId`，不同步等模型。
+2. **同文幂等**：同一用户 + 同一 `content_hash` 重复提交不会新建记录，返回已有 `reviewId`（`scripts/e2e/writing-review.ps1` 有断言）。
+3. **修改即新版本**：`ReviseWritingReviewRequest` 生成 `version+1` 的新行，旧版保留，供对比（`WritingComparisonDto`）。
+4. **抢占式消费**：`WritingReviewWorker.pollPendingReviews` 每 2 秒取最多 3 条，`claimPending` 用条件更新抢占，避免多实例重复处理。
+5. **有限重试**：`MAX_ATTEMPTS=3`，退避 `30s × attempt`（`handleFailure`），超限置 `FAILED` 并截断错误信息到 255 字符。
+6. **引擎选择与降级**：`WritingReviewProvider.runReview` 返回 `WritingReviewOutcome(report, modelId)`；
+   `DegradingWritingReviewer` 先试 AI，任何异常退回规则引擎并记 `rule-based-v1-fallback`。**提交不会因 AI 故障失败**。
+7. **开关**：`app.writing.ai.enabled`（env `APP_WRITING_AI_ENABLED`，默认 `false`）。关闭时不会创建 AI 评审器 bean。
+8. **必须声明非官方**：`WritingReportDto.confidenceOrLimitations` 必填，规则与 AI 两侧都写成「非官方分数」。
+
+## 4. 接口（事实源是契约）
+
+| 方法与路径 | 说明 |
+|---|---|
+| `POST /api/v1/writing/reviews` | 提交，`202`，返回 `reviewId + status` |
+| `GET /api/v1/writing/reviews/{id}` | 状态 +（完成后）`report` |
+| `POST /api/v1/writing/reviews/{id}/revisions` | 同一篇的修改版，产生新版本 |
+| `GET /api/v1/writing/reviews` | 我的批改列表 |
+| `GET /api/v1/writing/reviews/{id}/comparison` | 与上一版对比 |
+| ai-service `POST /v1/writing/review` | **内部**接口，不出平台契约；字段与 `WritingReportDto` 逐字段对齐 |
+
+## 5. 测试证据
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 规则引擎 | `mvnw -o -B test -Dtest=RuleBasedWritingReviewerTest` | 7 例 |
+| 授权与归属 | `... -Dtest=WritingReviewAuthorizationTest` | 13 例 |
+| worker 重试/幂等 | `... -Dtest=WritingReviewWorkerTest` | 4 例 |
+| AI 客户端（HTTP 桩） | `... -Dtest=AiServiceWritingReviewerTest` | 5 例 |
+| 降级链 | `... -Dtest=DegradingWritingReviewerTest` | 4 例 |
+| SQL 绑定 | `... -Dtest=WritingReviewMapperXmlBindingTest` | 7 例 |
+| AI 服务 | `pnpm check:python` | 含 `tests/test_writing.py` 4 例，总 17 passed |
+| 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | 12/12 PASS（默认关闭时 `model_id=rule-based-v1`） |
+
+## 6. 已知限制
+
+- **AI 侧不是模型**：`ai_service/writing/analyzer.py` 是确定性启发式（词数/段落/衔接词/TTR/常见错误表），与 Java 规则是**两套独立实现**，同一篇作文可能得到不同分值。
+- **没有 MQ/Outbox**：靠 worker + HTTP 同步调用 + 重试，见 `docs/adr/0009`。
+- **开关默认关闭**：容器里已具备 AI 分支，但学员看到的分值仍是规则引擎；是否切换需产品决定（T88 已把开关与镜像备好）。
+- **无真实成本/模型记账**：`model_id` 只记引擎名，不记 token、耗时、费用。
+- **ai-service 端口不对外**：只能容器网络内访问（`ai-network`），本机调试需 `docker exec`。

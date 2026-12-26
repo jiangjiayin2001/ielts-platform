@@ -82,6 +82,7 @@
 | 2026-12-26 | T85 写作 AI 批改 Step 1 | `pnpm -w run check:python` | exit 0：ruff 通过 / format 14 文件 / mypy 11 文件 / pytest **17 passed**（含新增 `tests/test_writing.py` 4 例） |
 | 2026-12-26 | T85 写作 AI 批改 Step 1 | `mvnw -o -B -q -DskipTests test-compile` | exit 0（发现 `WritingReviewWorkerTest` 仍 mock 旧 `review` 后同步为 `runReview` + `WritingReviewOutcome`） |
 | 2026-12-26 | T88 启用联调 | `docker compose up -d` + `docker compose ps` | 6 容器 healthy（web `m0-72` / business-api `m0-50` / gateway `m0-9` / ai-service `m0-10` / mysql / redis） |
+| 2026-12-26 | T88 启用联调 | `scripts\e2e\writing-review.ps1` | 12/12 PASS（新增脚本：提交→轮询→4 维度→同文幂等→`model_id` 与开关一致性；自清理验证记录） |
 | 2026-12-26 | T88 启用联调 | 真实提交三分支（同一学员账号，正文每次不同） | 默认 → `model_id=rule-based-v1`；`APP_WRITING_AI_ENABLED=true` → `ai-service-heuristic-v1`；`docker stop` ai-service → `rule-based-v1-fallback` + WARN `writing_ai_review_failed_fallback_to_rules`（`Connect timed out`）；恢复默认后再次提交回到 `rule-based-v1`，4 条验证记录已删 |
 
 ## 4. 任务写法约定
