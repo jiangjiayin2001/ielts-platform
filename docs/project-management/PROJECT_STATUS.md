@@ -32,7 +32,7 @@
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
 | 写作链路 | `scripts\e2e\writing-review.ps1` | **12 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
-| 全量门禁 | `corepack pnpm ci:check` | **exit 0**，四段（web / Java / Python / OpenAPI）依次 PASS |
+| 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 复跑，耗时 4 分钟），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |
 
 `ci:check` 已能一次跑完并全绿（此前因 `check:openapi` 红灯、Python 脚本 trampoline 问题而必然失败）。Java 段用 `verify`（含打包），耗时最长，日常仍建议按改动范围分步跑，见 `docs/07`。
 
