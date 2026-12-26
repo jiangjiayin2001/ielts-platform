@@ -30,7 +30,7 @@
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
-| 写作链路 | `scripts\e2e\writing-review.ps1` | **12 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
+| 写作链路 | `scripts\e2e\writing-review.ps1` | **19 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→改写 v2→两版对比 deltas→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
 | 写作指标 | 容器内带 token `GET /actuator/prometheus` | `writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`（sum 0.04s）、`writing_review_failed_total 0.0`（镜像 `m0-51`，T89） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
 | 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 T89 后复跑，耗时 **197 秒 / 约 3.3 分钟**），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |

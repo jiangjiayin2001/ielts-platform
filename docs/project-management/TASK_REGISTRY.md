@@ -23,6 +23,7 @@
 | T87 | 治理自检增强：构建残留与文档失效路径 | tooling | 把 T84 的部署事故变成自动拦截 | `scripts/governance/check-project.ps1` 第 13/14 项 | 人为丢一个旧 XML 到 `target/classes` 能报 ERROR；当前文档不存在指向已删文件的路径 | DONE | 第 13 项：`target/classes` 有、`src/main/resources` 无的资源判 ERROR（陈旧 class 判 WARN），已用探针文件验证会命中后复原；第 14 项：README/AGENTS/docs 顶层/architecture/modules/standards 里 `` `路径` `` 是否存在（历史目录豁免），据此修掉 `docs/07` 两处指向已删 `10-TESTING-QUALITY.md`/`12-MULTI-AGENT-WORKFLOW.md` 的引用、`FILE_NAMING.md` 仓库外路径写法；当前 ERROR 0 / WARN 2 |
 | T89 | 写作 worker 运行时指标 | writing / ops | 用指标回答「多少批改走 AI、多少降级、失败多少、耗时多少」，不再只靠日志 | `writing/worker/WritingReviewWorker.java`、`WritingReviewWorkerTest.java` | `/actuator/prometheus` 暴露 `writing_review_completed_total{engine}`、`writing_review_processing_seconds{engine}`、`writing_review_failed_total`；单测断言计数 | DONE | worker 注入 `MeterRegistry`（构造器 5 参）：成功落库后按 `outcome.modelId()` 记 completed counter + processing timer，失败先 `failedCounter` 再走重试；测试 4 例补 `SimpleMeterRegistry` 并断言 `completed{engine=rule-based-v1}=1`、`processing.count=1`、`failed=1`；全量 Java **552 例 0 失败**；重建 `ielts-business-api:m0-51` 部署，e2e 12/12，容器内带 token 查 `/actuator/prometheus` 实测 `writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`、`writing_review_failed_total 0.0` |
 | T90 | 治理自检去噪：已知副本降级 | tooling | 让重复文件 WARN 只剩真问题，不再被 Helm 必需副本淹没 | `scripts/governance/check-project.ps1` 第 4 项 | 已知成对副本判 INFO；注入任意同内容副本仍判 WARN | DONE | 第 4 项新增已知成对判定（`helm files/{mysql-init,redis-start-secure}.sh` ↔ `infra/` 源，且组内恰好 2 个），命中记 INFO 并说明漂移由第 5 项守护；探针验证：复制 `FILE_NAMING.md` 为 `FILE_NAMING_copy_probe.md` 后脚本 ERROR 0 / WARN 2（新副本被报「内容完全相同」），探针删除后回到 WARN 1（仅未提交改动）、INFO 5；`AGENTS.md` 新增 §6.2 说明口径 |
+| T91 | 写作 e2e 补改写/对比链路 | writing / qa | 让「改写→v2→两版对比」也有可重复的自动化证据，不只靠单测 | `scripts/e2e/writing-review.ps1`、`docs/modules/writing.md` | 脚本 19 项全 PASS；改写得 v2、`root_id` 指向首版、`comparison` 有 current/previous 与 4 维 deltas；产生记录自清理 | DONE | 新增 §5：POST `/reviews/{id}/revise` → 新 `reviewId`、`version=2`、`rootId=首版 id` → 轮询 COMPLETED → `GET /reviews/{id}/comparison` 得到 `current.version=2` / `previous.version=1` / `deltas.criteria=4` / `deltas.wordCount=-34`；实跑 **19/19 PASS**，清理 2 条验证记录（`writing_reviews` 回到 1 条历史）；顺带把「首版 `root_id` 为 NULL」「`comparison.current` 无 `id` 字段」两个口径写进 `writing.md` §2 |
 
 ## 2. 本轮已交付（治理与词书）
 
@@ -90,6 +91,8 @@
 | 2026-12-26 | T89 运行时指标 | `scripts\e2e\writing-review.ps1` + 容器内 `curl /actuator/prometheus` | 12/12 PASS；`writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`（sum 0.04s）、`writing_review_failed_total 0.0`；验证记录按 `reviewId` 自清理 |
 
 | 2026-12-26 | T90 自检去噪 | `check-project.ps1` + 探针副本 | 探针存在时 WARN 2（含真实重复）、删除后 WARN 1（仅未提交改动）/ INFO 5，ERROR 0；证明降级只对已知成对生效 |
+
+| 2026-12-26 | T91 写作 e2e 扩展 | `scripts\e2e\writing-review.ps1`（m0-51） | **19/19 PASS**：改写 v2 + `rootId` 指向首版 + 对比 `current/previous/deltas`；自清理 2 条，DB 回到 1 条历史记录 |
 
 ## 4. 任务写法约定
 

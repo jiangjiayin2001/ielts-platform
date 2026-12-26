@@ -27,7 +27,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 
 | 列 | 用途 |
 |---|---|
-| `id` / `root_id` / `version` | 同一篇作文的多次修改按版本链组织，`root_id` 指向首版 |
+| `id` / `root_id` / `version` | 同一篇作文的多次修改按版本链组织：**首版 `root_id` 为 `NULL`（它的链根就是自己的 `id`）**，改写版 `root_id` 指向首版 `id`、`version` 递增 |
 | `status` | `PENDING` / `PROCESSING` / `RETRYING` / `COMPLETED` / `FAILED` |
 | `essay_text` / `word_count` / `content_hash` | 正文、词数、去重键 |
 | `report_json` | `WritingReportDto` 序列化结果 |
@@ -71,7 +71,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 | 降级链 | `... -Dtest=DegradingWritingReviewerTest` | 4 例 |
 | SQL 绑定 | `... -Dtest=WritingReviewMapperXmlBindingTest` | 7 例 |
 | AI 服务 | `pnpm check:python` | `tests/test_writing.py` 6 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **25 passed** |
-| 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | 12/12 PASS（默认关闭时 `model_id=rule-based-v1`） |
+| 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | **19/19 PASS**（提交→轮询→4 维度→同文幂等→**改写生成 v2→轮询→两版对比 deltas**→引擎来源；默认关闭时 `model_id=rule-based-v1`，结束时按 `reviewId` 自清理 2 条） |
 
 ### 5.1 运行时指标（Prometheus）
 

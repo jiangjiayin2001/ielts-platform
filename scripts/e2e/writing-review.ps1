@@ -12,6 +12,7 @@
       3. 轮询状态直到 COMPLETED（默认最多 40 秒）
       4. 报告结构：overallEstimate / wordCount / 4 个 criteria / confidenceOrLimitations 非空
       5. 同文重复提交 -> 返回同一个 reviewId（幂等，不产生新记录）
+      5. 改写（revise）-> 新 reviewId、version=2、同一 rootId -> 轮询完成 -> 两版对比 deltas
       6. 引擎来源（可选，需 docker + mysql 容器）：读 writing_reviews.model_id，
          断言属于 rule-based-v1 / ai-service-heuristic-v1 / rule-based-v1-fallback；
          并在开关为 false 时断言必须是 rule-based-v1
@@ -162,7 +163,46 @@ $again = Invoke-Json -Method Post -Path '/writing/reviews' -Headers $headers -Bo
 $againId = $again.data.reviewId
 Write-Check '同文重复提交复用同一 reviewId（幂等）' ($againId -eq $reviewId) "again=$againId"
 
-# ---------- 5. 引擎来源（可选） ----------
+# ---------- 5. 改写版本与两版对比 ----------
+$revisedEssay = ($sentences[0..2] -join "`n`n") + "`n`nIn addition, transparent budgeting would let voters see exactly where the money goes.`n`nRevised marker $unique."
+$revisedWords = @($revisedEssay -split '\s+' | Where-Object { $_ -ne '' }).Count
+$revise = Invoke-Json -Method Post -Path "/writing/reviews/$reviewId/revise" -Headers $headers -Body @{ essayText = $revisedEssay }
+$revisedId = [string] $revise.data.reviewId
+if ($revisedId) { $script:CreatedIds.Add($revisedId) }
+Write-Check '改写返回新的 reviewId' (([bool] $revisedId) -and ($revisedId -ne $reviewId)) "status=$($revise.data.status)"
+
+$revisedStatus = ''
+$revisedData = $null
+for ($i = 0; $i -lt 20; $i++) {
+    $revisedData = (Invoke-Json -Method Get -Path "/writing/reviews/$revisedId" -Headers $headers).data
+    $revisedStatus = [string] $revisedData.status
+    if ($revisedStatus -eq 'COMPLETED' -or $revisedStatus -eq 'FAILED') { break }
+    Start-Sleep -Milliseconds 2000
+}
+Write-Check '改写版本号递增到 2' ([int] $revisedData.version -eq 2) "version=$($revisedData.version)"
+Write-Check '改写挂到原记录的版本链（root_id 指向首版）' ([string] $revisedData.rootId -eq [string] $reviewId) "rootId=$($revisedData.rootId) 首版=$reviewId"
+Write-Check '改写批改在 40 秒内完成' ($revisedStatus -eq 'COMPLETED') "status=$revisedStatus"
+if ($null -ne $revisedData.report) {
+    $rw = [int] $revisedData.report.wordCount
+    Write-Check '改写报告 wordCount 跟新正文一致' (($rw -ge [math]::Floor($revisedWords * 0.9)) -and ($rw -le [math]::Ceiling($revisedWords * 1.1))) "wordCount=$rw 期望≈$revisedWords"
+}
+
+$cmp = $null
+try { $cmp = (Invoke-Json -Method Get -Path "/writing/reviews/$revisedId/comparison" -Headers $headers).data }
+catch { $cmp = $null }
+if ($null -eq $cmp) {
+    Write-Check '对比接口可用' $false 'GET /reviews/{id}/comparison 调用失败'
+}
+else {
+    $curVersion = if ($null -ne $cmp.current) { $cmp.current.version } else { 'null' }
+    $prevVersion = if ($null -ne $cmp.previous) { $cmp.previous.version } else { 'null' }
+    Write-Check '对比接口返回当前版与上一版' (($null -ne $cmp.current) -and ($null -ne $cmp.previous)) "currentVersion=$curVersion previousVersion=$prevVersion"
+    $deltaCount = if ($null -ne $cmp.deltas) { @($cmp.deltas.criteria).Count } else { 0 }
+    $wordDelta = if ($null -ne $cmp.deltas) { $cmp.deltas.wordCount } else { 'null' }
+    Write-Check '对比差值含 overall 与 4 个维度' (($null -ne $cmp.deltas) -and ($deltaCount -eq 4)) "维度=$deltaCount wordCountDelta=$wordDelta"
+}
+
+# ---------- 6. 引擎来源（可选） ----------
 if (-not $SkipDbCheck) {
     $modelId = ''
     try {
@@ -204,7 +244,7 @@ if (-not $SkipDbCheck) {
     }
 }
 
-# ---------- 6. 清理 ----------
+# ---------- 7. 清理 ----------
 if (-not $KeepData) {
     try {
         $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
