@@ -40,7 +40,7 @@ apiGateway:
 
 businessApi:
   replicaCount: 1
-  image: ielts-business-api:m0-49
+  image: ielts-business-api:m0-50
   resources:
     requests:
       cpu: 250m
@@ -51,7 +51,7 @@ businessApi:
 
 aiService:
   replicaCount: 1
-  image: ielts-ai-service:m0-9
+  image: ielts-ai-service:m0-10
   resources:
     requests:
       cpu: 100m

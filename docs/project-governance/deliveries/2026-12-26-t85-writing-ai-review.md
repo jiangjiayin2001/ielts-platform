@@ -72,3 +72,18 @@
 - 关掉 `app.writing.ai.enabled`（或不配）即回到 T84 的纯规则行为；
 - 若要彻底移除，删 `writing/config`、`AiServiceWritingReviewer`、`DegradingWritingReviewer`、`WritingReviewOutcome`，
   并把 worker 改回 `provider.review(...)` + 常量 `MODEL_ID`（无数据库/契约变更，不需要迁移回滚）。
+
+## 5. T88 联调（同日后续，已跑在容器里）
+
+之前第 3 节列的「未做」里，镜像与联调部分已在 T88 完成，其余不变：
+
+| 项 | 结果 |
+|---|---|
+| 镜像 | `ielts-ai-service:m0-10`（容器内 `app.openapi()` 有 `/v1/writing/review`）、`ielts-business-api:m0-50`（镜像内 `/app/app.jar` md5 与宿主 jar 一致，含 `AiServiceWritingReviewer.class`） |
+| compose | `APP_WRITING_AI_ENABLED: ${APP_WRITING_AI_ENABLED:-false}`、`APP_WRITING_AI_BASE_URL: ${APP_WRITING_AI_BASE_URL:-http://ai-service:8000}`；`business-api` 增加 `ai-network`（原先只挂 backend/data/cache，**根本连不到 ai-service**，这一条是联调才暴露的） |
+| tag 对齐 | `compose.yaml`、`infra/helm/ielts-platform/values.yaml`、`scripts/kind/load-images.ps1`、`docs/07`、`AGENTS.md` 五处同步 `m0-50` / `m0-10` |
+| 部署 | `docker compose up -d` → 6 容器 healthy |
+| 三分支实测 | 默认 → `rule-based-v1`；`APP_WRITING_AI_ENABLED=true` → `ai-service-heuristic-v1`；`docker stop` ai-service → `rule-based-v1-fallback` 且日志有 WARN `writing_ai_review_failed_fallback_to_rules … Connect timed out`；恢复默认后再提交回到 `rule-based-v1` |
+| 数据清理 | 验证产生的 4 条 `writing_reviews` 已删（`writing_reviews` 剩 1 条历史记录） |
+
+仍**未做**：真实模型调用；把开关默认打开（产品语义变更，需产品决定）；写作链路的脚本化 e2e（当前是临时 node 探针，未入库）。
