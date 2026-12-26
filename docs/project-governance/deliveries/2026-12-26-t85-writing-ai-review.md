@@ -87,3 +87,16 @@
 | 数据清理 | 验证产生的 4 条 `writing_reviews` 已删（`writing_reviews` 剩 1 条历史记录） |
 
 仍**未做**：真实模型调用；把开关默认打开（产品语义变更，需产品决定）；写作链路的脚本化 e2e（当前是临时 node 探针，未入库）。
+
+## 6. 后续同日增量（T89 / T90）
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 写作 e2e 入库 | `scripts/e2e/writing-review.ps1` 12 项（提交→轮询→4 维度→同文幂等→`model_id` 与开关一致→按 `reviewId` 自清理） | 12/12 PASS（`m0-50`、`m0-51` 各跑一次） |
+| golden 回归 | `tests/golden/writing/*.md` 4 篇 + `tests/test_writing_golden.py` 6 例 | `check:python` exit 0，pytest **25 passed** |
+| 长度上限 | `MAX_ESSAY_CHARS=20_000`，`essayText` `min_length=1` + `max_length` | 25k 字符 422、恰好上限 200，2 例 |
+| 运行时指标 | `writing_review_completed_total{engine}` / `writing_review_processing_seconds{engine}` / `writing_review_failed_total` | 见 `docs/modules/writing.md` §5.1；m0-51 实测 completed=1、processing count=1、failed=0 |
+| 镜像 | `ielts-business-api:m0-51`（worker 指标）、`ielts-ai-service:m0-11`（长度上限） | `docker compose ps` 6 healthy；smoke 30/30、vocabulary 67/67、writing 12/12 |
+| 自检去噪 | `check-project.ps1` 第 4 项把两个必需的 Helm `files/` 副本判 INFO | 探针副本仍报 WARN；去掉探针后 ERROR 0 / WARN 0 / INFO 5 |
+
+注意：`/actuator/prometheus` 受 JWT 保护（只放行 `/actuator/health`），取指标必须带 Bearer token；容器内可直接 `curl 127.0.0.1:8081/actuator/prometheus`。
