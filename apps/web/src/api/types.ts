@@ -791,6 +791,24 @@ export interface VocabularyNotebookItem {
   exampleSentence?: string | null
   /** 例句中文翻译。 */
   exampleTranslation?: string | null
+  /** 词性，例如 n. / adj.；词条没有时为空。 */
+  partOfSpeech?: string | null
+  /** 英式音标。 */
+  phoneticUk?: string | null
+  /** 美式音标。 */
+  phoneticUs?: string | null
+  /** 英式发音音频地址（相对路径），没有音频时为空。 */
+  audioUkUrl?: string | null
+  /** 美式发音音频地址（相对路径），没有音频时为空。 */
+  audioUsUrl?: string | null
+  /** CEFR 难度等级。 */
+  cefr?: VocabularyLevel | null
+  /** 词条主题（管理员维护的原始值，例如 EDUCATION）。 */
+  topic?: string | null
+  /** 主题中文名，未分类的词返回「未分类」。 */
+  topicLabel?: string | null
+  /** 词条标签，管理端维护，可能为空数组。 */
+  tags?: string[]
   source: VocabularyNotebookSource
   stage: number
   /** 最近一次复习时间；只收藏还没学过时为 null。 */

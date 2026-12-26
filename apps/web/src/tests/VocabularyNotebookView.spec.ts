@@ -18,6 +18,15 @@ function makeItem(overrides: Partial<VocabularyNotebookItem> = {}): VocabularyNo
     collocation: 'benefit from',
     exampleSentence: 'Regular exercise has many benefits.',
     exampleTranslation: '规律运动有很多益处。',
+    partOfSpeech: 'n.',
+    phoneticUk: '/ˈbenɪfɪt/',
+    phoneticUs: '/ˈbenɪfɪt/',
+    audioUkUrl: '/audio/uk/benefit.mp3',
+    audioUsUrl: '/audio/us/benefit.mp3',
+    cefr: 'B1',
+    topic: 'HEALTH',
+    topicLabel: '健康',
+    tags: ['health', 'writing'],
     source: 'FAVORITE',
     stage: 2,
     lastReviewedAt: '2026-12-24T08:00:00Z',
@@ -183,8 +192,64 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(usage.text()).toContain('benefit from')
     expect(usage.text()).toContain('Regular exercise has many benefits.')
     expect(usage.text()).toContain('规律运动有很多益处。')
-    // 词库里没有例句的词条不渲染空壳，避免行内出现一块空白
-    expect(wrapper.findAll('[data-testid="notebook-usage-word-bare"]')).toHaveLength(0)
+    // 没有例句的词条不再留一块空白，而是给一句「先按释义和搭配记」的说明
+    expect(wrapper.findAll('[data-testid="notebook-no-example-word-bare"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="notebook-no-example-word-1"]')).toHaveLength(0)
+  })
+
+  it('词条没有英音美音时不硬塞占位，而是说明暂无音标', async () => {
+    stubVocabularyApi({
+      notebookItems: [
+        makeItem({
+          phonetic: null,
+          phoneticUk: null,
+          phoneticUs: null,
+          audioUkUrl: null,
+          audioUsUrl: null,
+        }),
+      ],
+      folders: [],
+    })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="notebook-speak-uk-word-1"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="notebook-speak-us-word-1"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="notebook-ipa-none-word-1"]').text()).toBe('暂无音标')
+  })
+
+  it('展开一行能看到词性、双音标、CEFR、主题和标签，英音美音可分别播放', async () => {
+    stubVocabularyApi({ notebookItems: [makeItem()], folders: [] })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="notebook-pos-word-1"]').text()).toBe('n.')
+    expect(wrapper.get('[data-testid="notebook-ipa-uk-word-1"]').text()).toBe('/ˈbenɪfɪt/')
+    expect(wrapper.get('[data-testid="notebook-ipa-us-word-1"]').text()).toBe('/ˈbenɪfɪt/')
+    expect(wrapper.get('[data-testid="notebook-cefr-word-1"]').text()).toBe('CEFR B1')
+    expect(wrapper.get('[data-testid="notebook-topic-word-1"]').text()).toBe('健康')
+    expect(wrapper.get('[data-testid="notebook-tag-word-1-health"]').text()).toBe('#health')
+    expect(wrapper.get('[data-testid="notebook-tag-word-1-writing"]').text()).toBe('#writing')
+
+    const played: string[] = []
+    vi.stubGlobal(
+      'Audio',
+      class {
+        src: string
+        constructor(src: string) {
+          this.src = src
+          played.push(src)
+        }
+        play = vi.fn(() => Promise.resolve())
+        pause = vi.fn()
+        addEventListener = vi.fn()
+      },
+    )
+    await wrapper.get('[data-testid="notebook-speak-uk-word-1"]').trigger('click')
+    expect(played).toEqual(['/audio/uk/benefit.mp3'])
+    await wrapper.get('[data-testid="notebook-speak-us-word-1"]').trigger('click')
+    expect(played).toEqual(['/audio/uk/benefit.mp3', '/audio/us/benefit.mp3'])
+    vi.unstubAllGlobals()
   })
 
   it('没有生词时显示空态文案和去背单词按钮', async () => {

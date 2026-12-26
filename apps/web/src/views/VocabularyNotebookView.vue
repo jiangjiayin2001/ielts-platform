@@ -359,6 +359,27 @@ function speak(item: VocabularyNotebookItem): void {
   playWordPronunciation({ word: item.word })
 }
 
+/** 展开区左侧标签用的主音标：优先英音，老数据只有单字段时退回它。 */
+function primaryPhonetic(item: VocabularyNotebookItem): string {
+  return item.phoneticUk || item.phonetic || item.phoneticUs || ''
+}
+
+/** 这个词有没有这种口音的东西可看：音标或音频任一存在就算有。 */
+function hasAccent(item: VocabularyNotebookItem, accent: 'uk' | 'us'): boolean {
+  return accent === 'uk'
+    ? Boolean(item.phoneticUk || item.phonetic || item.audioUkUrl)
+    : Boolean(item.phoneticUs || item.audioUsUrl)
+}
+
+/** 按口音单独发音：只把这一种口音的音频交给播放器，没有再走在线词典兜底。 */
+function speakAccent(item: VocabularyNotebookItem, accent: 'uk' | 'us'): void {
+  playWordPronunciation({
+    word: item.word,
+    audioUkUrl: accent === 'uk' ? item.audioUkUrl : null,
+    audioUsUrl: accent === 'us' ? item.audioUsUrl : null,
+  })
+}
+
 onMounted(() => {
   void reloadAll()
 })
@@ -649,7 +670,15 @@ onMounted(() => {
             @click="toggleOpen(item.wordId)"
           >
             <span class="notebook-row__word">{{ item.word }}</span>
-            <span v-if="item.phonetic" class="notebook-row__phonetic">{{ item.phonetic }}</span>
+            <span
+              v-if="item.partOfSpeech"
+              class="notebook-row__pos"
+              :data-testid="`notebook-pos-${item.wordId}`"
+              >{{ item.partOfSpeech }}</span
+            >
+            <span v-if="primaryPhonetic(item)" class="notebook-row__phonetic">{{
+              primaryPhonetic(item)
+            }}</span>
             <span class="notebook-row__meaning">{{ item.meaningZh }}</span>
           </button>
 
@@ -701,11 +730,78 @@ onMounted(() => {
             </button>
           </div>
 
-          <div
-            v-if="item.meaningEn || item.collocation || item.exampleSentence"
-            class="notebook-row__usage"
-            :data-testid="`notebook-usage-${item.wordId}`"
-          >
+          <div class="notebook-row__usage" :data-testid="`notebook-usage-${item.wordId}`">
+            <div class="notebook-row__detail-head">
+              <div
+                class="notebook-row__phonetics"
+                :data-testid="`notebook-phonetics-${item.wordId}`"
+              >
+                <span v-if="hasAccent(item, 'uk')" class="notebook-row__accent">
+                  <span class="notebook-row__accent-tag">英</span>
+                  <span
+                    class="notebook-row__accent-ipa"
+                    :data-testid="`notebook-ipa-uk-${item.wordId}`"
+                    >{{ item.phoneticUk || item.phonetic || '—' }}</span
+                  >
+                  <button
+                    type="button"
+                    class="notebook-row__accent-play"
+                    :aria-label="`英式发音 ${item.word}`"
+                    :data-testid="`notebook-speak-uk-${item.wordId}`"
+                    @click="speakAccent(item, 'uk')"
+                  >
+                    🔊
+                  </button>
+                </span>
+                <span v-if="hasAccent(item, 'us')" class="notebook-row__accent">
+                  <span class="notebook-row__accent-tag">美</span>
+                  <span
+                    class="notebook-row__accent-ipa"
+                    :data-testid="`notebook-ipa-us-${item.wordId}`"
+                    >{{ item.phoneticUs || '—' }}</span
+                  >
+                  <button
+                    type="button"
+                    class="notebook-row__accent-play"
+                    :aria-label="`美式发音 ${item.word}`"
+                    :data-testid="`notebook-speak-us-${item.wordId}`"
+                    @click="speakAccent(item, 'us')"
+                  >
+                    🔊
+                  </button>
+                </span>
+                <span
+                  v-if="!hasAccent(item, 'uk') && !hasAccent(item, 'us')"
+                  class="notebook-row__accent-ipa notebook-row__accent-ipa--none"
+                  :data-testid="`notebook-ipa-none-${item.wordId}`"
+                  >暂无音标</span
+                >
+              </div>
+              <ul class="notebook-row__chips">
+                <li
+                  v-if="item.cefr"
+                  class="notebook-row__chip"
+                  :data-testid="`notebook-cefr-${item.wordId}`"
+                >
+                  CEFR {{ item.cefr }}
+                </li>
+                <li
+                  v-if="item.topic"
+                  class="notebook-row__chip"
+                  :data-testid="`notebook-topic-${item.wordId}`"
+                >
+                  {{ item.topicLabel || item.topic }}
+                </li>
+                <li
+                  v-for="tag in item.tags ?? []"
+                  :key="tag"
+                  class="notebook-row__chip notebook-row__chip--tag"
+                  :data-testid="`notebook-tag-${item.wordId}-${tag}`"
+                >
+                  #{{ tag }}
+                </li>
+              </ul>
+            </div>
             <p v-if="item.meaningEn" class="notebook-row__definition">{{ item.meaningEn }}</p>
             <p v-if="item.collocation" class="notebook-row__collocation">
               <span class="notebook-row__label">搭配</span>{{ item.collocation }}
@@ -716,6 +812,13 @@ onMounted(() => {
                 {{ item.exampleTranslation }}
               </p>
             </template>
+            <p
+              v-else
+              class="notebook-row__hint"
+              :data-testid="`notebook-no-example-${item.wordId}`"
+            >
+              词库还没给这个词配例句，先按释义和搭配记住它。
+            </p>
           </div>
         </li>
       </ul>
@@ -1198,6 +1301,17 @@ onMounted(() => {
   font-size: 0.78rem;
 }
 
+.notebook-row__pos {
+  flex: 0 0 auto;
+  padding: 0 0.3rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
 .notebook-row__meaning {
   min-width: 0;
   color: var(--color-text-muted);
@@ -1341,6 +1455,97 @@ onMounted(() => {
   color: var(--color-text-subtle);
   font-size: 0.8rem;
   line-height: 1.5;
+}
+
+/* 展开区顶部：左双音标发音，右词性/CEFR/主题/标签，一眼看到词条全貌。 */
+.notebook-row__detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.2rem;
+}
+
+.notebook-row__phonetics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  align-items: center;
+}
+
+.notebook-row__accent {
+  display: inline-flex;
+  gap: 0.28rem;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.notebook-row__accent-tag {
+  padding: 0 0.28rem;
+  color: var(--color-text-subtle);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.notebook-row__accent-ipa {
+  font-family: var(--font-mono, inherit);
+  letter-spacing: 0.01em;
+}
+
+.notebook-row__accent-ipa--none {
+  color: var(--color-text-subtle);
+  font-size: 0.76rem;
+}
+
+.notebook-row__accent-play {
+  padding: 0 0.1rem;
+  color: var(--color-text-subtle);
+  font-size: 0.78rem;
+  line-height: 1;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.notebook-row__accent-play:hover {
+  color: var(--color-primary);
+}
+
+.notebook-row__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notebook-row__chip {
+  padding: 0.05rem 0.45rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.notebook-row__chip--tag {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: transparent;
+}
+
+.notebook-row__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.78rem;
+  font-style: italic;
 }
 
 .notebook-modal {

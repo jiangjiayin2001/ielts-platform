@@ -16,6 +16,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookItemDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
@@ -416,6 +417,16 @@ class VocabularyServiceTest {
         assertThat(data.items().get(0).lastReviewedAt()).isEqualTo("2026-12-24T09:00:00Z");
         assertThat(data.items().get(1).lastReviewedAt()).isEqualTo("2026-12-24T08:30:00Z");
 
+        // 生词本展开行要展示的解析字段必须原样透出，标签按逗号拆成数组。
+        VocabularyNotebookItemDto first = data.items().get(0);
+        assertThat(first.partOfSpeech()).isEqualTo("n.");
+        assertThat(first.phoneticUk()).isEqualTo("/ˈbenɪfɪt/");
+        assertThat(first.audioUkUrl()).isEqualTo("/audio/uk/benefit.mp3");
+        assertThat(first.cefr()).isEqualTo("B1");
+        assertThat(first.topic()).isEqualTo("HEALTH");
+        assertThat(first.topicLabel()).isEqualTo("健康");
+        assertThat(first.tags()).containsExactly("health", "writing");
+
         when(repository.findNotebook(STUDENT_ID, 200, null, false)).thenReturn(List.of());
         service.getNotebook("500", null);
         verify(repository).findNotebook(STUDENT_ID, 200, null, false);
@@ -495,6 +506,14 @@ class VocabularyServiceTest {
                 "benefit from",
                 "Regular exercise has many benefits.",
                 "规律运动有很多益处。",
+                "n.",
+                "/ˈbenɪfɪt/",
+                "/ˈbenɪfɪt/",
+                "/audio/uk/benefit.mp3",
+                "/audio/us/benefit.mp3",
+                "B1",
+                "HEALTH",
+                "health,writing",
                 source,
                 stage,
                 Instant.parse(lastReviewedAt),

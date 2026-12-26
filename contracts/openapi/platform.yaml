@@ -11525,6 +11525,58 @@ components:
             - type: string
               maxLength: 500
             - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: Part of speech as stored on the word ("n.", "adj.", ...); null when unknown.
+        phoneticUk:
+          oneOf:
+            - type: string
+              maxLength: 80
+            - type: 'null'
+          description: British IPA transcription of the word, when the word entry has one.
+        phoneticUs:
+          oneOf:
+            - type: string
+              maxLength: 80
+            - type: 'null'
+        audioUkUrl:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+          description: Relative URL of the British pronunciation audio, when available.
+        audioUsUrl:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+        cefr:
+          oneOf:
+            - type: string
+              enum: [A1, A2, B1, B2, C1, C2]
+            - type: 'null'
+          description: CEFR level of the word entry; null when the entry has none.
+        topic:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          description: Raw topic key of the word entry (e.g. "EDUCATION"), null when unclassified.
+        topicLabel:
+          type: string
+          maxLength: 32
+          description: >-
+            Chinese label for the stored topic code; words without a topic come back as "未分类"
+            so the notebook never shows a raw enum value.
+        tags:
+          type: array
+          description: Word tags split from the entry; empty array when the word has no tags.
+          items:
+            type: string
+            maxLength: 40
         source:
           $ref: '#/components/schemas/VocabularyNotebookSource'
         stage:

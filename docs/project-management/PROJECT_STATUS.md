@@ -2,7 +2,7 @@
 
 > 状态：有效
 > 依据：`git`、`services/java/pom.xml`、`apps/web/package.json`、`compose.yaml`、Flyway 迁移、实跑测试
-> 最后核对：2026-12-26 · 维护人：项目维护 Agent（单 Agent 模式）
+> 最后核对：2026-12-27 · 维护人：项目维护 Agent（单 Agent 模式）
 
 ## 1. 一页事实
 
@@ -16,16 +16,16 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-72`、`ielts-business-api:m0-51`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-74`、`ielts-business-api:m0-52`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
 
-## 2. 门禁真值（最近一次实跑，2026-12-26）
+## 2. 门禁真值（最近一次实跑，2026-12-27）
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 后端测试 | `services\java\mvnw.cmd -o -B test` | **552 例 / 0 失败 / 0 error**（business-api 533 + api-gateway 19），62 + 3 份 surefire 报告；较 T84 的 543 例 +9，为新增 `AiServiceWritingReviewerTest`(5) 与 `DegradingWritingReviewerTest`(4) |
-| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 333 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
+| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 335 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
@@ -41,7 +41,7 @@
 
 - 认证：注册/登录/刷新/登出/`/me`，JWT + refresh token 轮换，密码规则 8–20。
 - 管理员：学员列表（脱敏、分页、导出限额）、详情、启停、审计；题库与试卷 CRUD、上下架；词书/标签/单词 CRUD；运营事件查询。
-- 词汇：词书选择门禁（`/entry` 四态）、多选/取消、每书学习计划、学员自建词书（T71）、新词/复习/错词/已掌握四类任务、FSRS 复习调度、听音/拼写/语境填词/闪卡四种题型、生词本与收藏夹、词库检索、学习统计（按书隔离）、洞察报告。
+- 词汇：生词本展开行带完整解析（词性/双音标/分口音发音/CEFR/主题/标签/释义/搭配/例句，T92）；词书选择门禁（`/entry` 四态）、多选/取消、每书学习计划、学员自建词书（T71）、新词/复习/错词/已掌握四类任务、FSRS 复习调度、听音/拼写/语境填词/闪卡四种题型、生词本与收藏夹、词库检索、学习统计（按书隔离）、洞察报告。
 - 练习：题库、开练、交卷、判分、历史、错题、机考外壳（计时、字号、帮助）。
 - 写作：提交、规则引擎评分、报告查看；可切换 ai-service 启发式打分（`APP_WRITING_AI_ENABLED=true`，默认关闭），失败自动降级。
 - 仪表盘：目标、今日任务、统计卡（今日词汇数与 word 流水一致，见 `TASK_REGISTRY.md` T80）。

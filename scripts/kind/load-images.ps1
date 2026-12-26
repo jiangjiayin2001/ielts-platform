@@ -6,9 +6,9 @@ $kind = Get-KindExecutable
 Set-KindContext
 
 $images = @(
-    'ielts-web:m0-72',
+    'ielts-web:m0-74',
     'ielts-api-gateway:m0-9',
-    'ielts-business-api:m0-51',
+    'ielts-business-api:m0-52',
     'ielts-ai-service:m0-11'
 )
 

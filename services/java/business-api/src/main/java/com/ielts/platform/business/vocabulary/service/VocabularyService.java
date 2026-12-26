@@ -14,6 +14,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyScheduler;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyTopic;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
@@ -44,6 +45,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -390,6 +392,15 @@ public class VocabularyService {
                 row.collocation(),
                 row.exampleSentence(),
                 row.exampleTranslation(),
+                row.partOfSpeech(),
+                row.phoneticUk(),
+                row.phoneticUs(),
+                row.audioUkUrl(),
+                row.audioUsUrl(),
+                row.cefr(),
+                row.topic(),
+                VocabularyTopic.labelOf(row.topic()),
+                splitTags(row.tags()),
                 row.source(),
                 row.stage(),
                 formatUtc(row.lastReviewedAt()),
@@ -397,6 +408,17 @@ public class VocabularyService {
                 masteryOf(row.state(), row.stability()),
                 row.folderId() == null ? null : row.folderId().toString(),
                 row.folderName());
+    }
+
+    /** 词条标签在库里是逗号分隔的字符串；空值返回空列表，不返回 null，前端可以无条件遍历。 */
+    private static List<String> splitTags(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(tag -> !tag.isEmpty())
+                .toList();
     }
 
     private static VocabularyFolderDto toFolderDto(VocabularyFolderSummaryRow row) {

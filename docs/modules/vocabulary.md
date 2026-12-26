@@ -68,7 +68,7 @@
 | POST | `/vocabulary/study/answer` | 作答（写 `vocab_reviews` + `vocab_answer_logs`） |
 | GET | `/vocabulary/stats` | 按书隔离的统计与分布 |
 | GET | `/vocabulary/library` | 词库检索（标签/CEFR/关键词/分页） |
-| GET | `/vocabulary/notebook` | 生词本/错词本 |
+| GET | `/vocabulary/notebook` | 生词本/错词本；每行带 `partOfSpeech`/`phoneticUk`/`phoneticUs`/`audioUkUrl`/`audioUsUrl`/`cefr`/`topic`/`topicLabel`/`tags` 完整解析（T92） |
 | GET/POST/DELETE | `/vocabulary/favorites`、`/folders` | 收藏与文件夹 |
 | POST | `/vocabulary/custom-books` | 建自建词书（T71） |
 | PATCH | `/vocabulary/custom-books/{bookId}` | 改自建书（书名/简介/难度/考试类型，未传字段不改） |
@@ -84,11 +84,12 @@
 ## 6. 测试证据
 
 - 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`（20 例，含 T71 越权/重名）、`VocabularyCustomBookServiceTest`（11 例）、`VocabularyMapperXmlBindingTest`（3 例，钉住词表查询必须走 UuidTypeHandler，防 500 回归）、`AdminVocabularyBookServiceTest`（合计含在 609+ 例中）。
-- 前端：`VocabularyBooksView.spec.ts`（19 例，含 T71 5 例）、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 333 例中）。
+- 前端：`VocabularyBooksView.spec.ts`（19 例，含 T71 5 例）、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`（16 例，T92 加解析卡与分口音发音 2 例）、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 335 例中）。
 - 端到端：`scripts/e2e/vocabulary-books.ps1`（**67 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项）。
 
 ## 7. 已知限制
 
+- 生词本解析字段多为空：现有词库数据 `phonetic_uk`/`phonetic_us` 全为 `NULL`，只有旧单字段 `phonetic` 与英音音频（`audio_us_url` 也为空）。前端因此**英音块退回单音标、没有美音音标且没有美音音频时不渲染美音块**，缺音标时显示「暂无音标」，不编造（T92）。
 - 自建词书**私有**（别人目录里不出现、接口 404），暂不支持共享/导出；上限 20 本（T71 产品语义待确认是否放开）。
 - 取消选择会删计划行、重选回落默认（T72）。
 - 旧 `vocab_progress` 表与三个旧端点仍在（T79），`vocab_progress` 已 0 行。

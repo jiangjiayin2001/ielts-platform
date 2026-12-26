@@ -112,6 +112,14 @@
             <arg column="collocation" javaType="java.lang.String" jdbcType="VARCHAR" name="collocation"/>
             <arg column="example_sentence" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleSentence"/>
             <arg column="example_translation" javaType="java.lang.String" jdbcType="VARCHAR" name="exampleTranslation"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="phonetic_uk" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUk"/>
+            <arg column="phonetic_us" javaType="java.lang.String" jdbcType="VARCHAR" name="phoneticUs"/>
+            <arg column="audio_uk_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUkUrl"/>
+            <arg column="audio_us_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUsUrl"/>
+            <arg column="cefr" javaType="java.lang.String" jdbcType="VARCHAR" name="cefr"/>
+            <arg column="topic" javaType="java.lang.String" jdbcType="VARCHAR" name="topic"/>
+            <arg column="tags" javaType="java.lang.String" jdbcType="VARCHAR" name="tags"/>
             <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
             <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
             <arg column="last_reviewed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewedAt"/>
@@ -569,6 +577,14 @@
             w.collocation,
             w.example_sentence,
             w.example_translation,
+            w.part_of_speech,
+            w.phonetic_uk,
+            w.phonetic_us,
+            w.audio_uk_url,
+            w.audio_us_url,
+            w.cefr,
+            w.topic,
+            w.tags,
             'FAVORITE' AS source,
             COALESCE(p.stage, 0) AS stage,
             rv.last_review_at AS touched_at,
@@ -609,7 +625,15 @@
             MAX(t.collocation) AS collocation,
             MAX(t.example_sentence) AS example_sentence,
             MAX(t.example_translation) AS example_translation,
-            'FAVORITE' AS source,
+            MAX(t.part_of_speech) AS part_of_speech,
+            MAX(t.phonetic_uk) AS phonetic_uk,
+            MAX(t.phonetic_us) AS phonetic_us,
+            MAX(t.audio_uk_url) AS audio_uk_url,
+            MAX(t.audio_us_url) AS audio_us_url,
+            MAX(t.cefr) AS cefr,
+            MAX(t.topic) AS topic,
+            MAX(t.tags) AS tags,
+            MAX(t.source) AS source,
             MAX(t.stage) AS stage,
             MAX(t.touched_at) AS last_reviewed_at,
             MAX(t.favorited_at) AS favorited_at,
