@@ -124,3 +124,6 @@
 | 2026-12-26 | 修「学习进度隔离」残留：`/vocabulary/stats` 的按状态/按话题分布原为全库口径（`countReviewsByState`/`countTopicStats` 只按 user 过滤），现按已选词书过滤，掌握阈值改为传 `VocabularyMastery.STABILITY_DAYS`；镜像升 `m0-45`、web 升 `m0-69` | MainAgent |
 | 2026-12-26 | 题库接口收敛（B 档）：删前端未用导出 `listQuestionSets`/`createQuestionSet`/`adminPracticeApi`/`adminQuestionSetsApi`、删 `createAdminQuestionSet`（硬编码旧前缀），旧前缀常量改名 `LEGACY_QUESTION_SETS_PATH` 并写明只读兼容；契约给 5 个旧 operation 标 `deprecated: true`；`check:openapi` 仍 exit 0 | MainAgent |
 | 2026-12-26 | 复验：Java **595** 例 0 失败（62 个测试类）、Web **46 文件 328 例** + build、`pnpm check` exit 0、词书验收 **43 项全 PASS**（m0-45 镜像） | MainAgent |
+| 2026-12-26 | 治理收尾（B 档后续）：重建 `ielts-business-api:m0-46`、`ielts-web:m0-70` 并同步 compose / Helm values / `kind/load-images.ps1` / `docs/07` 四处 tag；删死组件 `AdminPaperFormDialog.vue`（全仓 0 引用）；新增 `DashboardMapperVocabMetricTest` 钉住「今日背词数读 `vocab_reviews`」 | MainAgent |
+| 2026-12-26 | 复验（新镜像）：Java **597** 例 0 失败（63 个测试类）、Web **46 文件 328 例** + build、冒烟 `smoke.ps1` **30 项全 PASS**、词书验收 **43 项全 PASS**；学员实调 `GET /api/v1/dashboard` 得 `today.vocabReviewed=12`（旧口径恒 0） | MainAgent |
+| 2026-12-26 | 出退役方案 `docs/adr/0008-retire-legacy-vocab-srs.md`：步骤 1（已做，标 deprecated + 前端无入口 + 仪表盘改表）、步骤 2 删契约/服务/语句、步骤 3 `V37` 删 `vocab_progress`，三步都必须先有 dump；T79 置 BLOCKED 等确认 | MainAgent |

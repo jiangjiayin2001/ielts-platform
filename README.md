@@ -159,7 +159,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-26 实测，词书选择业务改造之后）：Java `business-api` **595** 例通过（0 失败）；Web **46 文件 / 328** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V36**；镜像 `ielts-web:m0-69`、`ielts-business-api:m0-45`。词书选择验收脚本 `scripts/e2e/vocabulary-books.ps1` **43 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理）。
+当前基线（2026-12-26 实测，词书选择业务改造之后）：Java `business-api` **597** 例通过（0 失败）；Web **46 文件 / 328** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V36**；镜像 `ielts-web:m0-70`、`ielts-business-api:m0-46`。词书选择验收脚本 `scripts/e2e/vocabulary-books.ps1` **43 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

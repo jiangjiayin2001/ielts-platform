@@ -73,7 +73,7 @@
 
 ## 6. 测试证据
 
-- 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`、`AdminVocabularyBookServiceTest`（合计含在 595 例中）。
+- 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`、`AdminVocabularyBookServiceTest`（合计含在 597 例中）。
 - 前端：`VocabularyBooksView.spec.ts`、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 328 例中）。
 - 端到端：`scripts/e2e/vocabulary-books.ps1`（43 项断言，A–H + 隔离 + 计划 + 筛选 + 删书清理）。
 

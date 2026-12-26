@@ -16,7 +16,7 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，仅健康检查与骨架，无业务接口 | `pyproject.toml` + `src` 8 个 py |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-69`、`ielts-business-api:m0-45`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-70`、`ielts-business-api:m0-46`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
 
@@ -24,11 +24,13 @@
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `services\java\mvnw.cmd -o -B test` | **595 例 / 0 失败 / 0 error**，62 份 surefire 报告 |
+| 后端测试 | `services\java\mvnw.cmd -o -B test` | **597 例 / 0 失败 / 0 error**，63 份 surefire 报告 |
 | 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 328 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest **13 通过** |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **43 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书） |
+| 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
+| 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
 | 全量门禁 | `corepack pnpm ci:check` | **exit 0**，四段（web / Java / Python / OpenAPI）依次 PASS |
 
 `ci:check` 已能一次跑完并全绿（此前因 `check:openapi` 红灯、Python 脚本 trampoline 问题而必然失败）。Java 段用 `verify`（含打包），耗时最长，日常仍建议按改动范围分步跑，见 `docs/07`。
@@ -52,7 +54,7 @@
 | 学员自建词书 | 表字段 `owner_user_id` 已留，无创建/编辑接口（T71） |
 | 旧词汇 SRS | `/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress` 读旧表 `vocab_progress`（0 行），已在契约标 deprecated（T79） |
 | Python 服务 | 只有健康检查与指标路由，业务侧不调用；`check:python` 已全绿，但没有业务用例可跑 |
-| gateway / ai-service 镜像 | 停在 `m0-9`，与业务侧 `m0-45` 不同步（T83） |
+| gateway / ai-service 镜像 | tag 数字仍是 `m0-9`，但**内容与各自代码最新提交一致**：ai-service 源码最后改动 2026-12-05 = 镜像创建日；api-gateway 最后改动 2026-12-24 = 镜像创建日。属命名不统一，不是内容落后（T83 已按此结论关闭） |
 
 ## 5. 环境与运行态（本机，2026-12-26）
 

@@ -11,11 +11,11 @@
 |---|---|---|---|---|---|---|---|
 | T71 | 学员自建词书 | vocabulary | 学员可创建/重命名/删除自己的词书并加词 | `vocabulary` 包 + `VocabularyBooksView` + 契约 + `V37+` | 建书后能选中学、能与预设书隔离、删书不毁历史 | TODO | 表字段 `vocab_books.owner_user_id` 已存在（V36），无接口 |
 | T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `is_selected`、`V37+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE |
-| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 契约删除 + `VocabularyService` 旧方法删除 + `vocab_progress` 迁移清理 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | IN_PROGRESS | 已加 `deprecated: true` + 说明（`platform.yaml` 4080/4652/4722）；`DashboardMapper.countTodayVocabReviewed` 已改读 `vocab_reviews`；旧方法与表仍在 |
+| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 步骤 1 已完成；步骤 2 删契约/服务/语句、步骤 3 `V37` 删表待确认 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | BLOCKED | 方案：`docs/adr/0008-retire-legacy-vocab-srs.md`（三步 + 验收清单 + 回滚）；阻塞原因：删接口=破坏性契约、删表=不可逆迁移，需用户确认 |
 | T80 | 仪表盘今日词汇数失真 | dashboard | 今日已背词数按 `vocab_reviews` 统计 | `mappers/dashboard/DashboardMapper.xml` | 与 `/vocabulary/stats` 今日复习数一致 | DONE | SQL 改 `vocab_reviews.last_review_at`；`mvnw -o -B test` 全绿（见 §3） |
 | T81 | Python 门禁落地 | tooling | `ruff/mypy/pytest` 能在本机与 CI 实跑 | 根 `package.json` 的 `check:python` 改用 `python -m …` | `pnpm check:python` exit 0 | DONE | 2026-12-26 实跑：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest 13 通过；`ci:check` 中 Python 段 PASS |
 | T82 | 架构文档拆「现状/目标」 | docs | `03-ARCHITECTURE` 不再把 RocketMQ/OSS/ACK 写成现状 | `docs/03-ARCHITECTURE.md` | 现状节只写真实组件，规划节标 `规划` | DONE | `docs/03` §2/§3 已分层标注 |
-| T83 | 镜像 tag 十字对齐 | infra | gateway/ai-service 与业务侧 tag 同步 | `compose.yaml`、helm values、`docs/07` | 四处 tag 一致且能起 | TODO | 现状 `m0-9` vs `m0-45`/`m0-69` |
+| T83 | 镜像 tag 十字对齐 | infra | 让「跑的镜像」等于「提交的代码」 | `compose.yaml`、helm values、`scripts/kind/load-images.ps1`、`docs/07` | 四处 tag 一致且能起 | DONE | 重建 `ielts-business-api:m0-46`（jar 内已含 `vocab_reviews` 版 mapper）+ `ielts-web:m0-70`，四处 tag 同步，6 容器 healthy；gateway/ai 保持 `m0-9`，核对后确认其内容已最新（源码最后改动日 = 镜像创建日），属命名差异不属内容落后 |
 | T84 | 练习题库接口收敛 | practice | 旧 `/v1/admin/practice/question-sets` 与 `/v1/admin/question-sets` 合并为一套 | `adminPractice.ts`、`adminQuestionSets.ts`、控制器 | 前端只留一套、契约无 `LEGACY_` 前缀 | REVIEW | 旧 5 个 operation 已 `deprecated`；前端常量改名 `LEGACY_QUESTION_SETS_PATH`；DAO 未合并 |
 | T85 | 写作 AI 批改链路 | writing | Outbox→MQ→Worker→报告（M3 真正内容） | 新模块 + `docs/09` | 模型不可用时不阻塞、恢复后可完成 | TODO | 现只有规则引擎 `writing` 包 30 个类 |
 | T86 | 前端未用导出清理 | web | 清 `api/` 里无调用方的函数与聚合对象 | `apps/web/src/api/**` | `check-project.ps1` 的未用导出报告为空 | DONE | 删 7 个无用聚合对象 + `vocabulary.ts` 里 7 个无调用方函数（连带 5 个类型导入、1 个路径 helper）；自检该报告已为空，`pnpm check` 46 文件 328 例仍绿 |
@@ -36,6 +36,10 @@
 | T78 | 词汇 12 张表的说法纠正（实为 11 张） | DONE | `information_schema` 计数 11；`docs/04` 已改 |
 | G09 | 全量门禁 `ci:check` 首次一次跑通 | DONE | `corepack pnpm ci:check` exit 0，四段 PASS（web / Java / Python / OpenAPI） |
 | G10 | 死代码清理：7 个未使用的前端 api 聚合对象 | DONE | 全仓库 grep 无引用后删除；`pnpm check` 46 文件 328 例仍绿 |
+| G11 | 死组件清理：`AdminPaperFormDialog.vue`（348 行） | DONE | 全仓库含 spec/脚本/路由 0 引用；删后 `pnpm check` exit 0 |
+| G12 | 仪表盘口径回归测试 | DONE | 新增 `DashboardMapperVocabMetricTest`（2 例）；后端 597 例全绿 |
+| G13 | 镜像重建与 tag 同步（T83） | DONE | `m0-46` / `m0-70`；43 项业务验收 + 30 项冒烟在镜像上全 PASS |
+| G14 | 淘汰方案文档 | DONE | `docs/adr/0008-retire-legacy-vocab-srs.md` |
 
 ## 3. 门禁记录（每次交付追加一行，不覆盖）
 
@@ -46,6 +50,9 @@
 | 2026-12-26 | 词书选择业务 | `pnpm -w run check:openapi` | exit 0，3 warning |
 | 2026-12-26 | 词书选择业务 | `scripts/e2e/vocabulary-books.ps1` | 43/43 PASS |
 | 2026-12-26 | 治理轮（T80 + 契约弃用） | `mvnw -o -B test` | 595 例 / 0 失败 |
+| 2026-12-26 | 收尾轮（G11–G13） | `mvnw -o -B test` | 597 例 / 0 失败（63 surefire） |
+| 2026-12-26 | 收尾轮 | `scripts/e2e/smoke.ps1` | 30/30 PASS（m0-46/m0-70） |
+| 2026-12-26 | 收尾轮 | `scripts/e2e/vocabulary-books.ps1` | 43/43 PASS（m0-46/m0-70） |
 | 2026-12-26 | 治理轮 | `pnpm --filter @ielts/web check` | 46 文件 / 328 例，exit 0 |
 | 2026-12-26 | 治理轮 | `pnpm check:python` | exit 0（ruff / format / mypy 8 文件 / pytest 13） |
 | 2026-12-26 | 治理轮 | `pnpm -w run check:openapi` | exit 0，3 warning |
