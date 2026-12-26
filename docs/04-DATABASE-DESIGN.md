@@ -1,5 +1,9 @@
 # 04 — 数据库设计基线
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 设计原则
 
 - MySQL 是核心业务事实数据源。
@@ -42,8 +46,8 @@
 V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ### 学习数据
-- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V13 已建，当前 0 行，接口未接）
-- 词汇模块的 12 张表已于 V14–V36 落地，见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准
+- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V17 已建，接口 `GoalsController` 已接；2026-12-26 实测库中 1 行）
+- 词汇模块的 11 张表已于 V16–V36 落地，见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准；`vocab_progress`（V16）自 V27 起不再写入，仅作历史保留
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
 
 ### 3.1 词汇模块实际表结构（V36 实测，`information_schema` 核对）
@@ -114,7 +118,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ## 6. 迁移要求
 
-- 每个迁移文件唯一递增版本；**V1–V12 已冻结**，一旦部署到任何共享环境只增不改。
+- 每个迁移文件唯一递增版本；**V1–V36 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
 - 迁移内不写业务种子数据；管理员账号由受控运维脚本创建。
 - 生产变更优先 expand-and-contract，避免一次发布同时破坏旧版本。
 - 删除列/表必须先确认无旧代码依赖并有备份。

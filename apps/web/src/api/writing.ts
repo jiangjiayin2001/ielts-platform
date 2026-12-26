@@ -61,11 +61,3 @@ export async function getComparison(reviewId: string): Promise<WritingComparison
   })
   return envelope.data
 }
-
-export const writingApi = {
-  submitReview,
-  getReview,
-  listReviews,
-  reviseReview,
-  getComparison,
-}

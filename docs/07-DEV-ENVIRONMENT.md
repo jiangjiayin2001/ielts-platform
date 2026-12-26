@@ -1,5 +1,9 @@
 # 07 — 本地开发与工程环境
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 当前仓库结构
 
 ```text

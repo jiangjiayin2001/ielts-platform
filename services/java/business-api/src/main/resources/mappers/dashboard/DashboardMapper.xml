@@ -64,13 +64,17 @@
         WHERE p.user_id = #{userId, jdbcType=CHAR}
     </select>
 
-    <!-- 今日已背词数：每个单词一行进度，updated_at 落在用户本地当天的 UTC 半开区间内。 -->
+    <!--
+      今日已背词数：学习流水写在 vocab_reviews（每个 (user_id, word_id) 一行，FSRS 状态）。
+      last_review_at 落在用户本地当天的 UTC 半开区间内即计入；vocab_progress 是 V16 的旧 SRS 表，
+      自 V27 起不再写入，读它会恒为 0，故此处不得回退到旧表。
+    -->
     <select id="countTodayVocabReviewed" resultType="int">
         SELECT COUNT(*)
-        FROM vocab_progress p
-        WHERE p.user_id = #{userId, jdbcType=CHAR}
-          AND p.updated_at &gt;= #{startUtc, jdbcType=TIMESTAMP}
-          AND p.updated_at &lt; #{endUtc, jdbcType=TIMESTAMP}
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.last_review_at &gt;= #{startUtc, jdbcType=TIMESTAMP}
+          AND r.last_review_at &lt; #{endUtc, jdbcType=TIMESTAMP}
     </select>
 
     <!--

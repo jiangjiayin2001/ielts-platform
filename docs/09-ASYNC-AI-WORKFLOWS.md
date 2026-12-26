@@ -1,5 +1,9 @@
 # 09 — 异步 AI 工作流与 Agent 设计
 
+> 状态：规划
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 写作批改链路
 
 ```text

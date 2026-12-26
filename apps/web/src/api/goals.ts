@@ -14,8 +14,3 @@ export async function updateGoals(body: UpdateGoalsRequest): Promise<LearningGoa
   const envelope = await request<LearningGoals>(GOALS_PATH, { method: 'PUT', body })
   return envelope.data
 }
-
-export const goalsApi = {
-  getGoals,
-  updateGoals,
-}

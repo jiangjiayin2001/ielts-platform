@@ -4077,9 +4077,14 @@ paths:
       tags:
         - Vocabulary
       operationId: getVocabularyToday
-      summary: Read today's vocabulary study batch
+      deprecated: true
+      summary: "[Deprecated] Read today's vocabulary study batch"
       description: >-
-        Returns at most limit cards: words whose next review is due (next_review_at <= now,
+        DEPRECATED 2026-12-26: reads the legacy vocab_progress table, which has not been
+        written since V27 switched the scheduler to vocab_reviews, so it returns 0/empty for
+        any learner. Use GET /api/v1/vocabulary/study/queue?mode=MIXED instead, and
+        GET /api/v1/vocabulary/entry for the book gate. Kept only for historical clients.
+        Original behaviour: returns at most limit cards: words whose next review is due (next_review_at <= now,
         ordered by next_review_at ascending) first, topped up with words the learner has not
         started yet (ordered by spelling) until the limit is reached. Each item carries the
         word fields, its current stage and dueNow (true for due review cards, false for new
@@ -4641,8 +4646,12 @@ paths:
       tags:
         - Vocabulary
       operationId: reviewVocabularyWord
-      summary: Record one vocabulary review result
+      deprecated: true
+      summary: "[Deprecated] Record one vocabulary review result"
       description: >-
+        DEPRECATED 2026-12-26: writes the legacy vocab_progress table (stage 0-5 model) instead
+        of the FSRS state in vocab_reviews, so results recorded here do not affect queues,
+        stats or the book gate. Use POST /api/v1/vocabulary/study/answer.
         Applies the spaced-repetition rule to the word for the authenticated learner and
         upserts the learner's progress row: KNOWN advances the stage by 1 (capped at 5) and
         schedules the interval of the new stage (10 minutes, 1 day, 2 days, 4 days, 7 days,
@@ -4707,8 +4716,12 @@ paths:
       tags:
         - Vocabulary
       operationId: getVocabularyProgress
-      summary: Read the learner's vocabulary statistics
+      deprecated: true
+      summary: "[Deprecated] Read the learner's vocabulary statistics"
       description: >-
+        DEPRECATED 2026-12-26: counted from the legacy vocab_progress table, so every counter is
+        0 for learners whose study flow runs on vocab_reviews. Use GET /api/v1/vocabulary/stats
+        (scoped to the selected books) or GET /api/v1/vocabulary/entry.
         Returns the learner's vocabulary counters: totalWords (size of the word bank),
         learningCount (started words with stage below 5), masteredCount (words at stage 5),
         dueCount (words whose next review is due now) and todayReviewedCount (words reviewed

@@ -113,9 +113,3 @@ export function uploadAsset(
     xhr.send(form)
   })
 }
-
-export const assetsApi = {
-  listAssets,
-  uploadAsset,
-  deleteAsset,
-}

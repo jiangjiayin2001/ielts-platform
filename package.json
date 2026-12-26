@@ -10,7 +10,7 @@
   "scripts": {
     "web:dev": "corepack pnpm --filter @ielts/web dev",
     "check:web": "corepack pnpm --filter @ielts/web check",
-    "check:python": "uv --directory services/ai-service run ruff check . && uv --directory services/ai-service run ruff format --check . && uv --directory services/ai-service run mypy src && uv --directory services/ai-service run pytest",
+    "check:python": "uv --directory services/ai-service run python -m ruff check . && uv --directory services/ai-service run python -m ruff format --check . && uv --directory services/ai-service run python -m mypy src && uv --directory services/ai-service run python -m pytest",
     "check:openapi": "redocly lint contracts/openapi/platform.yaml",
     "ci:check": "node scripts/ci-check.mjs"
   },

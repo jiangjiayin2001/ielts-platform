@@ -67,12 +67,3 @@ export async function getPaperResult(sessionId: string): Promise<PaperResultData
   })
   return envelope.data
 }
-
-export const papersApi = {
-  listPapers,
-  startPaperSession,
-  getPaperSession,
-  savePaperAnswers,
-  submitPaper,
-  getPaperResult,
-}

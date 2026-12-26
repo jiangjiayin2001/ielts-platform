@@ -11,7 +11,6 @@ import type {
   CreateAdminVocabularyWordRequest,
   FsrsRating,
   ImportVocabularyResult,
-  ReviewResult,
   UpdateAdminVocabularyWordRequest,
   VocabularyAnswerData,
   VocabularyBookCatalogData,
@@ -19,7 +18,6 @@ import type {
   VocabularyDiagnosisData,
   VocabularyEntryData,
   VocabularyFavorite,
-  VocabularyFavoriteListData,
   VocabularyFolder,
   VocabularyFolderListData,
   VocabularyLevel,
@@ -27,11 +25,9 @@ import type {
   VocabularyMistakeListData,
   VocabularyMistakeQueueData,
   VocabularyNotebookData,
-  VocabularyProgressData,
   VocabularyQueueData,
   VocabularyReportData,
   VocabularyReportPeriod,
-  VocabularyReviewData,
   VocabularyReviewQueueData,
   VocabularySettings,
   VocabularySettingsData,
@@ -39,45 +35,13 @@ import type {
   VocabularyStudyMode,
   VocabularyTagListData,
   VocabularyTaskSource,
-  VocabularyTodayData,
 } from './types'
 
 const VOCABULARY_PATH = '/v1/vocabulary'
 const ADMIN_VOCABULARY_PATH = '/v1/admin/vocabulary'
 
-function vocabularyWordPath(wordId: string): string {
-  return `${VOCABULARY_PATH}/${encodeURIComponent(wordId)}`
-}
-
 function adminVocabularyWordPath(wordId: string): string {
   return `${ADMIN_VOCABULARY_PATH}/${encodeURIComponent(wordId)}`
-}
-
-/** 学员端：今日单词批次与 SRS 复习接口。 */
-export async function getTodayVocabulary(limit?: number): Promise<VocabularyTodayData> {
-  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
-  const envelope = await request<VocabularyTodayData>(`${VOCABULARY_PATH}/today${query}`, {
-    method: 'GET',
-  })
-  return envelope.data
-}
-
-export async function reviewVocabularyWord(
-  wordId: string,
-  result: ReviewResult,
-): Promise<VocabularyReviewData> {
-  const envelope = await request<VocabularyReviewData>(`${vocabularyWordPath(wordId)}/review`, {
-    method: 'POST',
-    body: { result },
-  })
-  return envelope.data
-}
-
-export async function getVocabularyProgress(): Promise<VocabularyProgressData> {
-  const envelope = await request<VocabularyProgressData>(`${VOCABULARY_PATH}/progress`, {
-    method: 'GET',
-  })
-  return envelope.data
 }
 
 export async function addVocabularyFavorite(
@@ -96,15 +60,6 @@ export async function removeVocabularyFavorite(wordId: string): Promise<void> {
   await request<void>(`${VOCABULARY_PATH}/favorites/${encodeURIComponent(wordId)}`, {
     method: 'DELETE',
   })
-}
-
-export async function listVocabularyFavorites(limit?: number): Promise<VocabularyFavoriteListData> {
-  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
-  const envelope = await request<VocabularyFavoriteListData>(
-    `${VOCABULARY_PATH}/favorites${query}`,
-    { method: 'GET' },
-  )
-  return envelope.data
 }
 
 export async function getVocabularyNotebook(
@@ -326,27 +281,6 @@ export async function selectVocabularyBooks(
   return envelope.data
 }
 
-/** 把一本书设为统计口径的默认书（不影响能不能学）。 */
-export async function activateVocabularyBook(bookId: string): Promise<VocabularyBookCatalogData> {
-  const envelope = await request<VocabularyBookCatalogData>(
-    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
-    { method: 'PUT' },
-  )
-  return envelope.data
-}
-
-/** 加入一本词书并设为默认书；plan 省略时后端用默认计划。 */
-export async function addVocabularyBook(
-  bookId: string,
-  plan?: VocabularySettings,
-): Promise<VocabularyBookCatalogData> {
-  const envelope = await request<VocabularyBookCatalogData>(
-    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
-    plan === undefined ? { method: 'POST' } : { method: 'POST', body: plan },
-  )
-  return envelope.data
-}
-
 /** 改一本已选词书的计划（部分更新，未传字段保持原值）。 */
 export async function updateVocabularyBookPlan(
   bookId: string,
@@ -531,51 +465,4 @@ export async function deleteAdminVocabularyBook(bookId: string): Promise<AdminVo
     method: 'DELETE',
   })
   return envelope.data
-}
-
-export const vocabularyApi = {
-  getTodayVocabulary,
-  reviewVocabularyWord,
-  getVocabularyProgress,
-  addVocabularyFavorite,
-  removeVocabularyFavorite,
-  listVocabularyFavorites,
-  getVocabularyNotebook,
-  listVocabularyFolders,
-  createVocabularyFolder,
-  renameVocabularyFolder,
-  deleteVocabularyFolder,
-  setVocabularyFavoriteFolder,
-  getVocabularyStudyQueue,
-  getVocabularyReviewQueue,
-  getVocabularyMistakes,
-  getVocabularyMistakeQueue,
-  getVocabularyDiagnosis,
-  getVocabularyReport,
-  answerVocabularyStudy,
-  getVocabularyStats,
-  getVocabularySettings,
-  updateVocabularySettings,
-  getVocabularyTags,
-  getVocabularyEntry,
-  getVocabularyBooks,
-  selectVocabularyBooks,
-  activateVocabularyBook,
-  addVocabularyBook,
-  updateVocabularyBookPlan,
-  removeVocabularyBook,
-  getVocabularyLibrary,
-  listAdminVocabulary,
-  createAdminVocabularyWord,
-  updateAdminVocabularyWord,
-  deleteAdminVocabularyWord,
-  importAdminVocabularyWords,
-  listAdminVocabularyTags,
-  createAdminVocabularyTag,
-  renameAdminVocabularyTag,
-  deleteAdminVocabularyTag,
-  listAdminVocabularyBooks,
-  createAdminVocabularyBook,
-  updateAdminVocabularyBook,
-  deleteAdminVocabularyBook,
 }

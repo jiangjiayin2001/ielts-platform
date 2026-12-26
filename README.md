@@ -16,7 +16,7 @@
 | M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 **V36**，25 张表）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
 | M1-1 身份与管理员学员管理 | 完成 | 认证、令牌、限流、管理员学员管理 API + 后台页面、越权测试矩阵 |
 | M1-2 学员练习（题库 + 作答 + 判分） | 可用 | 练习四表 + 四技能 + 试卷中心（`V15`）+ 题库库（`V23`）、学员练习页与管理员题库/试卷页、接口文档页 `/docs`、冒烟脚本 |
-| M1-3 词汇模块（背单词） | 可用 | 词库 5040 词、12 张表（`V16`–`V36`）、五类题型、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、管理端词书与标签维护 |
+| M1-3 词汇模块（背单词） | 可用 | 词库 5040 词、11 张表（`V16`–`V36`）、五类题型、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、管理端词书与标签维护 |
 | M1-4 写作批改与目标/运维 | 可用 | 写作提交与批改记录（`V21`）、学习目标（`V17`）、运维总览/事件/健康（`V24`）、资产库（`V26`） |
 | M1-5 起（AI 评分、RocketMQ 异步、生产部署） | 未开始 | 见 `docs/11-ROADMAP.md` |
 
@@ -159,7 +159,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-26 实测，词书选择业务改造之后）：Java `business-api` **595** 例通过（0 失败 / 62 个测试类）；Web **46 文件 / 328** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V36**；镜像 `ielts-web:m0-69`、`ielts-business-api:m0-45`。词书选择验收脚本 `scripts/e2e/vocabulary-books.ps1` **43 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理）。
+当前基线（2026-12-26 实测，词书选择业务改造之后）：Java `business-api` **595** 例通过（0 失败）；Web **46 文件 / 328** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V36**；镜像 `ielts-web:m0-69`、`ielts-business-api:m0-45`。词书选择验收脚本 `scripts/e2e/vocabulary-books.ps1` **43 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

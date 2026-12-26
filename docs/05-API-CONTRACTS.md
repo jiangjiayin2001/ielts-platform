@@ -1,5 +1,9 @@
 # 05 — API 契约规范
 
+> 状态：冻结
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 > 冻结基线：M1-1 / T01（2026-12-24）。公开 API 的唯一事实来源是 `contracts/openapi/platform.yaml`；本文说明通用约定与冻结边界。认证令牌策略见 `docs/adr/0003-auth-token-strategy.md`。
 
 ## 1. 通用约定

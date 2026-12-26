@@ -1,0 +1,84 @@
+# 词汇模块（vocabulary）设计与业务规则
+
+> 状态：有效（以代码与迁移为准）
+> 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/vocabulary/**`、`resources/mappers/vocabulary/VocabularyMapper.xml`、`db/migration/V16…V36`、`contracts/openapi/platform.yaml`
+> 最后核对：2026-12-26（V36）
+
+## 1. 边界
+
+- 入口：`/api/v1/vocabulary/**`（学员）；`/api/v1/admin/vocabulary/**`（管理员）。
+- 依赖：MySQL（词库、复习状态、答案流水）、Redis（仅题库短缓存，词汇不用）。
+- 不依赖：AI 服务、MQ。
+- 出口给：`dashboard`（今日已背词数，读 `vocab_reviews`）。
+
+## 2. 数据模型（11 张表）
+
+| 表 | 关键列 | 唯一/约束 | 说明 |
+|---|---|---|---|
+| `vocab_words` | `id`、`spelling`、`phonetic`、`meaning_cn`、`part_of_speech`、`cefr`、`audio_url`、`example_*` | `spelling` 唯一 | 5040 词（`ielts-ecdict` 书） |
+| `vocab_books` | `id`、`slug`、`name`、`level`、`exam_type`(V36)、`built_in`、`owner_user_id`(V36)、`sort_order`、`description` | `slug` 唯一 | 5 本预设书；`owner_user_id IS NULL` = 预设 |
+| `vocab_book_words` | `book_id`、`word_id`、`seq` | `(book_id, word_id)` 唯一 | 多对多：一词可属多书 |
+| `vocab_settings` | `user_id`、`book_id`、`new_per_day`、`review_per_day`(V36)、`target_retention`、`study_scope`(V36)、`listen_enabled`、`spelling_enabled`、`selected_at`(V36) | `(user_id, book_id)` 主键 | **每书一份计划**；有行 = 已选该书 |
+| `vocab_reviews` | `user_id`、`word_id`、`state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at` | `(user_id, word_id)` 唯一 | FSRS 状态，**唯一学习进度源** |
+| `vocab_answer_logs` | `user_id`、`word_id`、`mode`、`rating`、`correct`、`elapsed_ms`、`answered_at` | 追加写 | 周报/月报、正确率 |
+| `vocab_favorites` | `user_id`、`word_id`、`folder_id` | `(user_id, word_id)` 唯一 | 收藏 |
+| `vocab_folders` | `user_id`、`name`、`sort_order` | `(user_id, name)` 唯一 | 收藏夹 |
+| `vocab_tags` / `vocab_word_tags` | 标签与关联 | 名称唯一 | 词库检索 |
+| `vocab_progress` | `stage`、`next_review_at` | `(user_id, word_id)` 唯一 | **V16 旧 SRS，自 V27 起不再写入（0 行）**，见 T79 |
+
+## 3. 业务规则（每条都能指到实现）
+
+1. **未选书不得学习**：`GET /vocabulary/entry` 返回 `state` ∈ `NO_BOOK` / `BOOK_EMPTY` / `READY` / `ALL_DONE`；`NO_BOOK` 时 `GET /study/queue` 直接 409 `VOCABULARY_BOOK_REQUIRED`、空词书 409 `VOCABULARY_BOOK_EMPTY`。实现：`VocabularyStudyService.getEntry/getQueue`。
+2. **选择是覆盖式**：`PUT /vocabulary/books {bookIds:[]}` = 全部取消 → 返回 `state=NO_BOOK`；非空则只保留提交的集合（`deselectBooksExcept`）。空数组不得抛 500（已修 `NoSuchElementException`）。
+3. **每书一份计划**：`PUT /vocabulary/books/{bookId}/settings`；新词 5–200、复习 20–1000、记忆率只收 0.8/0.85/0.9/0.95、范围 `ALL|UNLEARNED|FAVORITES`、听音/拼写开关；没传的字段沿用旧值。唯一实现：`VocabularyPlanRules.merge`（校验与合并集中在此，别处不得再写一套）。
+4. **默认值**：新词 15、复习 200、记忆率 0.9、听音/拼写开、范围 `ALL`（`VocabularySettingsRow.DEFAULT_*`）。
+5. **两道独立配额**：新词额度 = 今日已新建的复习行数；复习额度 = 今日到期数。`mode=MIXED|NEW|REVIEW`，响应带 `source`。实现：`getQueue`。
+6. **任务来源分层**：新词（`selectNewStudyWords`，按 `study_scope` 过滤）、到期复习（`selectDueReviewWords`）、错词强化（`findMistakeWordsInBooks`）、已掌握复习（`countMasteredReviews` 口径）。不得把所有词混成一个随机队列。
+7. **进度按书隔离**：`/vocabulary/stats` 的总量与分布、按状态、按话题统计，全部加词书过滤（`EXISTS/INNER JOIN vocab_book_words`）；取消一本后另一本的已学/已掌握不变。
+8. **已掌握唯一口径**：`VocabularyMastery.STABILITY_DAYS = 21.0`（稳定度 ≥ 21 天）。SQL 里不得再写字面量。
+9. **删书/取消选择不毁历史**：管理员删书、学员取消选择，都只删 `vocab_settings` 行，`vocab_reviews` / `vocab_answer_logs` 保留。
+10. **数据归属**：所有查询以 JWT 的 `user_id` 为唯一过滤条件；管理端词书可见性 `owner_user_id IS NULL OR owner_user_id = me`。
+
+## 4. 边界条件 A–H ↔ 实现对照
+
+| 场景 | 期望 | 实现/实测 |
+|---|---|---|
+| A 未选书 | 不能学，进选书页 | 学习页首步读 `entry` → `NO_BOOK` 即 `replace` 到 `/app/vocabulary/books?reason=no-book`；接口 409 |
+| B 空词书 | 提示暂无单词 | 409 `BOOK_EMPTY` + 页面空态 |
+| C 全学完 | 完成态 + 换书/复习入口 | `ALL_DONE` |
+| D 只有到期复习 | 允许只复习 | `mode=REVIEW`，`items=0` 时不报错 |
+| E 只有新词 | 允许只学新词 | `mode=NEW`，`source=NEW` |
+| F 多本书 | 按范围并集出题 | 队列取所选书并集，配额按书累加 |
+| G 切换词书 | 旧书进度不被污染 | 统计与队列都带 book 过滤 |
+| H 退出再进 | 恢复进度、不重复建行 | `vocab_reviews` 按 `(user,word)` upsert；刷新后 `entry`/`queue` 一致 |
+
+## 5. 接口清单（学员侧）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/vocabulary/entry` | 门禁四态 + 计划摘要 + 可用性 |
+| GET | `/vocabulary/books` | 词书目录（`examType`、`keyword` 过滤，含每书统计） |
+| PUT | `/vocabulary/books` | 覆盖式选择/取消 |
+| POST | `/vocabulary/books/{bookId}` | 建书（管理端语义同源） |
+| PUT | `/vocabulary/books/{bookId}` | 改书（名称/简介/难度/考试类型） |
+| PUT | `/vocabulary/books/{bookId}/settings` | 每书计划 |
+| GET | `/vocabulary/study/queue?mode=` | 学习队列（NEW/REVIEW/MIXED） |
+| POST | `/vocabulary/study/answer` | 作答（写 `vocab_reviews` + `vocab_answer_logs`） |
+| GET | `/vocabulary/stats` | 按书隔离的统计与分布 |
+| GET | `/vocabulary/library` | 词库检索（标签/CEFR/关键词/分页） |
+| GET | `/vocabulary/notebook` | 生词本/错词本 |
+| GET/POST/DELETE | `/vocabulary/favorites`、`/folders` | 收藏与文件夹 |
+
+已弃用（`deprecated: true`）：`GET /vocabulary/today`、`POST /vocabulary/{wordId}/review`、`GET /vocabulary/progress` —— 均读/写旧表 `vocab_progress`，见 T79。
+
+## 6. 测试证据
+
+- 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`、`AdminVocabularyBookServiceTest`（合计含在 595 例中）。
+- 前端：`VocabularyBooksView.spec.ts`、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 328 例中）。
+- 端到端：`scripts/e2e/vocabulary-books.ps1`（43 项断言，A–H + 隔离 + 计划 + 筛选 + 删书清理）。
+
+## 7. 已知限制
+
+- 学员不能自建词书（T71）；取消选择会删计划行、重选回落默认（T72）。
+- 旧 `vocab_progress` 表与三个旧端点仍在（T79），`vocab_progress` 已 0 行。
+- `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

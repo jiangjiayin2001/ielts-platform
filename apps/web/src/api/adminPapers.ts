@@ -178,19 +178,3 @@ export async function exportAdminPaper(paperId: string): Promise<AdminPaperPacka
   })
   return envelope.data
 }
-
-export const adminPapersApi = {
-  listAdminPapers,
-  createAdminPaper,
-  getAdminPaper,
-  updateAdminPaper,
-  addAdminPaperPart,
-  deleteAdminPaper,
-  deleteAdminPaperPart,
-  addAdminPaperQuestion,
-  updateAdminPaperQuestion,
-  deleteAdminPaperQuestion,
-  addAdminPaperQuestionsFromBank,
-  extractAdminPaperQuestion,
-  exportAdminPaper,
-}

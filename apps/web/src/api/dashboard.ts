@@ -8,7 +8,3 @@ export async function getDashboard(): Promise<DashboardData> {
   const envelope = await request<DashboardData>(DASHBOARD_PATH, { method: 'GET' })
   return envelope.data
 }
-
-export const dashboardApi = {
-  getDashboard,
-}

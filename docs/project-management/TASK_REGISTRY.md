@@ -1,0 +1,62 @@
+# TASK REGISTRY — 任务登记表（唯一状态源）
+
+> 状态：有效
+> 依据：每行「证据」列必须能在仓库里指到文件/命令；写不出证据的行不得标 DONE
+> 最后核对：2026-12-26
+> 状态词：`TODO` / `IN_PROGRESS` / `REVIEW` / `BLOCKED` / `DONE`（与 `SOURCE_OF_TRUTH.md` §3 对应）
+
+## 1. 进行中与待办
+
+| ID | 任务 | 模块 | 目标 | 修改范围 | 验收条件 | 状态 | 证据 |
+|---|---|---|---|---|---|---|---|
+| T71 | 学员自建词书 | vocabulary | 学员可创建/重命名/删除自己的词书并加词 | `vocabulary` 包 + `VocabularyBooksView` + 契约 + `V37+` | 建书后能选中学、能与预设书隔离、删书不毁历史 | TODO | 表字段 `vocab_books.owner_user_id` 已存在（V36），无接口 |
+| T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `is_selected`、`V37+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE |
+| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 契约删除 + `VocabularyService` 旧方法删除 + `vocab_progress` 迁移清理 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | IN_PROGRESS | 已加 `deprecated: true` + 说明（`platform.yaml` 4080/4652/4722）；`DashboardMapper.countTodayVocabReviewed` 已改读 `vocab_reviews`；旧方法与表仍在 |
+| T80 | 仪表盘今日词汇数失真 | dashboard | 今日已背词数按 `vocab_reviews` 统计 | `mappers/dashboard/DashboardMapper.xml` | 与 `/vocabulary/stats` 今日复习数一致 | DONE | SQL 改 `vocab_reviews.last_review_at`；`mvnw -o -B test` 全绿（见 §3） |
+| T81 | Python 门禁落地 | tooling | `ruff/mypy/pytest` 能在本机与 CI 实跑 | 根 `package.json` 的 `check:python` 改用 `python -m …` | `pnpm check:python` exit 0 | DONE | 2026-12-26 实跑：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest 13 通过；`ci:check` 中 Python 段 PASS |
+| T82 | 架构文档拆「现状/目标」 | docs | `03-ARCHITECTURE` 不再把 RocketMQ/OSS/ACK 写成现状 | `docs/03-ARCHITECTURE.md` | 现状节只写真实组件，规划节标 `规划` | DONE | `docs/03` §2/§3 已分层标注 |
+| T83 | 镜像 tag 十字对齐 | infra | gateway/ai-service 与业务侧 tag 同步 | `compose.yaml`、helm values、`docs/07` | 四处 tag 一致且能起 | TODO | 现状 `m0-9` vs `m0-45`/`m0-69` |
+| T84 | 练习题库接口收敛 | practice | 旧 `/v1/admin/practice/question-sets` 与 `/v1/admin/question-sets` 合并为一套 | `adminPractice.ts`、`adminQuestionSets.ts`、控制器 | 前端只留一套、契约无 `LEGACY_` 前缀 | REVIEW | 旧 5 个 operation 已 `deprecated`；前端常量改名 `LEGACY_QUESTION_SETS_PATH`；DAO 未合并 |
+| T85 | 写作 AI 批改链路 | writing | Outbox→MQ→Worker→报告（M3 真正内容） | 新模块 + `docs/09` | 模型不可用时不阻塞、恢复后可完成 | TODO | 现只有规则引擎 `writing` 包 30 个类 |
+| T86 | 前端未用导出清理 | web | 清 `api/` 里无调用方的函数与聚合对象 | `apps/web/src/api/**` | `check-project.ps1` 的未用导出报告为空 | IN_PROGRESS | 本轮删 7 个无用聚合对象（`assetsApi`/`dashboardApi`/`goalsApi`/`papersApi`/`adminPapersApi`/`writingApi`/`vocabularyApi`）；剩 `getTodayVocabulary` 等旧函数随 T79 删 |
+
+## 2. 本轮已交付（治理与词书）
+
+| ID | 任务 | 状态 | 证据 |
+|---|---|---|---|
+| G01 | 项目真实状态审计（根/分支/提交/技术栈/目录） | DONE | `docs/project-governance/AUDIT-2026-12-26.md` §1 |
+| G02 | `ielts-backup` 性质鉴定与对比 | DONE | 同上 §2：两份 mysqldump（pre-V32/pre-V33），24 表，非项目副本 |
+| G03 | `.idea` 配置审计 | DONE | 同上 §3：无 run config、无 SDK 绑定，仅有失效路径 `E:/桌面/ielts-platform` |
+| G04 | 重复文件与可疑文件扫描（911 个跟踪文件按哈希） | DONE | 同上 §4 |
+| G05 | 全量 Markdown 真实性核对与冲突记录 | DONE | 同上 §5 |
+| G06 | 建立 SOURCE_OF_TRUTH / FILE_NAMING / DOCUMENTATION_STANDARDS | DONE | `docs/project-governance/SOURCE_OF_TRUTH.md`、`docs/standards/*` |
+| G07 | 建立 PROJECT_STATUS / ROADMAP / TASK_REGISTRY | DONE | 本目录三份文件 |
+| G08 | 自动化检查脚本（只报不删） | DONE | `scripts/governance/check-project.ps1` |
+| T70 | 词书选择业务重做（门禁 + 多选 + 每书计划 + 任务分层） | DONE | V36 + 595 例后端 + 328 例前端 + 43 项验收；`docs/project-governance/deliveries/2026-12-26-vocabulary-book-selection.md` |
+| T78 | 词汇 12 张表的说法纠正（实为 11 张） | DONE | `information_schema` 计数 11；`docs/04` 已改 |
+| G09 | 全量门禁 `ci:check` 首次一次跑通 | DONE | `corepack pnpm ci:check` exit 0，四段 PASS（web / Java / Python / OpenAPI） |
+| G10 | 死代码清理：7 个未使用的前端 api 聚合对象 | DONE | 全仓库 grep 无引用后删除；`pnpm check` 46 文件 328 例仍绿 |
+
+## 3. 门禁记录（每次交付追加一行，不覆盖）
+
+| 日期 | 内容 | 命令 | 结果 |
+|---|---|---|---|
+| 2026-12-26 | 词书选择业务 | `mvnw -o -B test` | 595 例 / 0 失败 |
+| 2026-12-26 | 词书选择业务 | `pnpm --filter @ielts/web check` | 46 文件 / 328 例，exit 0 |
+| 2026-12-26 | 词书选择业务 | `pnpm -w run check:openapi` | exit 0，3 warning |
+| 2026-12-26 | 词书选择业务 | `scripts/e2e/vocabulary-books.ps1` | 43/43 PASS |
+| 2026-12-26 | 治理轮（T80 + 契约弃用） | `mvnw -o -B test` | 595 例 / 0 失败 |
+| 2026-12-26 | 治理轮 | `pnpm --filter @ielts/web check` | 46 文件 / 328 例，exit 0 |
+| 2026-12-26 | 治理轮 | `pnpm check:python` | exit 0（ruff / format / mypy 8 文件 / pytest 13） |
+| 2026-12-26 | 治理轮 | `pnpm -w run check:openapi` | exit 0，3 warning |
+| 2026-12-26 | 治理轮 | `pnpm ci:check` | exit 0，四段 PASS |
+| 2026-12-26 | 治理轮 | `docker compose config --quiet` | exit 0 |
+| 2026-12-26 | 治理轮 | `scripts/governance/check-project.ps1` | ERROR 0 |
+
+## 4. 任务写法约定
+
+- 一行一个任务；ID 用 `T<数字>`（产品/技术）或 `G<数字>`（治理），不复用。
+- 「修改范围」写目录或包，不写「全仓库」。
+- 「验收条件」必须可用命令或脚本判定。
+- 状态变更时同步改「证据」列；证据只能是路径、命令输出或脚本名。
+- 已完成任务的详细叙述进 `docs/project-governance/deliveries/`，本表只留一行。
