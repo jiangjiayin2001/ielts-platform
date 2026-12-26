@@ -127,3 +127,4 @@
 | 2026-12-26 | 治理收尾（B 档后续）：重建 `ielts-business-api:m0-46`、`ielts-web:m0-70` 并同步 compose / Helm values / `kind/load-images.ps1` / `docs/07` 四处 tag；删死组件 `AdminPaperFormDialog.vue`（全仓 0 引用）；新增 `DashboardMapperVocabMetricTest` 钉住「今日背词数读 `vocab_reviews`」 | MainAgent |
 | 2026-12-26 | 复验（新镜像）：Java **597** 例 0 失败（63 个测试类）、Web **46 文件 328 例** + build、冒烟 `smoke.ps1` **30 项全 PASS**、词书验收 **43 项全 PASS**；学员实调 `GET /api/v1/dashboard` 得 `today.vocabReviewed=12`（旧口径恒 0） | MainAgent |
 | 2026-12-26 | 出退役方案 `docs/adr/0008-retire-legacy-vocab-srs.md`：步骤 1（已做，标 deprecated + 前端无入口 + 仪表盘改表）、步骤 2 删契约/服务/语句、步骤 3 `V37` 删 `vocab_progress`，三步都必须先有 dump；T79 置 BLOCKED 等确认 | MainAgent |
+| 2026-12-26 | 死 Java 类清理：扫 `services/java` 全部 java/xml/yaml 文本引用得 49 个疑似，逐个核实后 47 个为 Spring 装配/接口实现假阳性，真死类 2 个（`QuestionSetDifficulty`、`VocabularyTasksDataDto`）→ 删除；`mvnw -o -B test` 597 例仍全绿，api 镜像用新 jar 重建、healthy，冒烟 30 项复跑全 PASS | MainAgent |

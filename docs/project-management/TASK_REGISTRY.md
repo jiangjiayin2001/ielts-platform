@@ -40,6 +40,7 @@
 | G12 | 仪表盘口径回归测试 | DONE | 新增 `DashboardMapperVocabMetricTest`（2 例）；后端 597 例全绿 |
 | G13 | 镜像重建与 tag 同步（T83） | DONE | `m0-46` / `m0-70`；43 项业务验收 + 30 项冒烟在镜像上全 PASS |
 | G14 | 淘汰方案文档 | DONE | `docs/adr/0008-retire-legacy-vocab-srs.md` |
+| G15 | 死 Java 类清理 | DONE | 全 services/java 文本引用扫描 49 个疑似 → 人工核实 47 个是 Spring 装配/接口实现的假阳性，真死类 2 个（`QuestionSetDifficulty` 枚举、`VocabularyTasksDataDto`）；删除后 `mvnw -o -B test` 597 例仍全绿，api 镜像重建并 healthy |
 
 ## 3. 门禁记录（每次交付追加一行，不覆盖）
 
@@ -53,6 +54,9 @@
 | 2026-12-26 | 收尾轮（G11–G13） | `mvnw -o -B test` | 597 例 / 0 失败（63 surefire） |
 | 2026-12-26 | 收尾轮 | `scripts/e2e/smoke.ps1` | 30/30 PASS（m0-46/m0-70） |
 | 2026-12-26 | 收尾轮 | `scripts/e2e/vocabulary-books.ps1` | 43/43 PASS（m0-46/m0-70） |
+| 2026-12-26 | 收尾轮（G15 删类后） | `mvnw -o -B test` | 597 例 / 0 失败 |
+| 2026-12-26 | 收尾轮（新镜像） | `scripts/e2e/smoke.ps1` | 30/30 PASS |
+| 2026-12-26 | 收尾轮 | `pnpm -w run ci:check` | exit 0，四段 PASS |
 | 2026-12-26 | 治理轮 | `pnpm --filter @ielts/web check` | 46 文件 / 328 例，exit 0 |
 | 2026-12-26 | 治理轮 | `pnpm check:python` | exit 0（ruff / format / mypy 8 文件 / pytest 13） |
 | 2026-12-26 | 治理轮 | `pnpm -w run check:openapi` | exit 0，3 warning |
