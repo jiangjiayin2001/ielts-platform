@@ -27,7 +27,7 @@
 | 后端测试 | `services\java\mvnw.cmd -o -B test` | **552 例 / 0 失败 / 0 error**（business-api 533 + api-gateway 19），62 + 3 份 surefire 报告；较 T84 的 543 例 +9，为新增 `AiServiceWritingReviewerTest`(5) 与 `DegradingWritingReviewerTest`(4) |
 | 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 333 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
-| Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **17 通过** |
+| Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **23 通过**（含写作 golden 回归 6 例） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
 | 写作链路 | `scripts\e2e\writing-review.ps1` | **12 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
@@ -54,7 +54,7 @@
 | 生产部署 | 只有 `compose` 与 kind + helm；`docs/08-ALIYUN-DEPLOYMENT.md` 是规划，未实施 |
 | 学员自建词书 | T71 已上线：建/改名/删/加词/移词/词表，私有隔离，最多 20 本；暂不支持共享给他人（见 `docs/modules/vocabulary.md`） |
 | 旧词汇 SRS | `/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress` 读旧表 `vocab_progress`（0 行），已在契约标 deprecated（T79） |
-| Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧默认不调用（开关关闭），开启后才会走 AI。`check:python` exit 0（pytest 17） |
+| Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧默认不调用（开关关闭），开启后才会走 AI。`check:python` exit 0（pytest 23） |
 | gateway / ai-service 镜像 | tag 数字仍是 `m0-9`，但**内容与各自代码最新提交一致**：ai-service 源码最后改动 2026-12-05 = 镜像创建日；api-gateway 最后改动 2026-12-24 = 镜像创建日。属命名不统一，不是内容落后（T83 已按此结论关闭） |
 
 ## 5. 环境与运行态（本机，2026-12-26）

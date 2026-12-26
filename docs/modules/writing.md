@@ -68,7 +68,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 | AI 客户端（HTTP 桩） | `... -Dtest=AiServiceWritingReviewerTest` | 5 例 |
 | 降级链 | `... -Dtest=DegradingWritingReviewerTest` | 4 例 |
 | SQL 绑定 | `... -Dtest=WritingReviewMapperXmlBindingTest` | 7 例 |
-| AI 服务 | `pnpm check:python` | 含 `tests/test_writing.py` 4 例，总 17 passed |
+| AI 服务 | `pnpm check:python` | `tests/test_writing.py` 4 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **23 passed** |
 | 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | 12/12 PASS（默认关闭时 `model_id=rule-based-v1`） |
 
 ## 6. 已知限制
