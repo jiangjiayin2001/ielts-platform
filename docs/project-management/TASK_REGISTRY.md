@@ -31,7 +31,7 @@
 | G05 | 全量 Markdown 真实性核对与冲突记录 | DONE | 同上 §5 |
 | G06 | 建立 SOURCE_OF_TRUTH / FILE_NAMING / DOCUMENTATION_STANDARDS | DONE | `docs/project-governance/SOURCE_OF_TRUTH.md`、`docs/standards/*` |
 | G07 | 建立 PROJECT_STATUS / ROADMAP / TASK_REGISTRY | DONE | 本目录三份文件 |
-| G08 | 自动化检查脚本（只报不删） | DONE | `scripts/governance/check-project.ps1` |
+| G08 | 自动化检查脚本（只报不删） | DONE | `scripts/governance/check-project.ps1`（12 项：新增前端未引用组件、后端零引用类；用临时探针 `ZzGovernanceProbe.java` 验证过能真的报出来） |
 | T70 | 词书选择业务重做（门禁 + 多选 + 每书计划 + 任务分层） | DONE | V36 + 595 例后端 + 328 例前端 + 43 项验收；`docs/project-governance/deliveries/2026-12-26-vocabulary-book-selection.md` |
 | T78 | 词汇 12 张表的说法纠正（实为 11 张） | DONE | `information_schema` 计数 11；`docs/04` 已改 |
 | G09 | 全量门禁 `ci:check` 首次一次跑通 | DONE | `corepack pnpm ci:check` exit 0，四段 PASS（web / Java / Python / OpenAPI） |

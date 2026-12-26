@@ -15,6 +15,8 @@
     8. 迁移版本与 PROJECT_STATUS 不一致
     9. 前端 api/ 层未被引用的导出
    10. 契约中已弃用的 operation（提示，不判错）
+   11. 前端 components/ 下未被任何文件引用的组件（需人工确认动态引用）
+   12. 后端零引用类（已排除 @RestController/@Configuration/@Mapper 等 Spring 装配类型）
 
   输出：ERROR（必须修）/ WARN（应确认）/ INFO（知会）。
   退出码：有 ERROR 为 1，否则 0。
@@ -227,6 +229,50 @@ if (Test-Path $contract) {
     $depCount = ([regex]::Matches($yaml, '(?m)^\s+deprecated:\s*true')).Count
     if ($depCount -gt 0) {
         Add-Finding 'INFO' ("契约中已弃用 operation $depCount 个：" + ($dep -join ', ') + "（退役计划见 TASK_REGISTRY）")
+    }
+}
+
+# ---------- 11. 未被引用的前端组件 ----------
+$compDir = Join-Path $webSrc 'components'
+if (Test-Path $compDir) {
+    $webCorpus = @{}
+    foreach ($f in (Get-ChildItem $webSrc -Recurse -File -Include '*.ts', '*.vue', '*.js' | Where-Object { $_.Name -notlike '*.spec.ts' })) {
+        $webCorpus[$f.FullName] = Get-Content $f.FullName -Raw -Encoding UTF8
+    }
+    foreach ($c in (Get-ChildItem $compDir -Recurse -File -Filter '*.vue')) {
+        $name = $c.BaseName
+        $refs = 0
+        foreach ($k in $webCorpus.Keys) {
+            if ($k -ne $c.FullName -and $webCorpus[$k].Contains($name)) { $refs++ }
+        }
+        if ($refs -eq 0) {
+            Add-Finding 'WARN' ("疑似未被引用的前端组件（未直接删除，需人工确认动态引用）：" + $c.FullName.Replace($root + '\', ''))
+        }
+    }
+}
+
+# ---------- 12. 后端零引用类（排除 Spring 装配） ----------
+$javaMain = Join-Path $root 'services\java'
+if (Test-Path $javaMain) {
+    $springMarker = '(?m)@(RestController|Controller|RestControllerAdvice|ControllerAdvice|Configuration|ConfigurationProperties|Component|Service|Repository|Mapper|Aspect|SpringBootApplication)\b'
+    $javaFiles = @(Get-ChildItem $javaMain -Recurse -File -Filter '*.java' |
+        Where-Object { $_.FullName -match '\\src\\main\\java\\' -and $_.FullName -notmatch '\\target\\' })
+    $javaCorpus = @{}
+    foreach ($f in (Get-ChildItem $javaMain -Recurse -File -Include '*.java', '*.xml', '*.yaml', '*.yml', '*.properties' |
+            Where-Object { $_.FullName -notmatch '\\target\\' })) {
+        $javaCorpus[$f.FullName] = Get-Content $f.FullName -Raw -Encoding UTF8
+    }
+    foreach ($j in $javaFiles) {
+        $text = $javaCorpus[$j.FullName]
+        if ($text -match $springMarker) { continue }   # Spring 按类型装配，文本里看不到容器引用，不算死代码
+        $name = $j.BaseName
+        $hit = $false
+        foreach ($k in $javaCorpus.Keys) {
+            if ($k -ne $j.FullName -and $javaCorpus[$k].Contains($name)) { $hit = $true; break }
+        }
+        if (-not $hit) {
+            Add-Finding 'WARN' ("后端疑似零引用类（非 Spring 组件，需人工确认）：" + $j.FullName.Replace($root + '\', ''))
+        }
     }
 }
 
