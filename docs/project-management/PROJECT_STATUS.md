@@ -16,7 +16,7 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，仅健康检查与骨架，无业务接口 | `pyproject.toml` + `src` 8 个 py |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-71`、`ielts-business-api:m0-48`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-72`、`ielts-business-api:m0-49`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
 
@@ -24,7 +24,7 @@
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `services\java\mvnw.cmd -o -B test` | **609 例 / 0 失败 / 0 error**（business-api 590 + api-gateway 19），62 + 3 份 surefire 报告 |
+| 后端测试 | `services\java\mvnw.cmd -o -B test` | **543 例 / 0 失败 / 0 error**（business-api 524 + api-gateway 19），62 + 3 份 surefire 报告 |
 | 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 333 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest **13 通过** |

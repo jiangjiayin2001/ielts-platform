@@ -16,7 +16,7 @@ import {
   updateAdminPaper,
   updateAdminPaperQuestion,
 } from '../../api/adminPapers'
-import { getQuestionSet } from '../../api/adminPractice'
+import { listAdminQuestions } from '../../api/adminQuestionSets'
 import {
   addLibraryQuestion,
   createLibraryQuestionSet,
@@ -34,7 +34,7 @@ import type {
   AdminPaperPart,
   AdminPaperQuestion,
   AdminPaperSummary,
-  AdminPracticeQuestion,
+  AdminQuestionCreated,
   AdminQuestionBody,
   AdminQuestionSetItem,
   AdminQuestionSetLibraryDetail,
@@ -70,7 +70,11 @@ import {
   type AdminQuestionSetFormValue,
 } from '../../constants/questionSetsAdmin'
 import { ROUTES } from '../../constants/routes'
-import { editorStateFromLegacy, type EditorQuestionState } from '../../utils/adminContentQuestion'
+import {
+  editorStateFromLegacy,
+  editorStateFromQuestionBody,
+  type EditorQuestionState,
+} from '../../utils/adminContentQuestion'
 
 type ContentTab = 'papers' | 'bank'
 
@@ -133,7 +137,7 @@ let paperDetailToken = 0
 
 const selectedSetId = ref('')
 const bankDetail = ref<AdminQuestionSetLibraryDetail | null>(null)
-const bankQuestions = ref<AdminPracticeQuestion[]>([])
+const bankQuestions = ref<AdminQuestionCreated[]>([])
 const loadingBankDetail = ref(false)
 let bankDetailToken = 0
 
@@ -341,11 +345,11 @@ async function loadBankSetDetail(id: string): Promise<void> {
   const token = ++bankDetailToken
   loadingBankDetail.value = true
   try {
-    const [detail, practice] = await Promise.all([getAdminQuestionSet(id), getQuestionSet(id)])
+    const [detail, questions] = await Promise.all([getAdminQuestionSet(id), listAdminQuestions(id)])
     if (token !== bankDetailToken) return
     if (selectedSetId.value === id) {
       bankDetail.value = detail
-      bankQuestions.value = practice.questions
+      bankQuestions.value = questions
     }
   } catch (error) {
     if (token !== bankDetailToken) return
@@ -684,10 +688,10 @@ function openBankQuestionCreate(): void {
   editorOpen.value = true
 }
 
-function openBankQuestionEdit(question: AdminPracticeQuestion): void {
+function openBankQuestionEdit(question: AdminQuestionCreated): void {
   const setId = selectedSetId.value
   if (!setId) return
-  const initial = editorStateFromLegacy(question, question.seq)
+  const initial = editorStateFromQuestionBody(question, question.seq)
   if (!initial) {
     pageError.value = CONTENT_TEXT.editorCorruptData
     return
@@ -818,7 +822,7 @@ function askDeleteBankSet(): void {
   )
 }
 
-function askDeleteBankQuestion(question: AdminPracticeQuestion): void {
+function askDeleteBankQuestion(question: AdminQuestionCreated): void {
   const setId = selectedSetId.value
   if (!setId) return
   openConfirm(

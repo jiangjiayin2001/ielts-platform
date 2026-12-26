@@ -287,12 +287,23 @@ export function editorStateFromQuestionBody(
 }
 
 /** 题目列表行显示的题干：解析失败时给友好占位，不展示原始 JSON。 */
-export function questionPromptExcerpt(question: LegacyQuestionLike): string {
-  const content = parseJsonObject(question.content)
+export function questionPromptExcerpt(question: {
+  content: string | AdminQuestionContent | null | undefined
+}): string {
+  return questionExcerptOf(question.content)
+}
+
+/**
+ * T84：题库接口返回结构化 content（对象），试卷接口仍返回 JSON 字符串；两者都要能出题干。
+ */
+export function questionExcerptOf(
+  content: string | AdminQuestionContent | null | undefined,
+): string {
   if (!content) return CONTENT_TEXT.questionPromptFallback
-  const prompt = readString(content.prompt).trim()
-  if (!prompt) return CONTENT_TEXT.questionPromptFallback
-  const singleLine = prompt.replace(/\s+/g, ' ').trim()
+  const prompt =
+    typeof content === 'string' ? readString(parseJsonObject(content)?.prompt) : content.prompt
+  const singleLine = prompt.trim().replace(/\s+/g, ' ')
+  if (!singleLine) return CONTENT_TEXT.questionPromptFallback
   return singleLine.length > 90 ? `${singleLine.slice(0, 90)}…` : singleLine
 }
 

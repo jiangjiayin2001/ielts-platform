@@ -3,6 +3,7 @@ package com.ielts.platform.business.admin.practice.api;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionBody;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionCreatedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionListDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetItemDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetLibraryDetailDto;
@@ -80,6 +81,27 @@ public class AdminQuestionSetController {
                 request, ClientAddress.resolve(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.LOCATION, "/api/v1/admin/question-sets/" + data.id())
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @GetMapping("/{id}/questions")
+    public ResponseEntity<ApiResponse<AdminQuestionListDataDto>> listQuestions(
+            @PathVariable("id") String questionSetId
+    ) {
+        AdminQuestionListDataDto data = adminQuestionSetService.listQuestions(questionSetId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(data));
+    }
+
+    @GetMapping("/{id}/questions/{questionId}")
+    public ResponseEntity<ApiResponse<AdminQuestionCreatedDto>> getQuestion(
+            @PathVariable("id") String questionSetId,
+            @PathVariable("questionId") String questionId
+    ) {
+        AdminQuestionCreatedDto data = adminQuestionSetService.getQuestion(questionSetId, questionId);
+        return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(data));
     }

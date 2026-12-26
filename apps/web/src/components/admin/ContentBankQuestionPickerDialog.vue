@@ -2,10 +2,10 @@
 import { ref, useId, watch } from 'vue'
 
 import { addAdminPaperQuestionsFromBank } from '../../api/adminPapers'
-import { getQuestionSet } from '../../api/adminPractice'
+import { listAdminQuestions } from '../../api/adminQuestionSets'
 import { listAdminQuestionSets } from '../../api/adminQuestionSets'
 import { ApiClientError } from '../../api/http'
-import type { AdminPracticeQuestion, AdminQuestionSetItem } from '../../api/types'
+import type { AdminQuestionCreated, AdminQuestionSetItem } from '../../api/types'
 import {
   CONTENT_BANK_PAGE_SIZE,
   CONTENT_TEXT,
@@ -31,7 +31,7 @@ const setId = useId()
 
 const sets = ref<AdminQuestionSetItem[]>([])
 const selectedSetId = ref('')
-const questions = ref<AdminPracticeQuestion[]>([])
+const questions = ref<AdminQuestionCreated[]>([])
 const checkedIds = ref<string[]>([])
 const loading = ref(false)
 const loadingQuestions = ref(false)
@@ -79,9 +79,9 @@ watch(
 async function loadQuestions(setIdValue: string): Promise<void> {
   loadingQuestions.value = true
   try {
-    const detail = await getQuestionSet(setIdValue)
+    const list = await listAdminQuestions(setIdValue)
     if (selectedSetId.value !== setIdValue) return
-    questions.value = detail.questions
+    questions.value = list
   } catch (caught) {
     if (selectedSetId.value !== setIdValue) return
     questions.value = []

@@ -16,7 +16,7 @@
 | T81 | Python 门禁落地 | tooling | `ruff/mypy/pytest` 能在本机与 CI 实跑 | 根 `package.json` 的 `check:python` 改用 `python -m …` | `pnpm check:python` exit 0 | DONE | 2026-12-26 实跑：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest 13 通过；`ci:check` 中 Python 段 PASS |
 | T82 | 架构文档拆「现状/目标」 | docs | `03-ARCHITECTURE` 不再把 RocketMQ/OSS/ACK 写成现状 | `docs/03-ARCHITECTURE.md` | 现状节只写真实组件，规划节标 `规划` | DONE | `docs/03` §2/§3 已分层标注 |
 | T83 | 镜像 tag 十字对齐 | infra | 让「跑的镜像」等于「提交的代码」 | `compose.yaml`、helm values、`scripts/kind/load-images.ps1`、`docs/07` | 四处 tag 一致且能起 | DONE | 重建 `ielts-business-api:m0-46`（jar 内已含 `vocab_reviews` 版 mapper）+ `ielts-web:m0-70`，四处 tag 同步，6 容器 healthy；gateway/ai 保持 `m0-9`，核对后确认其内容已最新（源码最后改动日 = 镜像创建日），属命名差异不属内容落后 |
-| T84 | 练习题库接口收敛 | practice | 旧 `/v1/admin/practice/question-sets` 与 `/v1/admin/question-sets` 合并为一套 | `adminPractice.ts`、`adminQuestionSets.ts`、控制器 | 前端只留一套、契约无 `LEGACY_` 前缀 | REVIEW | 旧 5 个 operation 已 `deprecated`；前端常量改名 `LEGACY_QUESTION_SETS_PATH`；DAO 未合并 |
+| T84 | 练习题库接口收敛 | practice | 旧 `/v1/admin/practice/question-sets` 与 `/v1/admin/question-sets` 合并为一套 | 删 `AdminPractice*` 整链、补 `GET /admin/question-sets/{id}/questions` 与单题 GET、前端换 `adminQuestionSets.ts` | 前端只留一套、契约无旧 path、`check:openapi` 无新增 error | DONE | 后端删 17 文件（控制器/服务/仓储/mapper XML/8 DTO/2 测试/`AdminQuestionSetRow`）、新增 `AdminQuestionListDataDto` + 2 个只读端点 + `QUESTION_LAST_ONE` 兼容；前端删 `api/adminPractice.ts`、重写 `utils/practiceAdmin.ts` 为结构化 content/answer、2 个视图 + 2 个组件 + 2 份 spec 迁移；契约删 5 旧 path + 8 旧 schema + 3 未用请求体；`smoke.ps1` 第 9 段改新接口；`seed-drills.mjs` 改结构化写入并加标题幂等（重跑 skip 4）；实测 Java 543 例、Web 333 例、冒烟 30/30、词书 e2e 67/67、6 容器 healthy；详见 `docs/project-governance/deliveries/2026-12-26-t84-question-set-consolidation.md` |
 | T85 | 写作 AI 批改链路 | writing | Outbox→MQ→Worker→报告（M3 真正内容） | 新模块 + `docs/09` | 模型不可用时不阻塞、恢复后可完成 | TODO | 现只有规则引擎 `writing` 包 30 个类 |
 | T86 | 前端未用导出清理 | web | 清 `api/` 里无调用方的函数与聚合对象 | `apps/web/src/api/**` | `check-project.ps1` 的未用导出报告为空 | DONE | 删 7 个无用聚合对象 + `vocabulary.ts` 里 7 个无调用方函数（连带 5 个类型导入、1 个路径 helper）；自检该报告已为空，`pnpm check` 46 文件 328 例仍绿 |
 
@@ -70,6 +70,12 @@
 | 2026-12-26 | T71 自建词书 | `scripts/e2e/smoke.ps1` | 30/30 PASS（m0-48/m0-71） |
 | 2026-12-26 | T71 自建词书 | `pnpm -w run check:openapi` | exit 0，3 warning |
 | 2026-12-26 | T71 自建词书 | `pnpm check:python` | exit 0（ruff / format / mypy 8 文件 / pytest 13） |
+| 2026-12-26 | T84 题库接口收敛 | `mvnw -o -B test`（services/java 根，clean 后） | 543 例 / 0 失败（business-api 524 + api-gateway 19）；较 T71 时的 593 少 22 例，为删除 `AdminPracticeServiceTest`(14) 与 `AdminPracticeQuestionMutationTest`(8)；上表 612 为旧口径，实测以本行为准 |
+| 2026-12-26 | T84 题库接口收敛 | `pnpm --filter @ielts/web check` | 46 文件 / 333 例，exit 0 |
+| 2026-12-26 | T84 题库接口收敛 | `scripts/e2e/smoke.ps1` | 30/30 PASS（m0-49 / m0-72） |
+| 2026-12-26 | T84 题库接口收敛 | `scripts/e2e/vocabulary-books.ps1` | 67/67 PASS（m0-49 / m0-72） |
+| 2026-12-26 | T84 题库接口收敛 | `docker compose up -d` + `docker compose ps` | 6 容器 healthy（前一次因 jar 残留已删 `AdminPracticeMapper.xml` 失败，`mvnw clean package` 后重建 `m0-49` 通过） |
+| 2026-12-26 | T84 题库接口收敛 | `node scripts/dev/seed-drills.mjs`（重跑） | 幂等生效：`done 0 sets, skipped 4` |
 
 ## 4. 任务写法约定
 

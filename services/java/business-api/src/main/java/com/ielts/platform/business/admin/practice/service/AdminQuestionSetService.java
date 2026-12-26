@@ -9,6 +9,7 @@ import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetWriteRo
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionBody;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionCreatedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionDeletedDto;
+import com.ielts.platform.business.admin.practice.dto.AdminQuestionListDataDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetDeletedDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetItemDto;
 import com.ielts.platform.business.admin.practice.dto.AdminQuestionSetLibraryDetailDto;
@@ -189,6 +190,34 @@ public class AdminQuestionSetService {
                 questions);
     }
 
+    /** T84: full question list with structured content/answer, used to prefill the admin editor. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public AdminQuestionListDataDto listQuestions(String rawQuestionSetId) {
+        requireAdmin();
+        UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");
+        repository.findQuestionSet(questionSetId)
+                .orElseThrow(AdminQuestionSetService::questionSetNotFound);
+        List<AdminQuestionCreatedDto> items = repository.findQuestions(questionSetId).stream()
+                .map(row -> toCreatedQuestion(row, row.seq()))
+                .toList();
+        return new AdminQuestionListDataDto(items);
+    }
+
+    /** T84: read one full question of a library set; 404 covers both missing set and missing question. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public AdminQuestionCreatedDto getQuestion(String rawQuestionSetId, String rawQuestionId) {
+        requireAdmin();
+        UUID questionSetId = requireUuid(rawQuestionSetId, "questionSetId");
+        UUID questionId = requireUuid(rawQuestionId, "questionId");
+        repository.findQuestionSet(questionSetId)
+                .orElseThrow(AdminQuestionSetService::questionSetNotFound);
+        QuestionRow row = repository.findQuestion(questionSetId, questionId)
+                .orElseThrow(AdminQuestionSetService::questionNotFound);
+        return toCreatedQuestion(row, row.seq());
+    }
+
     /** T58: create a standalone library set with optional inline questions. */
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
@@ -337,6 +366,12 @@ public class AdminQuestionSetService {
                 .findFirst()
                 .orElseThrow(AdminQuestionSetService::questionNotFound);
         int maxSeq = questions.stream().mapToInt(QuestionRow::seq).max().orElse(target.seq());
+        // 保留旧接口语义：题组至少留一道题，清空请直接删题组。
+        if (questions.size() <= 1) {
+            throw AdminException.of(HttpStatus.CONFLICT,
+                    AdminPracticeErrorCodes.QUESTION_LAST_ONE,
+                    AdminPracticeErrorCodes.MESSAGE_QUESTION_LAST_ONE);
+        }
         try {
             repository.deleteQuestion(questionSetId, questionId);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {

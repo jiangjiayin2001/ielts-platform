@@ -69,7 +69,7 @@ function Invoke-Json {
     }
     if ($null -ne $Body) {
         $request['ContentType'] = 'application/json; charset=utf-8'
-        $request['Body'] = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress))
+        $request['Body'] = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 8 -Compress))
     }
     $response = Invoke-WebRequest @request
     return ($response.Content | ConvertFrom-Json)
@@ -214,32 +214,33 @@ if ($setItems.Count -ge 1) {
     Write-Check '管理员令牌访问学员练习返回 403' ($adminOnPractice -eq 403) "HTTP $adminOnPractice"
 }
 
-# ---------- 9. 管理员题库链路（建集 -> 追加题目 -> 详情含答案 -> 搜索） ----------
+# ---------- 9. 管理员题库链路（建集 -> 追加题目 -> 题目列表含答案 -> 搜索） ----------
+# T84：统一走 /admin/question-sets（旧 /admin/practice/question-sets 已下线）。
 $setTitle = "E2E 冒烟题库 $([Guid]::NewGuid().ToString('N').Substring(0, 8))"
-$created = Invoke-Json -Method Post -Path '/admin/practice/question-sets' -Headers $adminHeaders -Body @{ title = $setTitle; skill = 'READING'; level = 'B1' }
-$createdId = $created.data.questionSet.id
-Write-Check '管理员新建题目集' ([bool] $createdId -and $created.data.questionSet.questionCount -eq 0) "level=$($created.data.questionSet.level)"
+$created = Invoke-Json -Method Post -Path '/admin/question-sets' -Headers $adminHeaders -Body @{ title = $setTitle; skill = 'READING'; level = 'B1' }
+$createdId = $created.data.id
+Write-Check '管理员新建题目集' ([bool] $createdId -and $created.data.questionCount -eq 0) "level=$($created.data.level)"
 
-$badLevel = Get-StatusCode { Invoke-Json -Method Post -Path '/admin/practice/question-sets' -Headers $adminHeaders -Body @{ title = "$setTitle 非法"; skill = 'READING'; level = 'Z9' } }
+$badLevel = Get-StatusCode { Invoke-Json -Method Post -Path '/admin/question-sets' -Headers $adminHeaders -Body @{ title = "$setTitle 非法"; skill = 'READING'; level = 'Z9' } }
 Write-Check '非法等级返回 400' ($badLevel -eq 400) "HTTP $badLevel"
 
-$content = '{"prompt":"E2E 冒烟：题干"}'
-$question = Invoke-Json -Method Post -Path "/admin/practice/question-sets/$createdId/questions" -Headers $adminHeaders -Body @{
+$question = Invoke-Json -Method Post -Path "/admin/question-sets/$createdId/questions" -Headers $adminHeaders -Body @{
     type    = 'TRUE_FALSE_NOT_GIVEN'
-    content = $content
-    answer  = '{"value":"TRUE"}'
+    content = @{ prompt = 'E2E 冒烟：题干' }
+    answer  = @{ value = 'TRUE' }
 }
 Write-Check '追加题目成功' ($question.data.seq -eq 1 -and $question.data.type -eq 'TRUE_FALSE_NOT_GIVEN') "seq=$($question.data.seq)"
 
 $badPayload = Get-StatusCode {
-    Invoke-Json -Method Post -Path "/admin/practice/question-sets/$createdId/questions" -Headers $adminHeaders -Body @{ type = 'TRUE_FALSE_NOT_GIVEN'; content = '{"prompt":""}'; answer = '{"value":"TRUE"}' }
+    Invoke-Json -Method Post -Path "/admin/question-sets/$createdId/questions" -Headers $adminHeaders -Body @{ type = 'TRUE_FALSE_NOT_GIVEN'; content = @{ prompt = '' }; answer = @{ value = 'TRUE' } }
 }
 Write-Check '题干为空返回 400' ($badPayload -eq 400) "HTTP $badPayload"
 
-$adminDetail = Invoke-Json -Method Get -Path "/admin/practice/question-sets/$createdId" -Headers $adminHeaders
-Write-Check '管理员详情含答案' (@($adminDetail.data.questionSet.questions).Count -eq 1 -and $adminDetail.data.questionSet.questions[0].answer -match 'TRUE') "题数=$($adminDetail.data.questionSet.questionCount)"
+$adminQuestions = Invoke-Json -Method Get -Path "/admin/question-sets/$createdId/questions" -Headers $adminHeaders
+$firstQuestion = @($adminQuestions.data.items)[0]
+Write-Check '管理员题目列表含结构化答案' (@($adminQuestions.data.items).Count -eq 1 -and $firstQuestion.answer.value -eq 'TRUE' -and $firstQuestion.content.prompt -match 'E2E') "题数=$(@($adminQuestions.data.items).Count)"
 
-$search = Invoke-Json -Method Get -Path ("/admin/practice/question-sets?keyword=" + [uri]::EscapeDataString($setTitle)) -Headers $adminHeaders
+$search = Invoke-Json -Method Get -Path ("/admin/question-sets?keyword=" + [uri]::EscapeDataString($setTitle)) -Headers $adminHeaders
 $searchHit = @($search.data.items | Where-Object { $_.id -eq $createdId })
 Write-Check '按标题搜索命中新题目集' ($searchHit.Count -eq 1) "返回 $(@($search.data.items).Count) 条"
 

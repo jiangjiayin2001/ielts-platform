@@ -39,33 +39,33 @@ async function api(token, path, method, payload) {
   return body?.data ?? body;
 }
 
-function wrap(questions) {
-  return questions.map((q, index) => ({
-    type: q.type,
-    content: JSON.stringify(q.content),
-    answer: JSON.stringify(q.answer),
-    explanation: JSON.stringify({ text: q.explanation }),
-    // keep numbering stable inside the set; the API assigns order itself
-    _index: index,
-  }));
+// 幂等：同一标题的题目集已存在就跳过，避免重复执行产生重复数据。
+async function findSetByTitle(token, title) {
+  const data = await api(
+    token,
+    `/api/v1/admin/question-sets?keyword=${encodeURIComponent(title)}&page=1&limit=50`,
+    'GET',
+  );
+  const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+  return items.find((item) => item.title === title) ?? null;
 }
 
 async function seedSet(token, spec) {
-  const created = await api(token, '/api/v1/admin/practice/question-sets', 'POST', {
+  // T84：写入口统一到 /api/v1/admin/question-sets，content/answer 直接传结构化对象。
+  const created = await api(token, '/api/v1/admin/question-sets', 'POST', {
     title: spec.title,
     skill: spec.skill,
     level: spec.level ?? 'B2',
-    licenseStatus: 'INTERNAL',
     ...(spec.audioUrl ? { audioUrl: spec.audioUrl } : {}),
   });
-  const setId = created.questionSet?.id ?? created.id;
+  const setId = created.id;
   if (!setId) throw new Error(`create response has no question set id: ${JSON.stringify(created)}`);
-  for (const q of wrap(spec.questions)) {
-    await api(token, `/api/v1/admin/practice/question-sets/${setId}/questions`, 'POST', {
+  for (const q of spec.questions) {
+    await api(token, `/api/v1/admin/question-sets/${setId}/questions`, 'POST', {
       type: q.type,
       content: q.content,
       answer: q.answer,
-      explanation: q.explanation,
+      ...(q.explanation ? { explanation: { text: q.explanation } } : {}),
     });
   }
   await api(token, `/api/v1/admin/question-sets/${setId}`, 'PATCH', {
@@ -81,12 +81,19 @@ async function main() {
   const token = await login();
   const specs = JSON.parse(readFileSync(join(here, 'drills', 'drills.json'), 'utf8'));
   const ids = [];
+  let skipped = 0;
   for (const spec of specs) {
+    const existing = await findSetByTitle(token, spec.title);
+    if (existing) {
+      skipped += 1;
+      console.log('skipped (exists)', spec.skill, spec.title, existing.id);
+      continue;
+    }
     const id = await seedSet(token, spec);
     ids.push({ title: spec.title, id });
     console.log('seeded', spec.skill, spec.title, id);
   }
-  console.log('done', ids.length, 'sets');
+  console.log('done', ids.length, 'sets, skipped', skipped);
 }
 
 main().catch((error) => {

@@ -92,4 +92,5 @@ docs/
 | 2026-12-25 | 删除 `milestones/README.md`（2026-12-23 的计划快照，其中的"当前架构/当前状态"与代码矛盾，现状以本页与 `backlog/board.md` 为准）；`collab/02-派单模板.md`、`collab/04-踩坑与命令.md` 并入 `collab/05-协作流程手册.md` 附录 A/B |
 | 2026-12-26 | 治理收尾：重建 `m0-46`/`m0-70` 并同步四处 tag；删死组件 `AdminPaperFormDialog.vue`；新增 `DashboardMapperVocabMetricTest`；新增 `adr/0008-retire-legacy-vocab-srs.md`（T79 退役方案，待确认） |
 | 2026-12-26 | T71 学员自建词书上线：`V37` 唯一键 + 6 个 `/vocabulary/custom-books*` 端点 + 契约 5 path/5 schema + 前端新建/改名/删除/加词/词表；e2e 扩到 67 项；镜像 `m0-48`/`m0-71`；详见 `project-governance/deliveries/2026-12-26-t71-custom-books.md` |
+| 2026-12-26 | T84 题库接口收敛：管理端题目集统一到 `/api/v1/admin/question-sets`（新增 2 个只读端点、删 17 个旧文件、契约删 5 path/8 schema、前端与 3 个脚本迁移）；镜像 `m0-49`/`m0-72`；Java 543 例、Web 333 例、冒烟 30/30、词书 67/67；详见 `project-governance/deliveries/2026-12-26-t84-question-set-consolidation.md` |
 | 2026-12-26 | 治理轮：新增 `architecture/`、`standards/`、`modules/`、`project-management/`、`project-governance/`、`archive/`；`11-ROADMAP.md` 迁至 `project-management/ROADMAP.md`（原路径留占位）；建立 `SOURCE_OF_TRUTH.md`、`FILE_NAMING.md`、`DOCUMENTATION_STANDARDS.md`、`PROJECT_STATUS.md`、`TASK_REGISTRY.md`；审计报告见 `project-governance/AUDIT-2026-12-26.md` |

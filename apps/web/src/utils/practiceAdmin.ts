@@ -1,9 +1,10 @@
 import type {
-  AdminPracticeQuestion,
-  AdminPracticeQuestionType,
+  AdminQuestionAnswer,
+  AdminQuestionBody,
+  AdminQuestionContent,
+  AdminQuestionCreated,
   AdminTrueFalseValue,
   AdminYesNoValue,
-  CreateAdminQuestionRequest,
 } from '../api/types'
 import {
   ADMIN_MATCHING_POOL_MIN_COUNT,
@@ -12,16 +13,13 @@ import {
   ADMIN_OPTION_MIN_COUNT,
 } from '../constants/practiceAdmin'
 
-/** 从后台保存的题目内容中解析题干；解析失败返回 null，界面只展示友好提示。 */
-export function parseQuestionPrompt(raw: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== 'object' || parsed === null) return null
-    const prompt = (parsed as Record<string, unknown>).prompt
-    return typeof prompt === 'string' && prompt.trim() !== '' ? prompt : null
-  } catch {
-    return null
-  }
+/**
+ * 题目题干（T84 起 content 为结构化对象，不再解析 JSON 字符串）。
+ * 字符串空白或字段缺失时返回 null，界面只展示友好提示。
+ */
+export function questionPromptOf(content: AdminQuestionContent | null | undefined): string | null {
+  const prompt = content?.prompt
+  return typeof prompt === 'string' && prompt.trim() !== '' ? prompt : null
 }
 
 /** 与后端 MatchingPool.keyOf 保持一致：首个 '.' 前 token 小写，无 '.' 则整条小写。 */
@@ -62,7 +60,7 @@ export function analyzeCompletionPrompt(prompt: string): CompletionPromptInfo {
 }
 
 export interface QuestionFormInput {
-  type: AdminPracticeQuestionType
+  type: AdminQuestionBody['type']
   prompt: string
   options: string[]
   correctOption: string
@@ -79,87 +77,80 @@ export interface QuestionFormInput {
   bulletPoints?: string[]
 }
 
-/** 把普通表单输入组装成后台要求的内容串；组装细节不暴露给使用者。 */
-export function buildQuestionRequest(input: QuestionFormInput): CreateAdminQuestionRequest {
+/** 把普通表单输入组装成题库接口要求的结构化请求体（T84：不再 JSON.stringify）。 */
+export function buildQuestionRequest(input: QuestionFormInput): AdminQuestionBody {
   const prompt = input.prompt.trim()
-  let content: Record<string, unknown>
-  let answer: Record<string, unknown>
+  let content: AdminQuestionContent
+  let answer: AdminQuestionAnswer
 
   if (input.type === 'SINGLE_CHOICE') {
-    content = { prompt, options: input.options.map((option) => option.trim()) }
+    content = contentOf(prompt, { options: input.options.map((option) => option.trim()) })
     answer = { value: input.correctOption }
   } else if (input.type === 'MULTIPLE_ANSWER') {
-    content = { prompt, options: input.options.map((option) => option.trim()) }
+    content = contentOf(prompt, { options: input.options.map((option) => option.trim()) })
     answer = { values: (input.multipleAnswers ?? []).map((value) => value.trim()) }
   } else if (input.type === 'TRUE_FALSE_NOT_GIVEN') {
-    content = { prompt }
+    content = contentOf(prompt)
     answer = { value: input.trueFalseAnswer }
   } else if (input.type === 'YES_NO_NOT_GIVEN') {
-    content = { prompt }
+    content = contentOf(prompt)
     answer = { value: input.yesNoAnswer ?? '' }
   } else if (input.type === 'MATCHING') {
     const pool = (input.matchingPool ?? [])
       .map((entry) => entry.trim())
       .filter((entry) => entry !== '')
-    content = { prompt, pool }
+    content = contentOf(prompt, { pool })
     answer = { value: (input.matchingAnswer ?? '').trim() }
   } else if (input.type === 'COMPLETION') {
     const { blankCount } = analyzeCompletionPrompt(prompt)
-    content = { prompt, blankCount }
+    content = contentOf(prompt, { blankCount })
     // 逐空作答按位置对应，不能过滤空值，宁可交给后端校验报错。
     answer = { values: (input.completionAnswers ?? []).map((value) => value.trim()) }
   } else if (input.type === 'ESSAY') {
     const minWords = Number(input.minWords)
-    content = {
-      prompt,
-      ...(Number.isInteger(minWords) && minWords > 0 ? { minWords } : {}),
-    }
+    content = contentOf(prompt, Number.isInteger(minWords) && minWords > 0 ? { minWords } : {})
     // 写作与口语不自动判分，answer 以空对象占位，后端校验要求如此。
     answer = {}
   } else if (input.type === 'SPEAKING_PROMPT') {
     const bulletPoints = (input.bulletPoints ?? [])
       .map((point) => point.trim())
       .filter((point) => point !== '')
-    content = {
-      prompt,
-      ...(input.speakingPart ? { part: input.speakingPart } : {}),
+    content = contentOf(prompt, {
+      ...(input.speakingPart ? { part: input.speakingPart as AdminQuestionContent['part'] } : {}),
       ...(bulletPoints.length > 0 ? { bulletPoints } : {}),
-    }
+    })
     answer = {}
   } else {
-    content = { prompt }
+    content = contentOf(prompt)
     answer = { value: input.shortAnswer.trim() }
   }
 
   const explanation = input.explanation.trim()
   return {
     type: input.type,
-    content: JSON.stringify(content),
-    answer: JSON.stringify(answer),
-    ...(explanation ? { explanation: JSON.stringify({ text: explanation }) } : {}),
+    content,
+    answer,
+    ...(explanation ? { explanation: { text: explanation } } : {}),
   }
 }
 
-function parseJsonObject(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-    return parsed as Record<string, unknown>
-  } catch {
-    return null
-  }
+/** 统一补齐 content 的必填数组字段，避免每种题型重复写空数组。 */
+function contentOf(
+  prompt: string,
+  extra: Partial<AdminQuestionContent> = {},
+): AdminQuestionContent {
+  return { prompt, options: [], bulletPoints: [], pool: [], ...extra }
 }
 
-function readString(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+function padOptions(options: string[], minCount: number): string[] {
+  if (options.length >= minCount) return [...options]
+  return [...options, ...Array.from({ length: minCount - options.length }, () => '')]
 }
 
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
-}
-
+/**
+ * 把存档答案还原成选项标签：既接受 'A' 这类标签，也接受选项原文（旧数据）。
+ * 识别不了返回空串，界面按「请选择正确答案」处理。
+ */
 function optionLabelOf(value: string, options: string[]): string {
   const trimmed = value.trim()
   if (!trimmed) return ''
@@ -169,24 +160,20 @@ function optionLabelOf(value: string, options: string[]): string {
   return matched >= 0 ? (ADMIN_OPTION_LABELS[matched] ?? '') : ''
 }
 
-function padOptions(options: string[], minCount: number): string[] {
-  if (options.length >= minCount) return [...options]
-  return [...options, ...Array.from({ length: minCount - options.length }, () => '')]
-}
-
 /**
  * 把后台保存的一道题还原成「添加/编辑题目」表单输入（T48 编辑回填）。
  * content/answer JSON 非法时返回 null，界面按「题目内容异常」处理，不猜测字段。
  */
-export function questionToFormInput(question: AdminPracticeQuestion): QuestionFormInput | null {
-  const content = parseJsonObject(question.content)
-  const answer = parseJsonObject(question.answer)
-  if (!content || !answer) return null
-  const rawPrompt = content.prompt
-  if (typeof rawPrompt !== 'string' || rawPrompt.trim() === '') return null
-  const prompt = rawPrompt
-  const explanationObject = question.explanation ? parseJsonObject(question.explanation) : null
-  const explanation = explanationObject ? readString(explanationObject.text) : ''
+export function questionToFormInput(question: AdminQuestionCreated): QuestionFormInput | null {
+  const content = question.content
+  const answer = question.answer ?? {}
+  const prompt = questionPromptOf(content)
+  if (prompt === null) return null
+  const explanation =
+    typeof question.explanation?.text === 'string' ? question.explanation.text : ''
+  const options = content.options ?? []
+  const answerValue = typeof answer.value === 'string' ? answer.value : ''
+  const answerValues = Array.isArray(answer.values) ? answer.values : []
 
   const base: QuestionFormInput = {
     type: question.type,
@@ -207,21 +194,24 @@ export function questionToFormInput(question: AdminPracticeQuestion): QuestionFo
   }
 
   if (question.type === 'SINGLE_CHOICE' || question.type === 'MULTIPLE_ANSWER') {
-    const rawOptions = readStringArray(content.options)
     const minOptions =
       question.type === 'MULTIPLE_ANSWER' ? ADMIN_MULTIPLE_MIN_OPTIONS : ADMIN_OPTION_MIN_COUNT
-    const options = padOptions(rawOptions, minOptions)
+    const paddedOptions = padOptions(options, minOptions)
     if (question.type === 'SINGLE_CHOICE') {
-      return { ...base, options, correctOption: optionLabelOf(readString(answer.value), options) }
+      return {
+        ...base,
+        options: paddedOptions,
+        correctOption: optionLabelOf(answerValue, paddedOptions),
+      }
     }
-    const labels = readStringArray(answer.values)
-      .map((value) => optionLabelOf(value, options))
+    const labels = answerValues
+      .map((value) => optionLabelOf(value, paddedOptions))
       .filter((label) => label !== '')
-    return { ...base, options, multipleAnswers: [...new Set(labels)] }
+    return { ...base, options: paddedOptions, multipleAnswers: [...new Set(labels)] }
   }
 
   if (question.type === 'TRUE_FALSE_NOT_GIVEN') {
-    const value = readString(answer.value)
+    const value = answerValue
     return {
       ...base,
       trueFalseAnswer: value === 'TRUE' || value === 'FALSE' || value === 'NOT GIVEN' ? value : '',
@@ -229,7 +219,7 @@ export function questionToFormInput(question: AdminPracticeQuestion): QuestionFo
   }
 
   if (question.type === 'YES_NO_NOT_GIVEN') {
-    const value = readString(answer.value)
+    const value = answerValue
     return {
       ...base,
       yesNoAnswer: value === 'YES' || value === 'NO' || value === 'NOT GIVEN' ? value : '',
@@ -237,11 +227,11 @@ export function questionToFormInput(question: AdminPracticeQuestion): QuestionFo
   }
 
   if (question.type === 'MATCHING') {
-    const matchingPool = padOptions(readStringArray(content.pool), ADMIN_MATCHING_POOL_MIN_COUNT)
+    const matchingPool = padOptions(content.pool ?? [], ADMIN_MATCHING_POOL_MIN_COUNT)
     const poolKeys = new Set(
       matchingPool.filter((entry) => entry.trim() !== '').map((entry) => matchingPoolKey(entry)),
     )
-    const normalizedValue = readString(answer.value).trim().toLowerCase()
+    const normalizedValue = answerValue.trim().toLowerCase()
     return {
       ...base,
       matchingPool,
@@ -251,10 +241,9 @@ export function questionToFormInput(question: AdminPracticeQuestion): QuestionFo
 
   if (question.type === 'COMPLETION') {
     const { blankCount } = analyzeCompletionPrompt(prompt)
-    const values = readStringArray(answer.values)
     const completionAnswers = Array.from(
       { length: Math.max(1, blankCount) },
-      (_, index) => values[index] ?? '',
+      (_, index) => answerValues[index] ?? '',
     )
     return { ...base, completionAnswers }
   }
@@ -267,11 +256,11 @@ export function questionToFormInput(question: AdminPracticeQuestion): QuestionFo
   }
 
   if (question.type === 'SPEAKING_PROMPT') {
-    const rawPart = readString(content.part)
+    const rawPart = content.part
     const speakingPart =
       rawPart === 'PART1' || rawPart === 'PART2' || rawPart === 'PART3' ? rawPart : ''
-    return { ...base, speakingPart, bulletPoints: [...readStringArray(content.bulletPoints)] }
+    return { ...base, speakingPart, bulletPoints: [...(content.bulletPoints ?? [])] }
   }
 
-  return { ...base, shortAnswer: readString(answer.value) }
+  return { ...base, shortAnswer: answerValue }
 }

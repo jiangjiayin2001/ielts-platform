@@ -98,6 +98,15 @@ export async function createLibraryQuestionSet(
   return envelope.data
 }
 
+/** T84：题组内全部题目的完整内容（结构化），后台编辑页用它回填表单。 */
+export async function listAdminQuestions(questionSetId: string): Promise<AdminQuestionCreated[]> {
+  const envelope = await request<{ items: AdminQuestionCreated[] }>(
+    `${adminQuestionSetPath(questionSetId)}/questions`,
+    { method: 'GET' },
+  )
+  return envelope.data.items ?? []
+}
+
 export async function addLibraryQuestion(
   questionSetId: string,
   body: AdminQuestionBody,

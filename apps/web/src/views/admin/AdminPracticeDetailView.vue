@@ -3,16 +3,17 @@ import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import {
-  appendQuestion,
-  deleteQuestion,
-  getQuestionSet,
-  patchQuestion,
-} from '../../api/adminPractice'
+  addLibraryQuestion,
+  deleteLibraryQuestion,
+  getAdminQuestionSet,
+  listAdminQuestions,
+  updateLibraryQuestion,
+} from '../../api/adminQuestionSets'
 import { ApiClientError } from '../../api/http'
 import type {
-  AdminPracticeQuestion,
-  AdminPracticeQuestionSetDetail,
-  AdminPracticeQuestionType,
+  AdminQuestionBody,
+  AdminQuestionCreated,
+  AdminQuestionSetLibraryDetail,
   AdminSpeakingPart,
   AdminTrueFalseValue,
   AdminYesNoValue,
@@ -44,7 +45,6 @@ import {
   ADMIN_TRUE_FALSE_OPTIONS,
   ADMIN_YES_NO_LABELS,
   ADMIN_YES_NO_OPTIONS,
-  adminLicenseStatusLabel,
   adminQuestionTypeLabel,
   adminSkillLabel,
 } from '../../constants/practiceAdmin'
@@ -55,7 +55,7 @@ import {
   analyzeCompletionPrompt,
   buildQuestionRequest,
   matchingPoolKey,
-  parseQuestionPrompt,
+  questionPromptOf,
   questionToFormInput,
 } from '../../utils/practiceAdmin'
 import { formatPromptBlanks } from '../../utils/promptBlanks'
@@ -63,7 +63,8 @@ import { formatPromptBlanks } from '../../utils/promptBlanks'
 const route = useRoute()
 const questionSetId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 
-const questionSet = ref<AdminPracticeQuestionSetDetail | null>(null)
+const questionSet = ref<AdminQuestionSetLibraryDetail | null>(null)
+const questions = ref<AdminQuestionCreated[]>([])
 const isLoading = ref(true)
 const loadError = ref('')
 const notFound = ref(false)
@@ -71,7 +72,7 @@ const invalidLink = ref(false)
 const notice = ref('')
 const noticeKind = ref<'success' | 'error'>('success')
 
-const questionType = ref<AdminPracticeQuestionType>('SINGLE_CHOICE')
+const questionType = ref<AdminQuestionBody['type']>('SINGLE_CHOICE')
 const prompt = ref('')
 const options = ref<string[]>(['', ''])
 const correctOption = ref('')
@@ -89,8 +90,8 @@ const explanation = ref('')
 const formErrors = reactive<Record<string, string>>({})
 const formAlert = ref('')
 const submitting = ref(false)
-const editingQuestion = ref<AdminPracticeQuestion | null>(null)
-const deleteTarget = ref<AdminPracticeQuestion | null>(null)
+const editingQuestion = ref<AdminQuestionCreated | null>(null)
+const deleteTarget = ref<AdminQuestionCreated | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
 
@@ -143,8 +144,8 @@ watch(questionType, (next) => {
   }
 })
 
-const sortedQuestions = computed<AdminPracticeQuestion[]>(() =>
-  [...(questionSet.value?.questions ?? [])].sort((a, b) => a.seq - b.seq),
+const sortedQuestions = computed<AdminQuestionCreated[]>(() =>
+  [...questions.value].sort((a, b) => a.seq - b.seq),
 )
 
 const isEditing = computed(() => editingQuestion.value !== null)
@@ -155,12 +156,12 @@ const formTitle = computed(() =>
     : ADMIN_PRACTICE_TEXT.addQuestionTitle,
 )
 
-function isCorrupt(question: AdminPracticeQuestion): boolean {
-  return parseQuestionPrompt(question.content) === null
+function isCorrupt(question: AdminQuestionCreated): boolean {
+  return questionPromptOf(question.content) === null
 }
 
-function promptOf(question: AdminPracticeQuestion): string {
-  return parseQuestionPrompt(question.content) ?? ADMIN_PRACTICE_TEXT.corruptPrompt
+function promptOf(question: AdminQuestionCreated): string {
+  return questionPromptOf(question.content) ?? ADMIN_PRACTICE_TEXT.corruptPrompt
 }
 
 function toErrorMessage(error: unknown): string {
@@ -197,6 +198,7 @@ async function loadQuestionSet(): Promise<void> {
   const id = questionSetId.value
   if (!id) {
     questionSet.value = null
+    questions.value = []
     loadError.value = ''
     notFound.value = false
     invalidLink.value = true
@@ -208,9 +210,12 @@ async function loadQuestionSet(): Promise<void> {
   notFound.value = false
   invalidLink.value = false
   try {
-    questionSet.value = await getQuestionSet(id)
+    const [detail, list] = await Promise.all([getAdminQuestionSet(id), listAdminQuestions(id)])
+    questionSet.value = detail
+    questions.value = list
   } catch (error) {
     questionSet.value = null
+    questions.value = []
     if (isSetNotFound(error)) {
       notFound.value = true
     } else if (error instanceof ApiClientError && error.status === 400) {
@@ -252,7 +257,7 @@ function resetForm(): void {
   formAlert.value = ''
 }
 
-function startEdit(question: AdminPracticeQuestion): void {
+function startEdit(question: AdminQuestionCreated): void {
   const input = questionToFormInput(question)
   if (!input) {
     setNotice(ADMIN_PRACTICE_TEXT.corruptPrompt, 'error')
@@ -283,7 +288,7 @@ function cancelEdit(): void {
   notice.value = ''
 }
 
-function openDeleteDialog(question: AdminPracticeQuestion): void {
+function openDeleteDialog(question: AdminQuestionCreated): void {
   deleteTarget.value = question
   deleteError.value = ''
 }
@@ -300,7 +305,7 @@ async function confirmDelete(): Promise<void> {
   deleting.value = true
   deleteError.value = ''
   try {
-    await deleteQuestion(questionSetId.value, target.id)
+    await deleteLibraryQuestion(questionSetId.value, target.id)
     deleteTarget.value = null
     if (editingQuestion.value?.id === target.id) resetForm()
     setNotice(ADMIN_PRACTICE_TEXT.deletedNotice, 'success')
@@ -514,20 +519,15 @@ async function onSubmit(): Promise<void> {
     })
     const editing = editingQuestion.value
     if (editing) {
-      const updated = await patchQuestion(questionSetId.value, editing.id, body)
+      const updated = await updateLibraryQuestion(questionSetId.value, editing.id, body)
       const seq = Number.isFinite(updated.seq) ? updated.seq : editing.seq
       resetForm()
       setNotice(ADMIN_PRACTICE_TEXT.updatedNotice(seq), 'success')
       await loadQuestionSet()
     } else {
-      const created = await appendQuestion(questionSetId.value, body)
-      const nextQuestions = [...current.questions, created]
-      questionSet.value = {
-        ...current,
-        questionCount: current.questionCount + 1,
-        questions: nextQuestions,
-      }
-      const seq = Number.isFinite(created.seq) ? created.seq : nextQuestions.length
+      const created = await addLibraryQuestion(questionSetId.value, body)
+      questions.value = [...questions.value, created]
+      const seq = Number.isFinite(created.seq) ? created.seq : questions.value.length
       resetForm()
       setNotice(`已添加第 ${seq} 题`, 'success')
     }
@@ -633,10 +633,10 @@ async function onSubmit(): Promise<void> {
           </div>
           <span
             class="status-badge"
-            :class="`status-badge--${questionSet.licenseStatus.toLowerCase()}`"
-            data-testid="detail-licenseStatus"
+            :class="`status-badge--${questionSet.published ? 'published' : 'draft'}`"
+            data-testid="detail-published"
           >
-            {{ adminLicenseStatusLabel(questionSet.licenseStatus) }}
+            {{ questionSet.published ? '已发布' : '未发布' }}
           </span>
         </header>
 
@@ -660,20 +660,20 @@ async function onSubmit(): Promise<void> {
             <dd data-testid="detail-level">{{ questionSet.level }}</dd>
           </div>
           <div class="detail-row">
-            <dt>许可状态</dt>
-            <dd>{{ adminLicenseStatusLabel(questionSet.licenseStatus) }}</dd>
+            <dt>发布状态</dt>
+            <dd>{{ questionSet.published ? '已发布' : '未发布' }}</dd>
           </div>
           <div class="detail-row">
             <dt>题目数</dt>
-            <dd data-testid="detail-questionCount">{{ questionSet.questionCount }} 题</dd>
+            <dd data-testid="detail-questionCount">{{ sortedQuestions.length }} 题</dd>
           </div>
           <div v-if="questionSet.audioUrl" class="detail-row">
             <dt>听力音频</dt>
             <dd data-testid="detail-audioUrl">{{ questionSet.audioUrl }}</dd>
           </div>
           <div class="detail-row">
-            <dt>创建时间</dt>
-            <dd data-testid="detail-createdAt">{{ formatDateTime(questionSet.createdAt) }}</dd>
+            <dt>更新时间</dt>
+            <dd data-testid="detail-updatedAt">{{ formatDateTime(questionSet.updatedAt) }}</dd>
           </div>
         </dl>
       </section>
@@ -1518,12 +1518,12 @@ async function onSubmit(): Promise<void> {
   font-weight: 700;
 }
 
-.status-badge--licensed {
+.status-badge--published {
   background: var(--color-success-soft);
   color: var(--color-success);
 }
 
-.status-badge--internal {
+.status-badge--draft {
   background: var(--color-primary-soft);
   color: var(--color-primary);
 }

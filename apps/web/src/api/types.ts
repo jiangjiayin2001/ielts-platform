@@ -240,47 +240,11 @@ export interface PasswordChangedData {
 export type AdminPracticeSkill = 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING'
 export type AdminPracticeLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
 export type AdminPracticeLicenseStatus = 'LICENSED' | 'INTERNAL' | 'UNRATED'
-export type AdminPracticeQuestionType =
-  | 'SINGLE_CHOICE'
-  | 'MULTIPLE_ANSWER'
-  | 'TRUE_FALSE_NOT_GIVEN'
-  | 'YES_NO_NOT_GIVEN'
-  | 'MATCHING'
-  | 'COMPLETION'
-  | 'SHORT_ANSWER'
-  | 'ESSAY'
-  | 'SPEAKING_PROMPT'
+/** 题库与试卷共用同一套题型枚举（T84：不再各自定义一份，统一引用 PaperQuestionType）。 */
+export type AdminPracticeQuestionType = PaperQuestionType
 export type AdminTrueFalseValue = 'TRUE' | 'FALSE' | 'NOT GIVEN'
 export type AdminYesNoValue = 'YES' | 'NO' | 'NOT GIVEN'
 export type AdminSpeakingPart = 'PART1' | 'PART2' | 'PART3'
-
-export interface AdminPracticeQuestionSetSummary {
-  id: string
-  title: string
-  skill: AdminPracticeSkill
-  level: AdminPracticeLevel
-  audioUrl?: string | null
-  questionCount: number
-  licenseStatus: AdminPracticeLicenseStatus
-  createdAt: string
-}
-
-export interface AdminPracticeQuestion {
-  id: string
-  seq: number
-  type: AdminPracticeQuestionType
-  content: string
-  answer: string
-  explanation: string | null
-}
-
-export interface AdminPracticeQuestionSetDetail extends AdminPracticeQuestionSetSummary {
-  questions: AdminPracticeQuestion[]
-}
-
-export interface AdminPracticeQuestionSetListData {
-  items: AdminPracticeQuestionSetSummary[]
-}
 
 /** 管理端题组管理（T42）；字段与 /api/v1/admin/question-sets 响应一致。 */
 export type AdminQuestionSetDifficulty = 'EASY' | 'MEDIUM' | 'HARD'
@@ -372,21 +336,6 @@ export interface AdminQuestionSetDeleted {
 
 export interface AdminQuestionDeleted {
   deleted: boolean
-}
-
-export interface CreateAdminQuestionRequest {
-  type: AdminPracticeQuestionType
-  content: string
-  answer: string
-  explanation?: string | null
-}
-
-/** 编辑单题请求体（T48）：与新增一致，但 type 可省略表示不改题型。 */
-export interface PatchAdminQuestionRequest {
-  type?: AdminPracticeQuestionType
-  content: string
-  answer: string
-  explanation?: string | null
 }
 
 /** 试卷 / 真题模拟相关枚举与 DTO，字段与 OpenAPI 的 ExamPaper tag 逐项对齐。 */

@@ -7,8 +7,7 @@ import type {
   AdminPaperPart,
   AdminPaperQuestion,
   AdminPaperSummary,
-  AdminPracticeQuestion,
-  AdminPracticeQuestionSetDetail,
+  AdminQuestionCreated,
   AdminQuestionBody,
   AdminQuestionSetItem,
   AdminQuestionSetLibraryDetail,
@@ -150,42 +149,32 @@ function makeBankLibraryDetail(
   }
 }
 
-function makeBankQuestions(): AdminPracticeQuestion[] {
+function makeBankQuestions(): AdminQuestionCreated[] {
   return [
     {
       id: 'bank-q-1',
+      number: 1,
       seq: 1,
       type: 'SINGLE_CHOICE',
-      content: JSON.stringify({ prompt: '题库单选题干', options: ['选项一', '选项二'] }),
-      answer: JSON.stringify({ value: 'A' }),
+      content: {
+        prompt: '题库单选题干',
+        options: ['选项一', '选项二'],
+        bulletPoints: [],
+        pool: [],
+      },
+      answer: { value: 'A' },
       explanation: null,
     },
     {
       id: 'bank-q-2',
+      number: 2,
       seq: 2,
       type: 'SHORT_ANSWER',
-      content: JSON.stringify({ prompt: '题库简答题干' }),
-      answer: JSON.stringify({ value: 'sample' }),
+      content: { prompt: '题库简答题干', options: [], bulletPoints: [], pool: [] },
+      answer: { value: 'sample' },
       explanation: null,
     },
   ]
-}
-
-function makePracticeSetDetail(
-  bankDetail: AdminQuestionSetLibraryDetail,
-  questions: AdminPracticeQuestion[],
-): AdminPracticeQuestionSetDetail {
-  return {
-    id: bankDetail.id,
-    title: bankDetail.title,
-    skill: bankDetail.skill,
-    level: bankDetail.level,
-    audioUrl: bankDetail.audioUrl,
-    questionCount: questions.length,
-    licenseStatus: 'UNRATED',
-    createdAt: '2026-12-24T08:00:00Z',
-    questions,
-  }
 }
 
 interface ApiOverrides {
@@ -193,7 +182,7 @@ interface ApiOverrides {
   paperDetail?: AdminPaperDetail
   bankSets?: AdminQuestionSetItem[]
   bankDetail?: AdminQuestionSetLibraryDetail
-  bankQuestions?: AdminPracticeQuestion[]
+  bankQuestions?: AdminQuestionCreated[]
   onRequest?: (url: string, method: string, init?: RequestInit) => Response | null
 }
 
@@ -243,13 +232,9 @@ function mockApi(overrides: ApiOverrides = {}) {
     }
     if (
       method === 'GET' &&
-      path.endsWith(`/api/v1/admin/practice/question-sets/${bankDetail.id}`)
+      path.endsWith(`/api/v1/admin/question-sets/${bankDetail.id}/questions`)
     ) {
-      return mockResponse({
-        body: successEnvelope({
-          questionSet: makePracticeSetDetail(bankDetail, bankQuestions),
-        }),
-      })
+      return mockResponse({ body: successEnvelope({ items: bankQuestions }) })
     }
     return mockResponse({ status: 404, body: errorEnvelope('NOT_FOUND') })
   })

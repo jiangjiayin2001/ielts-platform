@@ -159,7 +159,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-26 实测，T71 学员自建词书之后）：Java **612** 例通过（`business-api` 593 + `api-gateway` 19，0 失败）；Web **46 文件 / 333** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V37**；镜像 `ielts-web:m0-71`、`ielts-business-api:m0-48`。词书验收脚本 `scripts/e2e/vocabulary-books.ps1` **67 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理，以及自建词书建/改名/删/加词/移词/词表与私有隔离）；冒烟 `smoke.ps1` 30 项全通过。
+当前基线（2026-12-26 实测，T71 学员自建词书之后）：Java **543** 例通过（`business-api` 524 + `api-gateway` 19，0 失败）；Web **46 文件 / 333** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（0 error / 3 条路径歧义警告）；数据库迁移到 **V37**；镜像 `ielts-web:m0-72`、`ielts-business-api:m0-49`。词书验收脚本 `scripts/e2e/vocabulary-books.ps1` **67 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理，以及自建词书建/改名/删/加词/移词/词表与私有隔离）；冒烟 `smoke.ps1` 30 项全通过。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

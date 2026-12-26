@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { AdminPracticeQuestion, AdminQuestionSetLibraryDetail } from '../../api/types'
+import type { AdminQuestionCreated, AdminQuestionSetLibraryDetail } from '../../api/types'
 import { CONTENT_TEXT, contentSkillLabel } from '../../constants/contentAdmin'
 import { questionPromptExcerpt } from '../../utils/adminContentQuestion'
 import AppButton from '../AppButton.vue'
@@ -9,18 +9,18 @@ import ContentQuestionRow from './ContentQuestionRow.vue'
 
 const props = defineProps<{
   detail: AdminQuestionSetLibraryDetail
-  questions: AdminPracticeQuestion[]
+  questions: AdminQuestionCreated[]
 }>()
 
 const emit = defineEmits<{
   editMeta: []
   deleteSet: []
-  editQuestion: [question: AdminPracticeQuestion]
-  deleteQuestion: [question: AdminPracticeQuestion]
+  editQuestion: [question: AdminQuestionCreated]
+  deleteQuestion: [question: AdminQuestionCreated]
   addQuestion: []
 }>()
 
-const sortedQuestions = computed<AdminPracticeQuestion[]>(() =>
+const sortedQuestions = computed<AdminQuestionCreated[]>(() =>
   [...props.questions].sort((a, b) => a.seq - b.seq),
 )
 

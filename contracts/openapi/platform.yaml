@@ -2346,408 +2346,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /api/v1/admin/practice/question-sets:
-    get:
-      tags:
-        - AdminPractice
-      operationId: listAdminQuestionSets
-      deprecated: true
-      summary: List question sets (administrator view)
-      description: >-
-        Returns question sets newest first in a single page bounded by `limit`
-        (default 20; larger values are clamped to 100 rather than rejected). `keyword`
-        is a case-insensitive substring match on the title, at most 100 characters; the
-        LIKE pattern is escaped server side, so `%` and `_` are literal. There is no
-        offset pagination in this batch.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: limit
-          in: query
-          required: false
-          description: Maximum number of sets to return. Blank uses the default; values above 100 are clamped.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: keyword
-          in: query
-          required: false
-          description: Optional title substring.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 100
-      responses:
-        '200':
-          description: Question sets, newest first.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminPracticeQuestionSetListEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    post:
-      tags:
-        - AdminPractice
-      operationId: createAdminQuestionSet
-      summary: Create an empty question set
-      description: >-
-        Creates a question set with no questions. `level` is mandatory and must be one
-        of A1, A2, B1, B2, C1, C2: there is no "unspecified" placeholder, because
-        learners would see it verbatim. `licenseStatus` defaults to UNRATED when blank.
-        Unknown request properties are rejected with 400 VALIDATION_ERROR.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateAdminQuestionSetRequest'
-      responses:
-        '201':
-          description: Question set created.
-          headers:
-            Location:
-              description: Absolute path of the created question set.
-              schema:
-                type: string
-                format: uri
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminPracticeQuestionSetEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/admin/practice/question-sets/{questionSetId}:
-    get:
-      tags:
-        - AdminPractice
-      operationId: getAdminQuestionSet
-      deprecated: true
-      summary: Read a question set with its answers
-      description: >-
-        Unlike the learner endpoint, answers and explanations are included. Questions
-        are ordered by `seq` ascending.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: questionSetId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Question set with its questions.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminPracticeQuestionSetEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Unknown question set.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
-                  message: The question set does not exist.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/admin/practice/question-sets/{questionSetId}/questions:
-    post:
-      tags:
-        - AdminPractice
-      operationId: appendAdminQuestion
-      deprecated: true
-      summary: Append one question to a question set
-      description: >-
-        Allocates the next `seq` under a row lock on the parent set, so concurrent
-        appends serialize; a residual unique-key race is reported as 409
-        ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT instead of 500. `content`, `answer` and
-        `explanation` are JSON documents carried as strings, validated structurally
-        before persistence: `content` needs a non-empty `prompt` and, for
-        SINGLE_CHOICE, at least two non-empty `options`; `answer.value` must be one of
-        the options for SINGLE_CHOICE and TRUE/FALSE/NOT GIVEN for
-        TRUE_FALSE_NOT_GIVEN; `explanation` needs a `text` member.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: questionSetId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateAdminQuestionRequest'
-      responses:
-        '201':
-          description: Question appended.
-          headers:
-            Location:
-              description: Absolute path of the parent question set.
-              schema:
-                type: string
-                format: uri
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminPracticeQuestionEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Unknown question set.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
-                  message: The question set does not exist.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '409':
-          description: The question set changed concurrently; retry after re-reading it.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: ADMIN_PRACTICE_QUESTION_SEQ_CONFLICT
-                  message: The question set changed concurrently. Refresh and try again.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/admin/practice/question-sets/{questionSetId}/questions/{questionId}:
-    patch:
-      tags:
-        - AdminPractice
-      operationId: updateAdminQuestion
-      deprecated: true
-      summary: Update one question of a question set
-      description: >-
-        修改题目集里的一道题（管理员专用）。请求体与新增题目一致，但 `type` 可以省略：
-        省略时沿用该题当前题型，并按「合并后的题型」执行与新增题目完全相同的结构校验。
-        不允许把题目挪到别的题组：题目必须属于路径中的 `questionSetId`，否则返回 404
-        ADMIN_PRACTICE_QUESTION_NOT_FOUND。`seq` 保持不变；成功后清理学员端题组缓存并
-        返回更新后的题目明细。权限要求 ROLE_ADMIN，与其他管理端写接口一致。
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: questionSetId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: questionId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchAdminQuestionRequest'
-      responses:
-        '200':
-          description: Question updated.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminPracticeQuestionEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: The question does not exist in this question set.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: ADMIN_PRACTICE_QUESTION_NOT_FOUND
-                  message: The question does not exist in this question set.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '500':
-          $ref: '#/components/responses/InternalError'
-    delete:
-      tags:
-        - AdminPractice
-      operationId: deleteAdminQuestion
-      deprecated: true
-      summary: Delete one question from a question set
-      description: >-
-        删除题目集里的一道题（管理员专用）。删除后同题组剩余题目的 `seq` 会重排为连续的
-        1..N，保证整卷题号不断档；题组只剩一题时拒绝删除并返回 409
-        ADMIN_PRACTICE_QUESTION_LAST_ONE（题组至少要保留一道题，如需清空请直接删除题组）。
-        该题已有学员作答记录时同样拒绝删除并返回 409 ADMIN_PRACTICE_QUESTION_IN_USE
-        （这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。）
-        成功后清理学员端题组缓存并返回 deleted=true。权限要求 ROLE_ADMIN，
-        与其他管理端写接口一致。
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: questionSetId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: questionId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Question deleted; remaining seq values are compacted to 1..N.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminQuestionDeletedEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: The question does not exist in this question set.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: ADMIN_PRACTICE_QUESTION_NOT_FOUND
-                  message: The question does not exist in this question set.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '409':
-          description: >-
-            有两种拒绝删除的情况：题组只剩一道题，返回 ADMIN_PRACTICE_QUESTION_LAST_ONE；
-            该题已有学员作答记录，返回 ADMIN_PRACTICE_QUESTION_IN_USE（这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。）
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              examples:
-                QUESTION_LAST_ONE:
-                  summary: 题组至少要保留一道题
-                  value:
-                    error:
-                      code: ADMIN_PRACTICE_QUESTION_LAST_ONE
-                      message: 题组至少要保留一道题，如需清空请直接删除题组
-                      details: []
-                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-                QUESTION_IN_USE:
-                  summary: 该题已有学员作答记录
-                  value:
-                    error:
-                      code: ADMIN_PRACTICE_QUESTION_IN_USE
-                      message: 这道题已经有学员作答记录，删掉会让历史成绩失真；建议直接修改题目内容，或把整个题组下架。
-                      details: []
-                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /api/v1/admin/question-sets:
     get:
       tags:
@@ -3033,6 +2631,56 @@ paths:
           $ref: '#/components/responses/InternalError'
 
   /api/v1/admin/question-sets/{id}/questions:
+    get:
+      tags:
+        - AdminQuestionSets
+      operationId: listAdminLibraryQuestions
+      summary: 列出题组内全部题目（完整结构化内容）
+      description: >-
+        T84：后台编辑页读取题目列表的统一入口。返回按 seq 升序的完整题目，content / answer /
+        explanation 为结构化对象（与 AdminQuestionBody 对应），不再返回 JSON 字符串。
+        题组不存在返回 404 ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: 题目列表。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 题组不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND
+                  message: The question set does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
     post:
       tags:
         - AdminQuestionSets
@@ -3099,6 +2747,54 @@ paths:
           $ref: '#/components/responses/InternalError'
 
   /api/v1/admin/question-sets/{id}/questions/{questionId}:
+    get:
+      tags:
+        - AdminQuestionSets
+      operationId: getAdminLibraryQuestion
+      summary: 读取题组内单题的完整内容
+      description: >-
+        T84：返回单题的完整结构化内容（content/answer/explanation）。题组不存在或题目不属于该题组
+        都返回 404 ADMIN_PRACTICE_QUESTION_SET_NOT_FOUND。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: 题目详情。
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionCreatedEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 题组或题目不存在。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
     patch:
       tags:
         - AdminQuestionSets
@@ -9252,134 +8948,6 @@ components:
           minimum: 0
           maximum: 86400
 
-    AdminPracticeQuestionSetSummary:
-      type: object
-      additionalProperties: false
-      required: [id, title, skill, level, questionCount, licenseStatus, createdAt]
-      properties:
-        id:
-          $ref: '#/components/schemas/Uuid'
-        title:
-          type: string
-        skill:
-          type: string
-          enum: [LISTENING, READING, WRITING, SPEAKING]
-        level:
-          type: string
-          enum: [A1, A2, B1, B2, C1, C2]
-        audioUrl:
-          oneOf:
-            - type: string
-              maxLength: 512
-            - type: 'null'
-          description: Optional relative address of a self-made listening audio file.
-        questionCount:
-          type: integer
-          minimum: 0
-        licenseStatus:
-          type: string
-          enum: [LICENSED, INTERNAL, UNRATED]
-        createdAt:
-          $ref: '#/components/schemas/UtcDateTime'
-
-    AdminPracticeQuestionSetListData:
-      type: object
-      additionalProperties: false
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AdminPracticeQuestionSetSummary'
-
-    AdminPracticeQuestionSetListEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/AdminPracticeQuestionSetListData'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
-    AdminPracticeQuestion:
-      type: object
-      additionalProperties: false
-      description: >-
-        A question as seen by an administrator: `content`, `answer` and `explanation`
-        are the stored JSON documents, carried as strings exactly as submitted.
-      required: [id, seq, type, content, answer, explanation]
-      properties:
-        id:
-          $ref: '#/components/schemas/Uuid'
-        seq:
-          type: integer
-          minimum: 1
-        type:
-          type: string
-          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
-        content:
-          type: string
-        answer:
-          type: string
-        explanation:
-          oneOf:
-            - type: string
-            - type: 'null'
-
-    AdminPracticeQuestionSetDetail:
-      type: object
-      additionalProperties: false
-      required:
-        [id, title, skill, level, questionCount, licenseStatus, createdAt, questions]
-      properties:
-        id:
-          $ref: '#/components/schemas/Uuid'
-        title:
-          type: string
-        skill:
-          type: string
-          enum: [LISTENING, READING, WRITING, SPEAKING]
-        level:
-          type: string
-          enum: [A1, A2, B1, B2, C1, C2]
-        audioUrl:
-          oneOf:
-            - type: string
-              maxLength: 512
-            - type: 'null'
-          description: Optional relative address of a self-made listening audio file.
-        questionCount:
-          type: integer
-          minimum: 0
-        licenseStatus:
-          type: string
-          enum: [LICENSED, INTERNAL, UNRATED]
-        createdAt:
-          $ref: '#/components/schemas/UtcDateTime'
-        questions:
-          type: array
-          items:
-            $ref: '#/components/schemas/AdminPracticeQuestion'
-
-    AdminPracticeQuestionSetData:
-      type: object
-      additionalProperties: false
-      required: [questionSet]
-      properties:
-        questionSet:
-          $ref: '#/components/schemas/AdminPracticeQuestionSetDetail'
-
-    AdminPracticeQuestionSetEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/AdminPracticeQuestionSetData'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
     AdminQuestionSetItem:
       type: object
       additionalProperties: false
@@ -9656,16 +9224,6 @@ components:
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
-    AdminPracticeQuestionEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/AdminPracticeQuestion'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
     AdminQuestionDeleted:
       type: object
       additionalProperties: false
@@ -9683,149 +9241,6 @@ components:
           $ref: '#/components/schemas/AdminQuestionDeleted'
         meta:
           $ref: '#/components/schemas/ApiMeta'
-
-    CreateAdminQuestionSetRequest:
-      type: object
-      additionalProperties: false
-      required: [title, skill, level]
-      properties:
-        title:
-          type: string
-          minLength: 1
-          maxLength: 120
-        skill:
-          type: string
-          enum: [LISTENING, READING, WRITING, SPEAKING]
-        level:
-          type: string
-          enum: [A1, A2, B1, B2, C1, C2]
-          description: Mandatory; there is no "unspecified" value.
-        licenseStatus:
-          type: string
-          enum: [LICENSED, INTERNAL, UNRATED]
-          default: UNRATED
-        audioUrl:
-          oneOf:
-            - type: string
-              maxLength: 512
-            - type: 'null'
-          description: >-
-            Optional relative address of a self-made listening audio file (for example
-            /audio/sample.wav). No binary upload: only the address is stored.
-        partLabel:
-          oneOf:
-            - type: string
-              maxLength: 32
-            - type: 'null'
-        instructions:
-          oneOf:
-            - type: string
-              maxLength: 1000
-            - type: 'null'
-        passageText:
-          oneOf:
-            - type: string
-              maxLength: 20000
-            - type: 'null'
-        scene:
-          oneOf:
-            - type: string
-              maxLength: 32
-            - type: 'null'
-        difficulty:
-          oneOf:
-            - type: string
-              enum: [EASY, MEDIUM, HARD]
-            - type: 'null'
-        sortOrder:
-          type: integer
-          minimum: 0
-          maximum: 9999
-          default: 0
-        published:
-          type: boolean
-          default: true
-        sourceLabel:
-          oneOf:
-            - type: string
-              maxLength: 64
-            - type: 'null'
-
-    CreateAdminQuestionRequest:
-
-
-      type: object
-      additionalProperties: false
-      required: [type, content, answer]
-      properties:
-        type:
-          type: string
-          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
-        content:
-          type: string
-          minLength: 2
-          description: >-
-            JSON document such as {"prompt":"...","options":["A","B"]}. Required keys
-            depend on `type`; malformed or structurally wrong documents return
-            400 VALIDATION_ERROR naming the field. ESSAY accepts prompt and optional
-            minWords (50-1000); SPEAKING_PROMPT accepts prompt, optional part
-            (PART1/PART2/PART3) and optional bulletPoints (at most 5 strings).
-            MULTIPLE_ANSWER needs at least 3 options and answer.values of length 2..4
-            within the option keys; YES_NO_NOT_GIVEN accepts answer YES / NO / NOT GIVEN;
-            MATCHING needs a non-empty pool and answer.value inside the pool keys;
-            COMPLETION needs {{1}}..{{n}} placeholders in prompt matching blankCount
-            (default 1) and answer.values of the same length.
-        answer:
-          type: string
-          minLength: 2
-          description: >-
-            JSON document such as {"value":"TRUE"} or {"values":["A","C"]}. For
-            SINGLE_CHOICE the value must be either the option label (A, B, C...) of one
-            of the options or the exact text of one of the options; for
-            TRUE_FALSE_NOT_GIVEN it must be TRUE, FALSE or NOT GIVEN; for YES_NO_NOT_GIVEN
-            it must be YES, NO or NOT GIVEN; for MATCHING it must be one of the pool keys;
-            MULTIPLE_ANSWER and COMPLETION use values (a JSON array of strings). For
-            ESSAY and SPEAKING_PROMPT the document must be an empty object {} because
-            these types are not graded automatically. Grading accepts a learner answer
-            given either as the label or as the option text, so stored label-style
-            answers keep working.
-        explanation:
-          oneOf:
-            - type: string
-            - type: 'null'
-          description: Optional JSON document such as {"text":"..."}.
-
-    PatchAdminQuestionRequest:
-      type: object
-      additionalProperties: false
-      description: >-
-        Request body of PATCH /api/v1/admin/practice/question-sets/{questionSetId}/questions/{questionId}.
-        Same payload as CreateAdminQuestionRequest, except `type` may be omitted (or null) to keep
-        the stored question type; when present it must be a valid question type and all payload
-        validation runs against the merged type.
-      required: [content, answer]
-      properties:
-        type:
-          type: string
-          enum: [SINGLE_CHOICE, MULTIPLE_ANSWER, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING, COMPLETION, SHORT_ANSWER, ESSAY, SPEAKING_PROMPT]
-          description: Optional; omitted or null keeps the stored question type.
-        content:
-          type: string
-          minLength: 2
-          description: >-
-            JSON document such as {"prompt":"...","options":["A","B"]}. Validated structurally
-            against the merged question type using the same rules as CreateAdminQuestionRequest.
-        answer:
-          type: string
-          minLength: 2
-          description: >-
-            JSON document such as {"value":"TRUE"} or {"values":["A","C"]}. Validated structurally
-            against the merged question type using the same rules as CreateAdminQuestionRequest.
-        explanation:
-          oneOf:
-            - type: string
-            - type: 'null'
-          description: Optional JSON document such as {"text":"..."}; omitted or null clears it.
 
     ExamModule:
       type: string
@@ -10732,6 +10147,29 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AdminQuestionCreated'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminQuestionListData:
+      type: object
+      additionalProperties: false
+      description: >-
+        GET /api/v1/admin/question-sets/{id}/questions 的 data：按 seq 升序的完整题目
+        （带结构化 content/answer/explanation，供后台编辑页回填表单）。
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminQuestionCreated'
+
+    AdminQuestionListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminQuestionListData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
