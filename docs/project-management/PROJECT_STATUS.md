@@ -28,6 +28,7 @@
 | 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 335 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
+| 生词本验收 | `scripts\e2e\vocabulary-notebook.ps1` | **9 项全 PASS**（匿名 401、9 个解析字段键齐全、`tags` 是数组、`topicLabel` 为中文、至少一条 `pos+CEFR+tags` 齐全、管理员 403） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
 | 写作链路 | `scripts\e2e\writing-review.ps1` | **19 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→改写 v2→两版对比 deltas→`model_id` 口径；默认关闭下为 `rule-based-v1`） |

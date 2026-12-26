@@ -46,11 +46,23 @@ GET /api/v1/vocabulary/notebook →
 {"word":"efficient","partOfSpeech":"adj.","phoneticUk":null,"phoneticUs":null,
  "audioUkUrl":"/audio/uk/efficient.mp3","audioUsUrl":null,"cefr":"B1",
  "topic":"TECHNOLOGY","topicLabel":"科技","tags":["technology","writing"], ...}
+
+# 新增只读 e2e（可反复跑）
+pwsh scripts/e2e/vocabulary-notebook.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+→ 9/9 全部通过（匿名 401、9 个解析字段键齐全、tags 是数组、topicLabel 是中文、
+   至少一条 pos+CEFR+tags 齐全、音标存在、管理员 403）
+
+# 回归（部署后）
+smoke.ps1 30/30、vocabulary-books.ps1 67/67、writing-review.ps1 19/19
 ```
+
+真实页面截图（本机 Edge + playwright-core，仓库外）：`E:\桌面\雅思平台项目\_tmp-ui\shots\t92-notebook-open-1440.png`（展开态）、`t92-notebook-all-open-1440.png`（全展开）、`t92-notebook-open-390.png`（手机 390×844）。
 
 镜像：`ielts-business-api:m0-52`、`ielts-web:m0-74`，`docker compose ps` 6 容器 healthy；容器内 `assets/VocabularyNotebookView-*.js` 已含 `notebook-speak-uk` 等新 testid。
 
 ## 5. 已知限制（数据侧，不是代码问题）
 
-- 当前词库 `phonetic_uk`/`phonetic_us`/`audio_us_url` **全为 NULL**，只有旧单字段 `phonetic` 和英音音频。所以真实页面上多数词只会出现一个「英」音标块，不会有「美」块——这是数据现状如实呈现，不是渲染 bug。
-- 要补齐双音标/美音音频，需要走词库导入数据补全（另立任务），不在本次范围。
+- 词库全量 **5057** 个词实测填充率：`phonetic_uk`/`phonetic_us`/`audio_us_url`/`illustration_url` 均为 **0 条**，`audio_uk_url` 5054、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 仅 60 条。
+- 所以真实页面上多数词只会出现一个「英」音标块（音标取旧单字段 `phonetic`，音频取 `audio_uk_url`），不会有「美」块——这是数据现状如实呈现，不是渲染 bug。
+- 要补齐双音标/美音音频/插图，需要走词库数据补全（外部词典导入 + 校验），属独立任务，不在本次范围。
+

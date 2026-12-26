@@ -85,7 +85,7 @@
 
 - 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`（20 例，含 T71 越权/重名）、`VocabularyCustomBookServiceTest`（11 例）、`VocabularyMapperXmlBindingTest`（3 例，钉住词表查询必须走 UuidTypeHandler，防 500 回归）、`AdminVocabularyBookServiceTest`（合计含在 609+ 例中）。
 - 前端：`VocabularyBooksView.spec.ts`（19 例，含 T71 5 例）、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`（16 例，T92 加解析卡与分口音发音 2 例）、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 335 例中）。
-- 端到端：`scripts/e2e/vocabulary-books.ps1`（**67 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项）。
+- 端到端：`scripts/e2e/vocabulary-notebook.ps1`（**9 项**只读检查：401/生词本结构/9 个解析字段键齐全/tags 是数组/topicLabel 是中文/至少一条完整解析/音标存在/管理员 403）；`scripts/e2e/vocabulary-books.ps1`（**67 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项）。
 
 ## 7. 已知限制
 
