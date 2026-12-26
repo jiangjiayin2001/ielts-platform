@@ -293,15 +293,6 @@ export async function updateVocabularyBookPlan(
   return envelope.data
 }
 
-/** 取消选择一本词书：只删计划行，历史学习记录保留。 */
-export async function removeVocabularyBook(bookId: string): Promise<VocabularyBookCatalogData> {
-  const envelope = await request<VocabularyBookCatalogData>(
-    `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
-    { method: 'DELETE' },
-  )
-  return envelope.data
-}
-
 export interface VocabularyLibraryParams {
   tag?: string
   cefr?: VocabularyLevel | ''
