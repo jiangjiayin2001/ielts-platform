@@ -92,3 +92,26 @@ def test_blank_essay_is_rejected() -> None:
         json={"taskType": "TASK2", "promptText": "Discuss.", "essayText": "   "},
     )
     assert response.status_code == 422
+
+
+def test_oversized_essay_is_rejected_before_scoring() -> None:
+    """A body far beyond any real essay is refused, not silently scored (T88 hardening)."""
+
+    essay = "word " * 5_000  # 25k chars, above MAX_ESSAY_CHARS
+    response = CLIENT.post(
+        "/v1/writing/review",
+        json={"taskType": "TASK2", "promptText": "Discuss.", "essayText": essay},
+    )
+    assert response.status_code == 422
+
+
+def test_essay_at_the_limit_is_still_accepted() -> None:
+    from ai_service.api.writing import MAX_ESSAY_CHARS
+
+    essay = "a " * (MAX_ESSAY_CHARS // 2)
+    response = CLIENT.post(
+        "/v1/writing/review",
+        json={"taskType": "TASK2", "promptText": "Discuss.", "essayText": essay},
+    )
+    assert response.status_code == 200
+    assert response.json()["wordCount"] > 0

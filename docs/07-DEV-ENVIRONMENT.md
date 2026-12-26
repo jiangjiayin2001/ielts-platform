@@ -257,7 +257,7 @@ Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business 
 
 ## 6.1 演示与端到端冒烟
 
-一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 `m0-50`（web `m0-72` / gateway `m0-9` / ai `m0-10`））：
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 `m0-50`（web `m0-72` / gateway `m0-9` / ai `m0-11`））：
 
 ```powershell
 docker compose up -d --wait

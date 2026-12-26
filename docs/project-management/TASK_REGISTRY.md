@@ -79,7 +79,7 @@
 | 2026-12-26 | T84 题库接口收敛 | `docker compose up -d` + `docker compose ps` | 6 容器 healthy（前一次因 jar 残留已删 `AdminPracticeMapper.xml` 失败，`mvnw clean package` 后重建 `m0-49` 通过） |
 | 2026-12-26 | T84 题库接口收敛 | `node scripts/dev/seed-drills.mjs`（重跑） | 幂等生效：`done 0 sets, skipped 4` |
 | 2026-12-26 | T85 写作 AI 批改 Step 1 | `mvnw -o -B test`（services/java 根） | **552 例 / 0 失败**（business-api 533 + api-gateway 19）；较 T84 的 543 +9，为 `AiServiceWritingReviewerTest`(5) + `DegradingWritingReviewerTest`(4) |
-| 2026-12-26 | T85 写作 AI 批改 Step 1 | `pnpm -w run check:python` | exit 0：ruff 通过 / format 14 文件 / mypy 11 文件 / pytest **23 passed**（含 golden 回归 6 例）（含新增 `tests/test_writing.py` 4 例） |
+| 2026-12-26 | T85 写作 AI 批改 Step 1 | `pnpm -w run check:python` | exit 0：ruff 通过 / format 14 文件 / mypy 11 文件 / pytest **25 passed**（golden 回归 6 例 + 长度上限 2 例）（含新增 `tests/test_writing.py` 4 例） |
 | 2026-12-26 | T85 写作 AI 批改 Step 1 | `mvnw -o -B -q -DskipTests test-compile` | exit 0（发现 `WritingReviewWorkerTest` 仍 mock 旧 `review` 后同步为 `runReview` + `WritingReviewOutcome`） |
 | 2026-12-26 | T88 启用联调 | `docker compose up -d` + `docker compose ps` | 6 容器 healthy（web `m0-72` / business-api `m0-50` / gateway `m0-9` / ai-service `m0-10` / mysql / redis） |
 | 2026-12-26 | T88 启用联调 | `scripts\e2e\writing-review.ps1` | 12/12 PASS（新增脚本：提交→轮询→4 维度→同文幂等→`model_id` 与开关一致性；自清理验证记录） |

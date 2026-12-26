@@ -14,11 +14,18 @@ from ai_service.writing.analyzer import TaskType, analyze
 
 router = APIRouter(prefix="/v1/writing", tags=["writing"])
 
+#: Hard cap on one submission. An IELTS essay is ~400 words at most; anything far beyond that is a
+#: client bug or abuse, and refusing it keeps the pure-Python scorer bounded (no model cost, but the
+#: worker thread and the request body are still finite resources).
+MAX_ESSAY_CHARS = 20_000
+
 
 class WritingReviewRequest(BaseModel):
     taskType: TaskType = Field(description="TASK1 (report/letter) or TASK2 (essay)")
     promptText: str = Field(default="", description="The IELTS prompt the student answered")
-    essayText: str = Field(min_length=1, description="The submitted essay")
+    essayText: str = Field(
+        min_length=1, max_length=MAX_ESSAY_CHARS, description="The submitted essay"
+    )
 
 
 class WritingCriterion(BaseModel):

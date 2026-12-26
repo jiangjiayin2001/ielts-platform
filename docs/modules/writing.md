@@ -46,6 +46,8 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
    `DegradingWritingReviewer` 先试 AI，任何异常退回规则引擎并记 `rule-based-v1-fallback`。**提交不会因 AI 故障失败**。
 7. **开关**：`app.writing.ai.enabled`（env `APP_WRITING_AI_ENABLED`，默认 `false`）。关闭时不会创建 AI 评审器 bean。
 8. **必须声明非官方**：`WritingReportDto.confidenceOrLimitations` 必填，规则与 AI 两侧都写成「非官方分数」。
+9. **正文长度上限**：ai-service 侧 `WritingReviewRequest.essayText` 有 `max_length=MAX_ESSAY_CHARS`（20000 字符），
+   超限直接 422，不进入打分（真实雅思作文远低于此，超限视为客户端错误或滥用）。
 
 ## 4. 接口（事实源是契约）
 
@@ -68,7 +70,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 | AI 客户端（HTTP 桩） | `... -Dtest=AiServiceWritingReviewerTest` | 5 例 |
 | 降级链 | `... -Dtest=DegradingWritingReviewerTest` | 4 例 |
 | SQL 绑定 | `... -Dtest=WritingReviewMapperXmlBindingTest` | 7 例 |
-| AI 服务 | `pnpm check:python` | `tests/test_writing.py` 4 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **23 passed** |
+| AI 服务 | `pnpm check:python` | `tests/test_writing.py` 6 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **25 passed** |
 | 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | 12/12 PASS（默认关闭时 `model_id=rule-based-v1`） |
 
 ## 6. 已知限制

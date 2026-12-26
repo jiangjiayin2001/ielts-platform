@@ -166,7 +166,7 @@ services:
       start_period: 20s
 
   ai-service:
-    image: ielts-ai-service:m0-10
+    image: ielts-ai-service:m0-11
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}

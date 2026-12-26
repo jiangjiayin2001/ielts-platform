@@ -51,7 +51,7 @@ businessApi:
 
 aiService:
   replicaCount: 1
-  image: ielts-ai-service:m0-10
+  image: ielts-ai-service:m0-11
   resources:
     requests:
       cpu: 100m
