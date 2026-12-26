@@ -22,7 +22,7 @@ Browser
    |
 nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4 / Redis 8.2
                                                     |
-                                                    +--> ai-service(8000, 仅/health，无业务调用)
+                                                    +--> ai-service(8000, /health + /v1/writing/review；默认开关关闭，业务侧不调用)
 上传文件 --> business-api --> 本地卷 uploads（无对象存储）
 ```
 
@@ -30,9 +30,9 @@ nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4
 |---|---|---|
 | Vue SPA + nginx 反代 | 有 | `apps/web/Dockerfile`、compose `web` |
 | Spring Cloud Gateway（traceId 注入） | 有 | `services/java/api-gateway` |
-| 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V36 |
+| 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V37 |
 | MySQL / Redis | 有 | compose `mysql`、`redis`（均有健康检查） |
-| Python AI 服务 | 有骨架 | 8 个 `.py`，只有健康与指标路由，业务侧**未调用** |
+| Python AI 服务 | 有 | 11 个 `.py`：健康/指标 + `POST /v1/writing/review`（确定性启发式）；`APP_WRITING_AI_ENABLED` 默认 false，业务侧**默认不调用** |
 | Kubernetes | 有 kind + Helm chart | `infra/kind`、`infra/helm/ielts-platform` |
 | 消息队列（RocketMQ） | **无** | 代码/配置零引用 |
 | 对象存储（OSS） | **无** | 上传落本地卷 `uploads` |
@@ -80,8 +80,8 @@ MySQL, Redis, RocketMQ, OSS, Observability, ACR, ACK
 | 前端 | Vue 3 + TypeScript + Vite + Pinia + Vue Router | 现状（Vue 3.5.47 / Vite 8.4.1 / TS 6.0.3） |
 | 业务服务 | Java + Spring Boot | 现状（Java 21 / Spring Boot 4.2.0 / MyBatis 4.1.0） |
 | API 网关 | Spring Cloud Gateway；入口层可配合 Ingress/ALB | 网关现状；Ingress/ALB 规划 |
-| AI 服务 | Python + FastAPI | 现状仅骨架（FastAPI 0.165.1 / Python 3.12.16） |
-| 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V36） |
+| AI 服务 | Python + FastAPI | 现状：健康/指标 + 写作启发式接口（FastAPI 0.165.1 / Python 3.12.16） |
+| 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V37） |
 | 缓存/短期状态 | Redis | 现状（Redis 8.2.12，题库短缓存） |
 | 消息队列 | RocketMQ | **规划：未接入** |
 | 文件存储 | 阿里云 OSS | **规划：现为本地卷 `uploads`** |
