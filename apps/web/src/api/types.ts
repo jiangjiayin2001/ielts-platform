@@ -38,6 +38,10 @@ export type ApiErrorCode =
   | 'VOCABULARY_BOOK_REQUIRED'
   | 'VOCABULARY_BOOK_EMPTY'
   | 'VOCABULARY_PLAN_INVALID'
+  | 'VOCABULARY_CUSTOM_BOOK_NOT_FOUND'
+  | 'VOCABULARY_CUSTOM_BOOK_NAME_TAKEN'
+  | 'VOCABULARY_CUSTOM_BOOK_INVALID'
+  | 'VOCABULARY_CUSTOM_BOOK_LIMIT'
   | 'ADMIN_VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_EXISTS'
   | 'ACCOUNT_NOT_FOUND'
@@ -900,6 +904,24 @@ export interface VocabularyCatalogItem {
   listenEnabled: boolean | null
   spellingEnabled: boolean | null
   studyScope: VocabularyStudyScope | null
+  /** 当前学员自建的书（owner = 自己且非内置）才为 true，据此显示改名/加词/删书入口。 */
+  editable: boolean
+}
+
+/** POST /v1/vocabulary/custom-books 与 PATCH /v1/vocabulary/custom-books/{bookId}。 */
+export interface VocabularyCustomBookRequest {
+  name?: string
+  description?: string | null
+  level?: string | null
+  examType?: VocabularyExamType
+}
+
+/** 自建词书里的一条词（GET /v1/vocabulary/custom-books/{bookId}/words）。 */
+export interface VocabularyCustomBookWordItem {
+  wordId: string
+  word: string
+  partOfSpeech: string | null
+  meaningCn: string
 }
 
 /** 词汇模块入口状态：决定「能不能直接开始背单词」。 */

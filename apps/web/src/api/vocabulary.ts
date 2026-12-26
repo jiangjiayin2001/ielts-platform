@@ -15,6 +15,8 @@ import type {
   VocabularyAnswerData,
   VocabularyBookCatalogData,
   VocabularyBookSelectionRequest,
+  VocabularyCustomBookRequest,
+  VocabularyCustomBookWordItem,
   VocabularyDiagnosisData,
   VocabularyEntryData,
   VocabularyFavorite,
@@ -289,6 +291,89 @@ export async function updateVocabularyBookPlan(
   const envelope = await request<VocabularySettingsData>(
     `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}/settings`,
     { method: 'PUT', body: plan },
+  )
+  return envelope.data
+}
+
+/** 学员自建词书（T71）：从平台词库挑词，组装成自己的词书。 */
+function customBookPath(bookId: string): string {
+  return `${VOCABULARY_PATH}/custom-books/${encodeURIComponent(bookId)}`
+}
+
+/** 建一本空的自建词书；返回整份最新目录，调用方直接替换页面数据。 */
+export async function createVocabularyCustomBook(
+  body: VocabularyCustomBookRequest,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(`${VOCABULARY_PATH}/custom-books`, {
+    method: 'POST',
+    body,
+  })
+  return envelope.data
+}
+
+/** 改自建词书的书名/简介/难度/考试类型（未传字段保持原值）。 */
+export async function updateVocabularyCustomBook(
+  bookId: string,
+  body: VocabularyCustomBookRequest,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(customBookPath(bookId), {
+    method: 'PATCH',
+    body,
+  })
+  return envelope.data
+}
+
+/** 删自建词书；计划行一并清理，学习流水保留。 */
+export async function deleteVocabularyCustomBook(
+  bookId: string,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(customBookPath(bookId), {
+    method: 'DELETE',
+  })
+  return envelope.data
+}
+
+/** 往自建词书里批量加词（最多 200 个/次，重复与无效 id 忽略）。 */
+export async function addVocabularyCustomBookWords(
+  bookId: string,
+  wordIds: string[],
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(`${customBookPath(bookId)}/words`, {
+    method: 'POST',
+    body: { wordIds },
+  })
+  return envelope.data
+}
+
+/** 从自建词书里移出一个词（幂等）。 */
+export async function removeVocabularyCustomBookWord(
+  bookId: string,
+  wordId: string,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(
+    `${customBookPath(bookId)}/words/${encodeURIComponent(wordId)}`,
+    { method: 'DELETE' },
+  )
+  return envelope.data
+}
+
+export interface VocabularyCustomBookWordsData {
+  items: VocabularyCustomBookWordItem[]
+  total: number
+}
+/** 书内单词列表：按加入顺序，可按拼写过滤，最多 200 条。 */
+export async function getVocabularyCustomBookWords(
+  bookId: string,
+  params: { keyword?: string; limit?: number } = {},
+): Promise<VocabularyCustomBookWordsData> {
+  const search = new URLSearchParams()
+  const keyword = params.keyword?.trim()
+  if (keyword) search.set('keyword', keyword)
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  const query = search.toString()
+  const envelope = await request<VocabularyCustomBookWordsData>(
+    `${customBookPath(bookId)}/words${query ? `?${query}` : ''}`,
+    { method: 'GET' },
   )
   return envelope.data
 }

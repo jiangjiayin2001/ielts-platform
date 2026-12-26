@@ -15,6 +15,14 @@ public final class VocabularyErrorCodes {
     public static final String BOOK_EMPTY = "VOCABULARY_BOOK_EMPTY";
     /** 学习计划参数非法（每日新词/复习数量、题型开关、学习范围）。 */
     public static final String PLAN_INVALID = "VOCABULARY_PLAN_INVALID";
+    /** 学员自建词书：不是自己建的书（或已删除），按资源不存在返回。 */
+    public static final String CUSTOM_BOOK_NOT_FOUND = "VOCABULARY_CUSTOM_BOOK_NOT_FOUND";
+    /** 学员自建词书：同名词书已存在。 */
+    public static final String CUSTOM_BOOK_NAME_TAKEN = "VOCABULARY_CUSTOM_BOOK_NAME_TAKEN";
+    /** 学员自建词书：字段非法（书名、简介、难度、考试类型）。 */
+    public static final String CUSTOM_BOOK_INVALID = "VOCABULARY_CUSTOM_BOOK_INVALID";
+    /** 学员自建词书：数量达到上限。 */
+    public static final String CUSTOM_BOOK_LIMIT = "VOCABULARY_CUSTOM_BOOK_LIMIT";
     public static final String ADMIN_WORD_NOT_FOUND = "ADMIN_VOCAB_WORD_NOT_FOUND";
     public static final String ADMIN_WORD_EXISTS = "ADMIN_VOCAB_WORD_EXISTS";
     public static final String FOLDER_NOT_FOUND = "VOCABULARY_FOLDER_NOT_FOUND";
@@ -34,6 +42,10 @@ public final class VocabularyErrorCodes {
     public static final String MESSAGE_BOOK_REQUIRED = "请先选择至少一本词书，再开始背单词。";
     public static final String MESSAGE_BOOK_EMPTY = "这本词书还没有单词，换一本词书试试。";
     public static final String MESSAGE_PLAN_INVALID = "学习计划参数不合法。";
+    public static final String MESSAGE_CUSTOM_BOOK_NOT_FOUND = "这本词书不存在，或不是你自建的。";
+    public static final String MESSAGE_CUSTOM_BOOK_NAME_TAKEN = "你已经有一本同名词书了，换个名字。";
+    public static final String MESSAGE_CUSTOM_BOOK_INVALID = "词书信息不合法。";
+    public static final String MESSAGE_CUSTOM_BOOK_LIMIT = "自建词书最多 20 本，先删掉用不上的再建。";
     public static final String MESSAGE_ADMIN_WORD_NOT_FOUND = "The word does not exist.";
     public static final String MESSAGE_ADMIN_WORD_EXISTS = "A word with the same spelling already exists.";
     public static final String MESSAGE_FOLDER_NOT_FOUND = "这个生词分类不存在或已被删除";

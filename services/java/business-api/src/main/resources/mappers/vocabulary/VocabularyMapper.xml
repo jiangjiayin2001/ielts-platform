@@ -1112,6 +1112,21 @@
         ORDER BY b.sort_order ASC, b.name ASC
     </select>
 
+    <!-- 自建词书归属校验用：按 id 取整行（含真实词数），service 再判断 owner 与 built_in。 -->
+    <select id="selectBookById" resultMap="VocabularyBookResultMap">
+        SELECT
+            b.id AS book_id,
+            b.name,
+            b.description,
+            b.level,
+            b.exam_type,
+            b.owner_user_id,
+            b.built_in,
+            (SELECT COUNT(*) FROM vocab_book_words bw WHERE bw.book_id = b.id) AS word_count
+        FROM vocab_books b
+        WHERE b.id = #{bookId, jdbcType=CHAR}
+    </select>
+
     <select id="selectBookId" resultType="java.lang.String">
         SELECT b.id FROM vocab_books b WHERE b.id = #{bookId, jdbcType=CHAR}
     </select>
@@ -1398,6 +1413,136 @@
                     #{bookId, jdbcType=CHAR}
                 </foreach>
           )
+    </select>
+
+    <!-- ==================================================================
+         学员自建词书（T71）：只允许操作 owner_user_id = 自己 且 built_in = 0 的书。
+         所有写语句都把这两个条件写进 WHERE，越权请求表现为 0 行受影响，
+         由 service 层翻译成 404，避免泄露别人有哪些自建书。
+         ================================================================== -->
+
+    <insert id="insertCustomBook">
+        INSERT INTO vocab_books
+            (id, slug, name, description, level, exam_type, source, sort_order,
+             built_in, owner_user_id, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{slug, jdbcType=VARCHAR},
+             #{name, jdbcType=VARCHAR},
+             #{description, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{examType, jdbcType=VARCHAR},
+             #{source, jdbcType=VARCHAR},
+             #{sortOrder, jdbcType=INTEGER},
+             0,
+             #{ownerUserId, jdbcType=CHAR},
+             #{now, jdbcType=TIMESTAMP},
+             #{now, jdbcType=TIMESTAMP})
+    </insert>
+
+    <!-- 一个学员最多建多少本由应用层限制；这里只统计，便于给出「还剩几本」的提示。 -->
+    <select id="countOwnedBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_books
+        WHERE owner_user_id = #{ownerUserId, jdbcType=CHAR}
+    </select>
+
+    <!-- 自建书排序：接在现有最大 sort_order 之后，保证与平台词书的相对顺序稳定。 -->
+    <select id="selectNextBookSortOrder" resultType="int">
+        SELECT COALESCE(MAX(sort_order), 0) + 10 FROM vocab_books
+    </select>
+
+    <!-- 自建书重名预检：先用查询给出可读的 409，再由唯一键 uk_vocab_books_owner_name 兜住并发。
+         MySQL 的 ai_ci 排序规则让这里天然是大小写不敏感的。 -->
+    <select id="countOwnedBookName" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_books
+        WHERE owner_user_id = #{ownerUserId, jdbcType=CHAR}
+          AND name = #{name, jdbcType=VARCHAR}
+    </select>
+
+    <update id="updateCustomBook">
+        UPDATE vocab_books
+        SET name        = #{name, jdbcType=VARCHAR},
+            description = #{description, jdbcType=VARCHAR},
+            level       = #{level, jdbcType=VARCHAR},
+            exam_type   = #{examType, jdbcType=VARCHAR},
+            updated_at  = #{now, jdbcType=TIMESTAMP}
+        WHERE id = #{bookId, jdbcType=CHAR}
+          AND owner_user_id = #{ownerUserId, jdbcType=CHAR}
+          AND built_in = 0
+    </update>
+
+    <!-- 删书前先删掉所有人在这本书上的计划行：book_id 没有外键，不会级联，
+         留下孤儿 vocab_settings 会让入口状态误判成「已选」。 -->
+    <delete id="deleteSettingsForBook">
+        DELETE FROM vocab_settings WHERE book_id = #{bookId, jdbcType=CHAR}
+    </delete>
+
+    <delete id="deleteCustomBook">
+        DELETE FROM vocab_books
+        WHERE id = #{bookId, jdbcType=CHAR}
+          AND owner_user_id = #{ownerUserId, jdbcType=CHAR}
+          AND built_in = 0
+    </delete>
+
+    <!-- 加词：重复加同一个词直接忽略，seq 由调用方按当前最大序号递增。 -->
+    <insert id="insertBookWord">
+        INSERT IGNORE INTO vocab_book_words (book_id, word_id, seq, created_at)
+        VALUES (#{bookId, jdbcType=CHAR}, #{wordId, jdbcType=CHAR},
+                #{seq, jdbcType=INTEGER}, #{now, jdbcType=TIMESTAMP})
+    </insert>
+
+    <delete id="deleteBookWord">
+        DELETE FROM vocab_book_words
+        WHERE book_id = #{bookId, jdbcType=CHAR}
+          AND word_id = #{wordId, jdbcType=CHAR}
+    </delete>
+
+    <select id="countWordsInBook" resultType="int">
+        SELECT COUNT(*) FROM vocab_book_words WHERE book_id = #{bookId, jdbcType=CHAR}
+    </select>
+
+    <select id="selectMaxBookWordSeq" resultType="int">
+        SELECT COALESCE(MAX(seq), 0) FROM vocab_book_words WHERE book_id = #{bookId, jdbcType=CHAR}
+    </select>
+
+    <!-- 自建书词表：id 列必须显式走 UuidTypeHandler，否则构造器会拿到 String 而 500（T71 实测踩过）。 -->
+    <resultMap id="VocabularyCustomBookWordResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyCustomBookWordRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="word_id" javaType="java.util.UUID" jdbcType="CHAR" name="wordId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="word" javaType="java.lang.String" jdbcType="VARCHAR" name="word"/>
+            <arg column="part_of_speech" javaType="java.lang.String" jdbcType="VARCHAR" name="partOfSpeech"/>
+            <arg column="meaning_cn" javaType="java.lang.String" jdbcType="VARCHAR" name="meaningCn"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 自建书的书内单词列表：按 seq 顺序，可选按拼写过滤，供「我的词书」抽屉展示与移词。 -->
+    <select id="selectCustomBookWords"
+            resultMap="VocabularyCustomBookWordResultMap">
+        SELECT
+            w.id AS word_id,
+            w.word,
+            w.part_of_speech,
+            w.meaning_cn
+        FROM vocab_book_words bw
+        INNER JOIN vocab_words w ON w.id = bw.word_id
+        WHERE bw.book_id = #{bookId, jdbcType=CHAR}
+        <if test="keyword != null">
+            AND LOWER(w.word) LIKE CONCAT('%', LOWER(#{keyword, jdbcType=VARCHAR}), '%')
+        </if>
+        ORDER BY bw.seq ASC, w.word ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectExistingWordIds" resultType="string">        SELECT id FROM vocab_words
+        WHERE id IN
+        <foreach collection="wordIds" item="wordId" open="(" separator="," close=")">
+            #{wordId, jdbcType=CHAR}
+        </foreach>
     </select>
 
 </mapper>

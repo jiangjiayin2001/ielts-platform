@@ -47,6 +47,7 @@ function makeBook(overrides: Partial<VocabularyCatalogItem> = {}): VocabularyCat
     listenEnabled: null,
     spellingEnabled: null,
     studyScope: null,
+    editable: false,
     ...overrides,
   }
 }
@@ -422,6 +423,217 @@ describe('词书选择页 VocabularyBooksView', () => {
     expect(scenario.selectBodies[0]).toEqual({
       bookIds: [EMPTY_BOOK_ID],
       activeBookId: EMPTY_BOOK_ID,
+    })
+  })
+})
+
+/** 学员自建词书（T71）：建/改/删 + 从词库加词/移词。 */
+describe('词书选择页 · 我的词书（T71）', () => {
+  const CUSTOM_BOOK_ID = 'ee000000-0000-4000-8000-000000000001'
+  const WORD_ONE_ID = 'ef000000-0000-4000-8000-000000000001'
+
+  interface CustomScenario {
+    catalog: VocabularyBookCatalogData
+    posted: { url: string; method: string; body: Record<string, unknown> | null }[]
+  }
+
+  function customBook(overrides: Partial<VocabularyCatalogItem> = {}): VocabularyCatalogItem {
+    return makeBook({
+      bookId: CUSTOM_BOOK_ID,
+      name: '我的冲刺词书',
+      description: '只收真题高频',
+      totalWords: 3,
+      editable: true,
+      preset: false,
+      ...overrides,
+    })
+  }
+
+  function setupCustomFetch(
+    options: { createStatus?: number; createBooks?: VocabularyCatalogItem[] } = {},
+  ) {
+    const scenario: CustomScenario = {
+      catalog: makeCatalog({ items: [makeBook(), customBook()] }),
+      posted: [],
+    }
+    stubFetch(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null
+      if (url.includes('/api/v1/vocabulary/custom-books')) {
+        scenario.posted.push({ url, method, body })
+        if (url.endsWith('/custom-books') && method === 'POST') {
+          if (options.createStatus === 409) {
+            return mockResponse({
+              status: 409,
+              body: errorEnvelope('VOCABULARY_CUSTOM_BOOK_NAME_TAKEN'),
+            })
+          }
+          const created = options.createBooks ?? [customBook({ totalWords: 0 })]
+          scenario.catalog = { ...scenario.catalog, items: [...scenario.catalog.items, ...created] }
+          return mockResponse({ body: successEnvelope(scenario.catalog) })
+        }
+        if (url.includes('/words') && !url.includes('/words/') && method === 'GET') {
+          return mockResponse({
+            body: successEnvelope({
+              items: [
+                { wordId: WORD_ONE_ID, word: 'abandon', partOfSpeech: 'v.', meaningCn: '放弃' },
+              ],
+              total: 1,
+            }),
+          })
+        }
+        if (url.includes('/words/') && method === 'DELETE') {
+          return mockResponse({ body: successEnvelope(scenario.catalog) })
+        }
+        if (url.includes('/words') && method === 'POST') {
+          return mockResponse({ body: successEnvelope(scenario.catalog) })
+        }
+        if (method === 'DELETE') {
+          scenario.catalog = {
+            ...scenario.catalog,
+            items: scenario.catalog.items.filter((book) => !url.endsWith(book.bookId)),
+          }
+          return mockResponse({ body: successEnvelope(scenario.catalog) })
+        }
+        return mockResponse({ body: successEnvelope(scenario.catalog) })
+      }
+      if (url.includes('/api/v1/vocabulary/library') && method === 'GET') {
+        return mockResponse({
+          body: successEnvelope({
+            items: [
+              {
+                wordId: WORD_ONE_ID,
+                word: 'abandon',
+                phoneticUk: null,
+                phoneticUs: null,
+                partOfSpeech: 'v.',
+                meaningCn: '放弃',
+                meaningEn: null,
+                exampleSentence: null,
+                exampleTranslation: null,
+                topic: null,
+                topicLabel: '',
+                cefr: 'B2',
+                collocation: null,
+                illustrationUrl: null,
+                audioUkUrl: null,
+                audioUsUrl: null,
+                state: 'NEW',
+                stability: 0,
+                mastered: false,
+              },
+            ],
+            page: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+          }),
+        })
+      }
+      if (url.includes('/api/v1/vocabulary/books') && method === 'GET') {
+        return mockResponse({ body: successEnvelope(scenario.catalog) })
+      }
+      return mockResponse({ status: 404, body: { error: { code: 'NOT_FOUND' } } })
+    })
+    return scenario
+  }
+
+  beforeEach(() => {
+    routerMock.push.mockClear()
+    routerMock.route.query = {}
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('新建我的词书：提交名称/简介/难度，成功后弹窗关闭且列表里出现新书', async () => {
+    const scenario = setupCustomFetch()
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="vocabulary-custom-book-create"]').trigger('click')
+    await wrapper.get('[data-testid="vocabulary-custom-book-name"]').setValue('我的冲刺词书')
+    await wrapper.get('[data-testid="vocabulary-custom-book-description"]').setValue('只收真题高频')
+    await wrapper.get('[data-testid="vocabulary-custom-book-level"]').setValue('B2')
+    await wrapper.get('[data-testid="vocabulary-custom-book-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(scenario.posted[0]).toMatchObject({
+      method: 'POST',
+      body: {
+        name: '我的冲刺词书',
+        description: '只收真题高频',
+        level: 'B2',
+        examType: 'IELTS',
+      },
+    })
+    expect(wrapper.findAll('[data-testid="vocabulary-custom-book-dialog"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('自建')
+  })
+
+  it('新建重名时把后端 409 的中文原因显示在弹窗里，不关闭弹窗', async () => {
+    setupCustomFetch({ createStatus: 409 })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="vocabulary-custom-book-create"]').trigger('click')
+    await wrapper.get('[data-testid="vocabulary-custom-book-name"]').setValue('我的冲刺词书')
+    await wrapper.get('[data-testid="vocabulary-custom-book-form"]').trigger('submit')
+    await flushPromises()
+
+    const dialog = wrapper.get('[data-testid="vocabulary-custom-book-dialog"]')
+    expect(dialog.text()).toContain('同名词书')
+  })
+
+  it('删除自建词书：确认后调用 DELETE，卡片随之消失', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const scenario = setupCustomFetch()
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="vocabulary-custom-book-delete"]').trigger('click')
+    await flushPromises()
+
+    expect(scenario.posted[0]).toMatchObject({
+      method: 'DELETE',
+      url: expect.stringContaining(CUSTOM_BOOK_ID),
+    })
+    expect(wrapper.findAll('[data-testid="vocabulary-book-item"]')).toHaveLength(1)
+  })
+
+  it('从词库加词：搜索结果勾选后按 wordIds 提交', async () => {
+    const scenario = setupCustomFetch()
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="vocabulary-custom-book-words"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="vocabulary-custom-book-word-option"]').setValue(true)
+    await wrapper.get('[data-testid="vocabulary-custom-book-word-submit"]').trigger('click')
+    await flushPromises()
+
+    const submitted = scenario.posted.find(
+      (call) => call.method === 'POST' && call.url.includes('/words'),
+    )
+    expect(submitted?.body).toEqual({ wordIds: [WORD_ONE_ID] })
+    expect(wrapper.findAll('[data-testid="vocabulary-custom-book-picker"]')).toHaveLength(0)
+  })
+
+  it('详情抽屉展示书内单词，并可以逐个移除', async () => {
+    const scenario = setupCustomFetch()
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.findAll('[data-testid="vocabulary-book-detail"]')[1].trigger('click')
+    await flushPromises()
+    const list = wrapper.get('[data-testid="vocabulary-custom-book-word-list"]')
+    expect(list.text()).toContain('abandon')
+
+    await wrapper.get('[data-testid="vocabulary-custom-book-word-remove"]').trigger('click')
+    await flushPromises()
+    expect(scenario.posted.at(-1)).toMatchObject({
+      method: 'DELETE',
+      url: expect.stringContaining(WORD_ONE_ID),
     })
   })
 })

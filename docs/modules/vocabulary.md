@@ -1,8 +1,8 @@
 # 词汇模块（vocabulary）设计与业务规则
 
 > 状态：有效（以代码与迁移为准）
-> 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/vocabulary/**`、`resources/mappers/vocabulary/VocabularyMapper.xml`、`db/migration/V16…V36`、`contracts/openapi/platform.yaml`
-> 最后核对：2026-12-26（V36）
+> 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/vocabulary/**`、`resources/mappers/vocabulary/VocabularyMapper.xml`、`db/migration/V16…V37`、`contracts/openapi/platform.yaml`
+> 最后核对：2026-12-26（V37，T71 自建词书上线）
 
 ## 1. 边界
 
@@ -16,7 +16,7 @@
 | 表 | 关键列 | 唯一/约束 | 说明 |
 |---|---|---|---|
 | `vocab_words` | `id`、`spelling`、`phonetic`、`meaning_cn`、`part_of_speech`、`cefr`、`audio_url`、`example_*` | `spelling` 唯一 | 5040 词（`ielts-ecdict` 书） |
-| `vocab_books` | `id`、`slug`、`name`、`level`、`exam_type`(V36)、`built_in`、`owner_user_id`(V36)、`sort_order`、`description` | `slug` 唯一 | 5 本预设书；`owner_user_id IS NULL` = 预设 |
+| `vocab_books` | `id`、`slug`、`name`、`level`、`exam_type`(V36)、`built_in`、`owner_user_id`(V36)、`sort_order`、`description` | `slug` 唯一；`(owner_user_id, name)` 唯一(V37) | 5 本预设书（`owner_user_id IS NULL`）＋学员自建书（`owner_user_id = me`）；MySQL 允许多行 NULL，预设书之间不受该唯一键约束 |
 | `vocab_book_words` | `book_id`、`word_id`、`seq` | `(book_id, word_id)` 唯一 | 多对多：一词可属多书 |
 | `vocab_settings` | `user_id`、`book_id`、`new_per_day`、`review_per_day`(V36)、`target_retention`、`study_scope`(V36)、`listen_enabled`、`spelling_enabled`、`selected_at`(V36) | `(user_id, book_id)` 主键 | **每书一份计划**；有行 = 已选该书 |
 | `vocab_reviews` | `user_id`、`word_id`、`state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at` | `(user_id, word_id)` 唯一 | FSRS 状态，**唯一学习进度源** |
@@ -38,6 +38,8 @@
 8. **已掌握唯一口径**：`VocabularyMastery.STABILITY_DAYS = 21.0`（稳定度 ≥ 21 天）。SQL 里不得再写字面量。
 9. **删书/取消选择不毁历史**：管理员删书、学员取消选择，都只删 `vocab_settings` 行，`vocab_reviews` / `vocab_answer_logs` 保留。
 10. **数据归属**：所有查询以 JWT 的 `user_id` 为唯一过滤条件；管理端词书可见性 `owner_user_id IS NULL OR owner_user_id = me`。
+11. **自建词书是私有资产**（T71）：`POST/PATCH/DELETE /vocabulary/custom-books*` 全部 `hasRole('STUDENT')`；`requireOwnedBook` 要求 `!built_in && owner_user_id = me`，否则 404 `VOCABULARY_CUSTOM_BOOK_NOT_FOUND`（不区分「不存在」与「不是你的」，避免探测他人书 id）。上限 20 本（409 `..._LIMIT`）、书名 ≤40 字符且同一 owner 下唯一（409 `..._NAME_TAKEN`，DB 唯一键兜底并发）、单次加词 ≤200（400 `..._INVALID`）。删书连带删 `vocab_settings` 行与 `vocab_book_words`（FK CASCADE），**不动** `vocab_reviews` / `vocab_answer_logs`。
+12. **加词只取平台词库真实 wordId**：`insertBookWord` 用 `INSERT IGNORE` + `seq = MAX(seq)+1`，无效 id 静默剔除，全部无效才 400；移词幂等。
 
 ## 4. 边界条件 A–H ↔ 实现对照
 
@@ -68,17 +70,26 @@
 | GET | `/vocabulary/library` | 词库检索（标签/CEFR/关键词/分页） |
 | GET | `/vocabulary/notebook` | 生词本/错词本 |
 | GET/POST/DELETE | `/vocabulary/favorites`、`/folders` | 收藏与文件夹 |
+| POST | `/vocabulary/custom-books` | 建自建词书（T71） |
+| PATCH | `/vocabulary/custom-books/{bookId}` | 改自建书（书名/简介/难度/考试类型，未传字段不改） |
+| DELETE | `/vocabulary/custom-books/{bookId}` | 删自建书（连带清计划行） |
+| GET | `/vocabulary/custom-books/{bookId}/words?keyword=&limit=` | 书内词表（按 seq 升序，上限 200） |
+| POST | `/vocabulary/custom-books/{bookId}/words` | 批量加词（≤200 个 wordId） |
+| DELETE | `/vocabulary/custom-books/{bookId}/words/{wordId}` | 移出一个词（幂等） |
+
+以上 6 个写/读操作统一返回**最新词书目录**（`editable` 标出「这本是我能改的」），前端直接替换整页数据，避免本地合并出偏差。`editable = !built_in && owner_user_id = me`（`VocabularyCatalogItemDto`）。
 
 已弃用（`deprecated: true`）：`GET /vocabulary/today`、`POST /vocabulary/{wordId}/review`、`GET /vocabulary/progress` —— 均读/写旧表 `vocab_progress`，见 T79。
 
 ## 6. 测试证据
 
-- 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`、`AdminVocabularyBookServiceTest`（合计含在 597 例中）。
-- 前端：`VocabularyBooksView.spec.ts`、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 328 例中）。
-- 端到端：`scripts/e2e/vocabulary-books.ps1`（43 项断言，A–H + 隔离 + 计划 + 筛选 + 删书清理）。
+- 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`（20 例，含 T71 越权/重名）、`VocabularyCustomBookServiceTest`（11 例）、`VocabularyMapperXmlBindingTest`（3 例，钉住词表查询必须走 UuidTypeHandler，防 500 回归）、`AdminVocabularyBookServiceTest`（合计含在 609+ 例中）。
+- 前端：`VocabularyBooksView.spec.ts`（19 例，含 T71 5 例）、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 333 例中）。
+- 端到端：`scripts/e2e/vocabulary-books.ps1`（**67 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项）。
 
 ## 7. 已知限制
 
-- 学员不能自建词书（T71）；取消选择会删计划行、重选回落默认（T72）。
+- 自建词书**私有**（别人目录里不出现、接口 404），暂不支持共享/导出；上限 20 本（T71 产品语义待确认是否放开）。
+- 取消选择会删计划行、重选回落默认（T72）。
 - 旧 `vocab_progress` 表与三个旧端点仍在（T79），`vocab_progress` 已 0 行。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

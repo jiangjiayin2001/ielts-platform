@@ -4561,6 +4561,398 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/vocabulary/custom-books:
+    post:
+      tags:
+        - Vocabulary
+      operationId: createVocabularyCustomBook
+      summary: Create a learner-owned word book
+      description: >-
+        Creates an empty book owned by the caller (owner_user_id = caller, built_in = 0) and
+        returns the refreshed catalogue so the page can render it without a second read. The name
+        is required (1–40 characters) and unique per learner, compared case-insensitively: a
+        duplicate returns 409 VOCABULARY_CUSTOM_BOOK_NAME_TAKEN. A learner may own at most 20
+        books; the 21st returns 409 VOCABULARY_CUSTOM_BOOK_LIMIT. Invalid fields return 400
+        VOCABULARY_CUSTOM_BOOK_INVALID with the offending field in details. The book starts empty
+        (no words, not selected); add words with POST /custom-books/{bookId}/words and start
+        studying by selecting it through PUT /books. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyCustomBookRequest'
+            example:
+              name: 我的冲刺词书
+              description: 只收真题里反复出现的词
+              level: B2
+      responses:
+        '200':
+          description: The refreshed word-book catalogue containing the new book.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Duplicate book name for this learner, or the 20-book limit is reached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicateName:
+                  value:
+                    error:
+                      code: VOCABULARY_CUSTOM_BOOK_NAME_TAKEN
+                      message: 你已经有一本同名词书了，换个名字。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+                limitReached:
+                  value:
+                    error:
+                      code: VOCABULARY_CUSTOM_BOOK_LIMIT
+                      message: 自建词书最多 20 本，先删掉用不上的再建。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/custom-books/{bookId}:
+    patch:
+      tags:
+        - Vocabulary
+      operationId: updateVocabularyCustomBook
+      summary: Rename or re-describe a learner-owned word book
+      description: >-
+        Updates name, description, level and examType of a book the caller created. Absent fields
+        keep their stored value; an empty string clears a nullable field. Books the caller does not
+        own (preset books and administrator books, or another learner's book) return 404
+        VOCABULARY_CUSTOM_BOOK_NOT_FOUND without revealing whether the book exists. A duplicate
+        name returns 409 VOCABULARY_CUSTOM_BOOK_NAME_TAKEN. Returns the refreshed catalogue.
+        Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyCustomBookRequest'
+            example:
+              name: 我的高频词书
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The book does not exist or was not created by this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+                  message: 这本词书不存在，或不是你自建的。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: Duplicate book name for this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NAME_TAKEN
+                  message: 你已经有一本同名词书了，换个名字。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Vocabulary
+      operationId: deleteVocabularyCustomBook
+      summary: Delete a learner-owned word book
+      description: >-
+        Deletes a book the caller created. The learner's plan row for that book is removed first
+        (vocab_settings has no foreign key on book_id) and the book-to-word links are removed by
+        the ON DELETE CASCADE foreign key; vocab_reviews history is never touched and preset books
+        cannot be deleted this way. Books the caller does not own return 404
+        VOCABULARY_CUSTOM_BOOK_NOT_FOUND. Returns the refreshed catalogue. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The book does not exist or was not created by this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+                  message: 这本词书不存在，或不是你自建的。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/custom-books/{bookId}/words:
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyCustomBookWords
+      summary: List the words inside a learner-owned word book
+      description: >-
+        Returns the words of a book the caller created, ordered by the position they were added in
+        (vocab_book_words.seq). keyword filters by spelling (case-insensitive substring) and limit
+        is clamped to 1–200 (default 200). total is the real size of the book, so the client can
+        tell whether more words exist than were returned. Books the caller does not own return 404
+        VOCABULARY_CUSTOM_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 60
+          description: Case-insensitive substring match on the word spelling.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 200
+      responses:
+        '200':
+          description: The words inside the book plus the real book size.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyCustomBookWordsEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The book does not exist or was not created by this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+                  message: 这本词书不存在，或不是你自建的。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Vocabulary
+      operationId: addVocabularyCustomBookWords
+      summary: Add words from the platform dictionary to a learner-owned book
+      description: >-
+        Adds up to 200 words per call to a book the caller created. Ids that are not present in
+        vocab_words are skipped silently (read totalWords in the response for the real result) and
+        words already in the book are ignored, so the call is idempotent. When every submitted id
+        is unknown, or the list is empty, the call returns 400
+        VOCABULARY_CUSTOM_BOOK_INVALID on field wordIds. Books the caller does not own return 404
+        VOCABULARY_CUSTOM_BOOK_NOT_FOUND. Returns the refreshed catalogue. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyCustomBookWordsRequest'
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The book does not exist or was not created by this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+                  message: 这本词书不存在，或不是你自建的。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vocabulary/custom-books/{bookId}/words/{wordId}:
+    delete:
+      tags:
+        - Vocabulary
+      operationId: removeVocabularyCustomBookWord
+      summary: Remove one word from a learner-owned book
+      description: >-
+        Removes one word from a book the caller created. Removing a word that is not in the book
+        succeeds (idempotent). Books the caller does not own return 404
+        VOCABULARY_CUSTOM_BOOK_NOT_FOUND. Returns the refreshed catalogue. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: wordId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The book does not exist or was not created by this learner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+                  message: 这本词书不存在，或不是你自建的。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/vocabulary/study/queue:
     get:
       tags:
@@ -7556,6 +7948,10 @@ components:
         - VOCABULARY_FOLDER_NOT_FOUND
         - VOCABULARY_FOLDER_NAME_TAKEN
         - VOCABULARY_FOLDER_NAME_INVALID
+        - VOCABULARY_CUSTOM_BOOK_NOT_FOUND
+        - VOCABULARY_CUSTOM_BOOK_NAME_TAKEN
+        - VOCABULARY_CUSTOM_BOOK_INVALID
+        - VOCABULARY_CUSTOM_BOOK_LIMIT
         - ADMIN_VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_EXISTS
         - ADMIN_VOCAB_TAG_NOT_FOUND
@@ -11257,6 +11653,90 @@ components:
             - type: string
               enum: [ALL, UNLEARNED, FAVORITES]
             - type: 'null'
+        editable:
+          type: boolean
+          description: >-
+            True only for a book this learner created (owner_user_id = caller and built_in = 0);
+            preset catalogue books and administrator books are never editable by a learner.
+
+    VocabularyCustomBookRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Book name, unique per learner (case-insensitive). Required on create.
+        description:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        level:
+          oneOf:
+            - type: string
+              maxLength: 24
+            - type: 'null'
+        examType:
+          type: string
+          enum: [IELTS, TOEFL, GRE, CET4, CET6]
+          description: Defaults to IELTS on create; omitted on patch keeps the stored value.
+
+    VocabularyCustomBookWordsRequest:
+      type: object
+      additionalProperties: false
+      required: [wordIds]
+      properties:
+        wordIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Uuid'
+          description: >-
+            Words to add to the learner-created book. Ids that do not exist in vocab_words are
+            skipped; a request where every id is unknown returns 400 VOCABULARY_CUSTOM_BOOK_INVALID.
+
+    VocabularyCustomBookWordItem:
+      type: object
+      additionalProperties: false
+      required: [wordId, word, partOfSpeech, meaningCn]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+        partOfSpeech:
+          oneOf:
+            - type: string
+            - type: 'null'
+        meaningCn:
+          type: string
+
+    VocabularyCustomBookWordsData:
+      type: object
+      additionalProperties: false
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyCustomBookWordItem'
+        total:
+          type: integer
+          minimum: 0
+          description: Real number of words in the book, even when items is truncated by limit.
+
+    VocabularyCustomBookWordsEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyCustomBookWordsData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
 
     VocabularyBookSelectionRequest:
       type: object

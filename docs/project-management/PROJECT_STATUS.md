@@ -11,12 +11,12 @@
 | 仓库根 | `E:\桌面\雅思平台项目\ielts-platform` | `git rev-parse --show-toplevel` |
 | 分支 | `feat/m1-2-practice-backend` | `git branch --show-current` |
 | 里程碑 | M1 身份与管理员（完成）、M2 学习核心（词汇/练习/仪表盘基本完成）、M3 AI 批改（仅规则引擎，无 AI/异步） | 见 `TASK_REGISTRY.md` |
-| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V36**，**25 张表**（其中 vocab_* **11 张**） | `flyway_schema_history` / `information_schema` |
+| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V37**，**25 张表**（其中 vocab_* **11 张**） | `flyway_schema_history` / `information_schema` |
 | 后端 | Spring Boot **4.2.0** / Java **21** / MyBatis 4.1.0，模块 `business-api`(8081) + `api-gateway`(8080) | `pom.xml` |
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，仅健康检查与骨架，无业务接口 | `pyproject.toml` + `src` 8 个 py |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-70`、`ielts-business-api:m0-46`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-71`、`ielts-business-api:m0-48`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-9`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
 
@@ -24,11 +24,11 @@
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `services\java\mvnw.cmd -o -B test` | **597 例 / 0 失败 / 0 error**，63 份 surefire 报告 |
-| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 328 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
+| 后端测试 | `services\java\mvnw.cmd -o -B test` | **609 例 / 0 失败 / 0 error**（business-api 590 + api-gateway 19），62 + 3 份 surefire 报告 |
+| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 333 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest **13 通过** |
-| 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **43 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书） |
+| 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
 | 全量门禁 | `corepack pnpm ci:check` | **exit 0**，四段（web / Java / Python / OpenAPI）依次 PASS |
@@ -39,7 +39,7 @@
 
 - 认证：注册/登录/刷新/登出/`/me`，JWT + refresh token 轮换，密码规则 8–20。
 - 管理员：学员列表（脱敏、分页、导出限额）、详情、启停、审计；题库与试卷 CRUD、上下架；词书/标签/单词 CRUD；运营事件查询。
-- 词汇：词书选择门禁（`/entry` 四态）、多选/取消、每书学习计划、新词/复习/错词/已掌握四类任务、FSRS 复习调度、听音/拼写/语境填词/闪卡四种题型、生词本与收藏夹、词库检索、学习统计（按书隔离）、洞察报告。
+- 词汇：词书选择门禁（`/entry` 四态）、多选/取消、每书学习计划、学员自建词书（T71）、新词/复习/错词/已掌握四类任务、FSRS 复习调度、听音/拼写/语境填词/闪卡四种题型、生词本与收藏夹、词库检索、学习统计（按书隔离）、洞察报告。
 - 练习：题库、开练、交卷、判分、历史、错题、机考外壳（计时、字号、帮助）。
 - 写作：提交、规则引擎评分、报告查看（无 AI 模型调用）。
 - 仪表盘：目标、今日任务、统计卡（今日词汇数与 word 流水一致，见 `TASK_REGISTRY.md` T80）。
@@ -51,7 +51,7 @@
 | AI 写作批改 | 只有规则引擎，没有模型调用；`docs/03` 里的 Outbox→RocketMQ→Worker 链**不存在** |
 | 消息队列 / 对象存储 / 可观测性 | 无 RocketMQ、无 OSS、无 OpenTelemetry 接入；文件存本地 `uploads` 卷 |
 | 生产部署 | 只有 `compose` 与 kind + helm；`docs/08-ALIYUN-DEPLOYMENT.md` 是规划，未实施 |
-| 学员自建词书 | 表字段 `owner_user_id` 已留，无创建/编辑接口（T71） |
+| 学员自建词书 | T71 已上线：建/改名/删/加词/移词/词表，私有隔离，最多 20 本；暂不支持共享给他人（见 `docs/modules/vocabulary.md`） |
 | 旧词汇 SRS | `/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress` 读旧表 `vocab_progress`（0 行），已在契约标 deprecated（T79） |
 | Python 服务 | 只有健康检查与指标路由，业务侧不调用；`check:python` 已全绿，但没有业务用例可跑 |
 | gateway / ai-service 镜像 | tag 数字仍是 `m0-9`，但**内容与各自代码最新提交一致**：ai-service 源码最后改动 2026-12-05 = 镜像创建日；api-gateway 最后改动 2026-12-24 = 镜像创建日。属命名不统一，不是内容落后（T83 已按此结论关闭） |

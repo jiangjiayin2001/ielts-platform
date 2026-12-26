@@ -3,6 +3,9 @@ package com.ielts.platform.business.vocabulary.api;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyCatalogItemDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyCustomBookRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularyCustomBookWordsDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyCustomBookWordsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyEntryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
@@ -26,6 +29,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyTagListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyTodayDataDto;
 import com.ielts.platform.business.vocabulary.service.VocabularyCatalogService;
+import com.ielts.platform.business.vocabulary.service.VocabularyCustomBookService;
 import com.ielts.platform.business.vocabulary.service.VocabularyService;
 import com.ielts.platform.business.vocabulary.service.VocabularyStudyService;
 import com.ielts.platform.business.web.ApiResponse;
@@ -55,15 +59,18 @@ public class VocabularyController {
     private final VocabularyService vocabularyService;
     private final VocabularyStudyService vocabularyStudyService;
     private final VocabularyCatalogService vocabularyCatalogService;
+    private final VocabularyCustomBookService vocabularyCustomBookService;
 
     public VocabularyController(
             VocabularyService vocabularyService,
             VocabularyStudyService vocabularyStudyService,
-            VocabularyCatalogService vocabularyCatalogService
+            VocabularyCatalogService vocabularyCatalogService,
+            VocabularyCustomBookService vocabularyCustomBookService
     ) {
         this.vocabularyService = vocabularyService;
         this.vocabularyStudyService = vocabularyStudyService;
         this.vocabularyCatalogService = vocabularyCatalogService;
+        this.vocabularyCustomBookService = vocabularyCustomBookService;
     }
 
     @GetMapping("/today")
@@ -320,5 +327,72 @@ public class VocabularyController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(vocabularyCatalogService.removeBook(bookId)));
+    }
+
+    // ---- 学员自建词书（T71）：从平台词库挑词，组装成自己的词书。 ----
+
+    /** 建一本自建词书；返回最新目录，前端直接替换整页数据。 */
+    @PostMapping("/custom-books")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> createCustomBook(
+            @RequestBody VocabularyCustomBookRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.createBook(request)));
+    }
+
+    /** 改自建词书的书名/简介/难度/考试类型；不是自己建的书返回 404。 */
+    @PatchMapping("/custom-books/{bookId}")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> updateCustomBook(
+            @PathVariable("bookId") String bookId,
+            @RequestBody VocabularyCustomBookRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.updateBook(bookId, request)));
+    }
+
+    /** 删自建词书（连带清理计划行；平台词书与学习流水不受影响）。 */
+    @DeleteMapping("/custom-books/{bookId}")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> deleteCustomBook(
+            @PathVariable("bookId") String bookId
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.deleteBook(bookId)));
+    }
+
+    /** 书内单词列表：按加入顺序分页浏览，供「我的词书」抽屉展示与移词。 */
+    @GetMapping("/custom-books/{bookId}/words")
+    public ResponseEntity<ApiResponse<VocabularyCustomBookWordsDto>> listCustomBookWords(
+            @PathVariable("bookId") String bookId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "limit", required = false) Integer limit
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.listWords(bookId, keyword, limit)));
+    }
+
+    /** 往自建词书里批量加词（最多 200 个/次；重复与无效 id 忽略）。 */
+    @PostMapping("/custom-books/{bookId}/words")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> addCustomBookWords(
+            @PathVariable("bookId") String bookId,
+            @RequestBody VocabularyCustomBookWordsRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.addWords(bookId, request)));
+    }
+
+    /** 从自建词书里移出一个词（幂等）。 */
+    @DeleteMapping("/custom-books/{bookId}/words/{wordId}")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> removeCustomBookWord(
+            @PathVariable("bookId") String bookId,
+            @PathVariable("wordId") String wordId
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCustomBookService.removeWord(bookId, wordId)));
     }
 }

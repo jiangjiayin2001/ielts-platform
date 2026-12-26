@@ -91,4 +91,5 @@ docs/
 | 2026-12-24 | 根目录 `README.md` 重写（状态、能力、门禁、文档地图按现状重排）；删除过期的 `CODEX.md`（有效约束并入 `AGENTS.md`）与 `prompts/` 早期派单提示词；清理 `tmp/` 构建垃圾与 `milestones` 下的执行日志 |
 | 2026-12-25 | 删除 `milestones/README.md`（2026-12-23 的计划快照，其中的"当前架构/当前状态"与代码矛盾，现状以本页与 `backlog/board.md` 为准）；`collab/02-派单模板.md`、`collab/04-踩坑与命令.md` 并入 `collab/05-协作流程手册.md` 附录 A/B |
 | 2026-12-26 | 治理收尾：重建 `m0-46`/`m0-70` 并同步四处 tag；删死组件 `AdminPaperFormDialog.vue`；新增 `DashboardMapperVocabMetricTest`；新增 `adr/0008-retire-legacy-vocab-srs.md`（T79 退役方案，待确认） |
+| 2026-12-26 | T71 学员自建词书上线：`V37` 唯一键 + 6 个 `/vocabulary/custom-books*` 端点 + 契约 5 path/5 schema + 前端新建/改名/删除/加词/词表；e2e 扩到 67 项；镜像 `m0-48`/`m0-71`；详见 `project-governance/deliveries/2026-12-26-t71-custom-books.md` |
 | 2026-12-26 | 治理轮：新增 `architecture/`、`standards/`、`modules/`、`project-management/`、`project-governance/`、`archive/`；`11-ROADMAP.md` 迁至 `project-management/ROADMAP.md`（原路径留占位）；建立 `SOURCE_OF_TRUTH.md`、`FILE_NAMING.md`、`DOCUMENTATION_STANDARDS.md`、`PROJECT_STATUS.md`、`TASK_REGISTRY.md`；审计报告见 `project-governance/AUDIT-2026-12-26.md` |

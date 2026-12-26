@@ -6,13 +6,23 @@ import { ApiClientError } from '../api/http'
 import type {
   VocabularyBookCatalogData,
   VocabularyCatalogItem,
+  VocabularyCustomBookWordItem,
+  VocabularyExamType,
+  VocabularyLibraryItem,
   VocabularySettings,
   VocabularyStudyScope,
 } from '../api/types'
 import {
+  addVocabularyCustomBookWords,
+  createVocabularyCustomBook,
+  deleteVocabularyCustomBook,
   getVocabularyBooks,
+  getVocabularyCustomBookWords,
+  getVocabularyLibrary,
+  removeVocabularyCustomBookWord,
   selectVocabularyBooks,
   updateVocabularyBookPlan,
+  updateVocabularyCustomBook,
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
@@ -68,9 +78,40 @@ const planForm = ref<Required<VocabularySettings>>({
 })
 const newPerDayChoice = ref('15')
 
+/** 自建词书（T71）：新建/改名共用同一个表单弹窗，book 为 null 表示新建。 */
+const customFormOpen = ref(false)
+const customFormBook = ref<VocabularyCatalogItem | null>(null)
+const customSaving = ref(false)
+const customError = ref('')
+const customForm = ref<{
+  name: string
+  description: string
+  level: string
+  examType: VocabularyExamType
+}>({
+  name: '',
+  description: '',
+  level: '',
+  examType: 'IELTS',
+})
+
+/** 加词弹窗：从平台词库搜词，勾选后批量加进自建词书。 */
+const pickerOpen = ref(false)
+const pickerBook = ref<VocabularyCatalogItem | null>(null)
+const pickerKeyword = ref('')
+const pickerLoading = ref(false)
+const pickerSaving = ref(false)
+const pickerError = ref('')
+const pickerResults = ref<VocabularyLibraryItem[]>([])
+const pickerSelected = ref<string[]>([])
+
+/** 详情抽屉里的书内词表（仅自建书加载）。 */
+const detailWords = ref<VocabularyCustomBookWordItem[]>([])
+const detailWordsLoading = ref(false)
+const detailWordsError = ref('')
+
 /** 从学习页被踢过来时说明原因（情况 A：没有选词书）。 */
 const redirectedForNoBook = computed(() => route.query.reason === 'no-book')
-
 const selectedCount = computed(() => selectedBookIds.value.length)
 const canStart = computed(() => selectedCount.value > 0)
 const presetCount = computed(() => books.value.filter((book) => book.preset).length)
@@ -140,6 +181,34 @@ async function toggleBook(book: VocabularyCatalogItem): Promise<void> {
 
 function openDetail(book: VocabularyCatalogItem): void {
   detailBook.value = book
+  detailWords.value = []
+  detailWordsError.value = ''
+  if (book.editable) void loadDetailWords(book)
+}
+
+async function loadDetailWords(book: VocabularyCatalogItem): Promise<void> {
+  detailWordsLoading.value = true
+  detailWordsError.value = ''
+  try {
+    const data = await getVocabularyCustomBookWords(book.bookId)
+    // 抽屉可能已经被关掉/换成别的书，回填前确认还是同一本。
+    if (detailBook.value?.bookId === book.bookId) detailWords.value = data.items
+  } catch (error) {
+    detailWordsError.value = toErrorMessage(error)
+  } finally {
+    detailWordsLoading.value = false
+  }
+}
+
+async function removeDetailWord(wordId: string): Promise<void> {
+  const book = detailBook.value
+  if (!book) return
+  try {
+    applyCatalog(await removeVocabularyCustomBookWord(book.bookId, wordId))
+    detailWords.value = detailWords.value.filter((item) => item.wordId !== wordId)
+  } catch (error) {
+    detailWordsError.value = toErrorMessage(error)
+  }
 }
 
 function closeDetail(): void {
@@ -218,6 +287,135 @@ function startLearning(): void {
   void router.push(ROUTES.STUDENT_VOCABULARY)
 }
 
+// ---- 学员自建词书（T71）：建/改/删 + 从词库加词/移词 ----
+
+function openCustomCreate(): void {
+  customFormBook.value = null
+  customForm.value = { name: '', description: '', level: '', examType: 'IELTS' }
+  customError.value = ''
+  customFormOpen.value = true
+}
+
+function openCustomRename(book: VocabularyCatalogItem): void {
+  customFormBook.value = book
+  customForm.value = {
+    name: book.name,
+    description: book.description ?? '',
+    level: book.level ?? '',
+    examType: book.examType,
+  }
+  customError.value = ''
+  customFormOpen.value = true
+}
+
+function closeCustomForm(): void {
+  if (customSaving.value) return
+  customFormOpen.value = false
+}
+
+async function saveCustomBook(): Promise<void> {
+  const name = customForm.value.name.trim()
+  if (!name) {
+    customError.value = '词书名不能为空'
+    return
+  }
+  customSaving.value = true
+  customError.value = ''
+  try {
+    const body = {
+      name,
+      description: customForm.value.description.trim(),
+      level: customForm.value.level.trim(),
+      examType: customForm.value.examType,
+    }
+    const editing = customFormBook.value
+    const data = editing
+      ? await updateVocabularyCustomBook(editing.bookId, body)
+      : await createVocabularyCustomBook(body)
+    applyCatalog(data)
+    customFormOpen.value = false
+  } catch (error) {
+    customError.value = toErrorMessage(error)
+  } finally {
+    customSaving.value = false
+  }
+}
+
+async function deleteCustomBook(book: VocabularyCatalogItem): Promise<void> {
+  if (busyBookId.value) return
+  const confirmed = window.confirm(
+    `删除自建词书「${book.name}」？书里的词只是从词库挑出来的引用，平台词库不受影响；这本的学习记录会保留。`,
+  )
+  if (!confirmed) return
+  busyBookId.value = book.bookId
+  actionError.value = ''
+  try {
+    applyCatalog(await deleteVocabularyCustomBook(book.bookId))
+    if (detailBook.value?.bookId === book.bookId) detailBook.value = null
+  } catch (error) {
+    actionError.value = toErrorMessage(error)
+    await load()
+  } finally {
+    busyBookId.value = ''
+  }
+}
+
+function openWordPicker(book: VocabularyCatalogItem): void {
+  pickerBook.value = book
+  pickerKeyword.value = ''
+  pickerResults.value = []
+  pickerSelected.value = []
+  pickerError.value = ''
+  pickerOpen.value = true
+  void searchPickerWords()
+}
+
+function closeWordPicker(): void {
+  if (pickerSaving.value) return
+  pickerOpen.value = false
+}
+
+async function searchPickerWords(): Promise<void> {
+  pickerLoading.value = true
+  pickerError.value = ''
+  try {
+    const data = await getVocabularyLibrary({
+      keyword: pickerKeyword.value.trim(),
+      page: 0,
+      size: 20,
+    })
+    pickerResults.value = data.items ?? []
+  } catch (error) {
+    pickerError.value = toErrorMessage(error)
+  } finally {
+    pickerLoading.value = false
+  }
+}
+
+function togglePickerWord(wordId: string): void {
+  pickerSelected.value = pickerSelected.value.includes(wordId)
+    ? pickerSelected.value.filter((id) => id !== wordId)
+    : [...pickerSelected.value, wordId]
+}
+
+async function submitPickerWords(): Promise<void> {
+  const book = pickerBook.value
+  if (!book || pickerSelected.value.length === 0) {
+    pickerError.value = '先勾选要加入的单词'
+    return
+  }
+  pickerSaving.value = true
+  pickerError.value = ''
+  try {
+    applyCatalog(await addVocabularyCustomBookWords(book.bookId, pickerSelected.value))
+    pickerOpen.value = false
+  } catch (error) {
+    pickerError.value = toErrorMessage(error)
+  } finally {
+    pickerSaving.value = false
+  }
+}
+
 function search(): void {
   void load()
 }
@@ -244,6 +442,14 @@ onMounted(() => {
         </p>
       </div>
       <div class="books-header__actions">
+        <button
+          type="button"
+          class="books-link-button books-link-button--primary"
+          data-testid="vocabulary-custom-book-create"
+          @click="openCustomCreate"
+        >
+          新建我的词书
+        </button>
         <RouterLink
           class="books-header__link"
           :to="ROUTES.STUDENT_VOCABULARY_REPORT"
@@ -421,6 +627,32 @@ onMounted(() => {
             >
               学习计划
             </button>
+            <template v-if="book.editable">
+              <button
+                type="button"
+                class="books-link-button"
+                data-testid="vocabulary-custom-book-rename"
+                @click="openCustomRename(book)"
+              >
+                改名
+              </button>
+              <button
+                type="button"
+                class="books-link-button"
+                data-testid="vocabulary-custom-book-words"
+                @click="openWordPicker(book)"
+              >
+                添加单词
+              </button>
+              <button
+                type="button"
+                class="books-link-button books-link-button--danger"
+                data-testid="vocabulary-custom-book-delete"
+                @click="deleteCustomBook(book)"
+              >
+                删除
+              </button>
+            </template>
             <AppButton
               type="button"
               :variant="isChecked(book) ? 'secondary' : 'primary'"
@@ -503,6 +735,46 @@ onMounted(() => {
           <p v-if="!isChecked(detailBook)" class="books-drawer__hint">
             这本还没选进学习列表，选上之后才会出现在每日任务里。
           </p>
+
+          <section
+            v-if="detailBook.editable"
+            class="drawer-words"
+            data-testid="vocabulary-custom-book-word-list"
+          >
+            <header class="drawer-words__head">
+              <h3>书内单词（{{ detailBook.totalWords }}）</h3>
+              <button
+                type="button"
+                class="books-link-button"
+                data-testid="vocabulary-custom-book-open-picker"
+                @click="openWordPicker(detailBook)"
+              >
+                添加单词
+              </button>
+            </header>
+            <p v-if="detailWordsLoading" class="drawer-words__status">正在加载单词…</p>
+            <p v-else-if="detailWordsError" class="books-alert" role="alert">
+              {{ detailWordsError }}
+            </p>
+            <p v-else-if="detailWords.length === 0" class="drawer-words__status">
+              还没有单词，先从词库里挑几个加进来。
+            </p>
+            <ul v-else class="drawer-words__list">
+              <li v-for="item in detailWords" :key="item.wordId" class="drawer-words__item">
+                <span class="drawer-words__word">{{ item.word }}</span>
+                <span class="drawer-words__pos">{{ item.partOfSpeech || '' }}</span>
+                <span class="drawer-words__meaning">{{ item.meaningCn }}</span>
+                <button
+                  type="button"
+                  class="books-link-button"
+                  data-testid="vocabulary-custom-book-word-remove"
+                  @click="removeDetailWord(item.wordId)"
+                >
+                  移除
+                </button>
+              </li>
+            </ul>
+          </section>
           <div class="books-drawer__actions">
             <AppButton
               type="button"
@@ -629,6 +901,169 @@ onMounted(() => {
             </AppButton>
           </div>
         </form>
+      </div>
+      <div
+        v-if="customFormOpen"
+        class="books-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vocabulary-custom-book-title"
+        data-testid="vocabulary-custom-book-dialog"
+      >
+        <div class="books-drawer__backdrop" @click="closeCustomForm"></div>
+        <form
+          class="books-drawer__panel"
+          data-testid="vocabulary-custom-book-form"
+          @submit.prevent="saveCustomBook"
+        >
+          <h2 id="vocabulary-custom-book-title" class="books-drawer__title">
+            {{ customFormBook ? '编辑我的词书' : '新建我的词书' }}
+          </h2>
+          <p class="books-drawer__hint">
+            自建词书只是把平台词库里的词挑出来分组，删书不会删词，也不会动平台词库。
+          </p>
+
+          <label class="plan-field">
+            <span>词书名（1–40 字）</span>
+            <input
+              v-model="customForm.name"
+              type="text"
+              maxlength="40"
+              class="plan-input"
+              data-testid="vocabulary-custom-book-name"
+            />
+          </label>
+          <label class="plan-field">
+            <span>简介（可选，最多 200 字）</span>
+            <input
+              v-model="customForm.description"
+              type="text"
+              maxlength="200"
+              class="plan-input"
+              data-testid="vocabulary-custom-book-description"
+            />
+          </label>
+          <label class="plan-field">
+            <span>难度（可选）</span>
+            <input
+              v-model="customForm.level"
+              type="text"
+              maxlength="24"
+              placeholder="如 A2–B1"
+              class="plan-input"
+              data-testid="vocabulary-custom-book-level"
+            />
+          </label>
+          <label class="plan-field">
+            <span>适用考试</span>
+            <select
+              v-model="customForm.examType"
+              class="plan-input"
+              data-testid="vocabulary-custom-book-exam"
+            >
+              <option value="IELTS">IELTS</option>
+            </select>
+          </label>
+
+          <p v-if="customError" class="books-alert" role="alert">{{ customError }}</p>
+
+          <div class="books-drawer__actions">
+            <AppButton
+              type="button"
+              variant="secondary"
+              :disabled="customSaving"
+              @click="closeCustomForm"
+            >
+              取消
+            </AppButton>
+            <AppButton
+              type="submit"
+              :loading="customSaving"
+              data-testid="vocabulary-custom-book-submit"
+            >
+              {{ customFormBook ? '保存' : '创建' }}
+            </AppButton>
+          </div>
+        </form>
+      </div>
+
+      <div
+        v-if="pickerOpen && pickerBook"
+        class="books-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vocabulary-picker-title"
+        data-testid="vocabulary-custom-book-picker"
+      >
+        <div class="books-drawer__backdrop" @click="closeWordPicker"></div>
+        <section class="books-drawer__panel">
+          <h2 id="vocabulary-picker-title" class="books-drawer__title">
+            往「{{ pickerBook.name }}」加词
+          </h2>
+          <p class="books-drawer__hint">
+            从平台词库里搜词，勾选后一次性加入；同一个词重复加会被忽略。
+          </p>
+
+          <form class="books-search" @submit.prevent="searchPickerWords">
+            <input
+              v-model="pickerKeyword"
+              type="search"
+              class="books-search__input"
+              placeholder="搜单词，如 abandon"
+              aria-label="搜索单词"
+              data-testid="vocabulary-custom-book-word-search"
+            />
+            <AppButton
+              type="submit"
+              variant="secondary"
+              class="books-search__submit"
+              data-testid="vocabulary-custom-book-word-search-submit"
+            >
+              搜索
+            </AppButton>
+          </form>
+
+          <p v-if="pickerLoading" class="drawer-words__status">正在搜索…</p>
+          <p v-else-if="pickerError" class="books-alert" role="alert">{{ pickerError }}</p>
+          <p v-else-if="pickerResults.length === 0" class="drawer-words__status">
+            没有匹配的单词，换个拼写试试。
+          </p>
+          <ul v-else class="drawer-words__list">
+            <li v-for="word in pickerResults" :key="word.wordId" class="drawer-words__item">
+              <label class="drawer-words__check">
+                <input
+                  type="checkbox"
+                  :checked="pickerSelected.includes(word.wordId)"
+                  data-testid="vocabulary-custom-book-word-option"
+                  @change="togglePickerWord(word.wordId)"
+                />
+                <span class="drawer-words__word">{{ word.word }}</span>
+              </label>
+              <span class="drawer-words__pos">{{ word.partOfSpeech || '' }}</span>
+              <span class="drawer-words__meaning">{{ word.meaningCn }}</span>
+            </li>
+          </ul>
+
+          <div class="books-drawer__actions">
+            <AppButton
+              type="button"
+              variant="secondary"
+              :disabled="pickerSaving"
+              @click="closeWordPicker"
+            >
+              关闭
+            </AppButton>
+            <AppButton
+              type="button"
+              :loading="pickerSaving"
+              :disabled="pickerSelected.length === 0"
+              data-testid="vocabulary-custom-book-word-submit"
+              @click="submitPickerWords"
+            >
+              加入 {{ pickerSelected.length }} 个词
+            </AppButton>
+          </div>
+        </section>
       </div>
     </Teleport>
   </main>
@@ -786,6 +1221,82 @@ onMounted(() => {
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* 自建词书（T71）：新建入口做成按钮外观，危险操作单独一色，其余沿用文字链。 */
+.books-link-button--primary {
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+}
+
+.books-link-button--danger {
+  color: #b42318;
+}
+
+.drawer-words {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.drawer-words__head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drawer-words__head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.drawer-words__status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.drawer-words__list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.drawer-words__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1.6fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.86rem;
+}
+
+.drawer-words__check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.drawer-words__word {
+  font-weight: 600;
+}
+
+.drawer-words__pos {
+  color: var(--color-text-muted);
+}
+
+.drawer-words__meaning {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .books-grid {

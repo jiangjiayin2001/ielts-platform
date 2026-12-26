@@ -44,7 +44,7 @@ V27 起新链路改为 `vocab_reviews`（每 (user_id, word_id) 一行，FSRS �
 
 ### 步骤 3（数据面，需单独确认）
 
-- 新增 `V37__drop_legacy_vocab_progress.sql`：`DROP TABLE vocab_progress;`
+- 新增 `V38__drop_legacy_vocab_progress.sql`：`DROP TABLE vocab_progress;`（**编号让位说明**：`V37` 已被 T71 自建词书唯一键占用，本任务从 `V38` 起）
 - **执行前必须**：`mysqldump` 全库（现有 `ielts-backup` 目录的做法：`ielts_platform_pre_vNN_YYYYMMDD.sql`）；
 - **不得**修改已有 V1–V36 迁移文件（Flyway checksum 会炸）；
 - 回滚方式：从 dump 恢复该表（历史行本身是空表，风险极低）。
@@ -64,7 +64,7 @@ V27 起新链路改为 `vocab_reviews`（每 (user_id, word_id) 一行，FSRS �
 - [ ] `services\java\mvnw.cmd -o -B test` 全绿（基线 ≥ 597 例）
 - [ ] `scripts\e2e\vocabulary-books.ps1` 43 项全 PASS
 - [ ] `SELECT COUNT(*) FROM vocab_progress` 在执行前留档（当前 0）
-- [ ] 执行前 dump 文件落在 `ielts-backup\`，命名 `ielts_platform_pre_v37_<yyyymmdd>.sql`
+- [ ] 执行前 dump 文件落在 `ielts-backup\`，命名 `ielts_platform_pre_v38_<yyyymmdd>.sql`
 
 ## 5. 关联
 

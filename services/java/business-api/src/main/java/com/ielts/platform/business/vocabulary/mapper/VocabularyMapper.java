@@ -2,6 +2,7 @@ package com.ielts.platform.business.vocabulary.mapper;
 
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyCustomBookWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -439,4 +440,72 @@ public interface VocabularyMapper {
     );
 
     int selectNextTagSortOrder();
+
+    /** 按 id 取整本词书（用于自建书的归属校验）。 */
+    VocabularyBookRow selectBookById(@Param("bookId") String bookId);
+
+    // ---- 学员自建词书（T71）：写操作一律带 owner + built_in = 0 条件，0 行受影响即视为不存在。 ----
+
+    int insertCustomBook(
+            @Param("id") String id,
+            @Param("slug") String slug,
+            @Param("name") String name,
+            @Param("description") String description,
+            @Param("level") String level,
+            @Param("examType") String examType,
+            @Param("source") String source,
+            @Param("sortOrder") int sortOrder,
+            @Param("ownerUserId") String ownerUserId,
+            @Param("now") Instant now
+    );
+
+    int countOwnedBooks(@Param("ownerUserId") String ownerUserId);
+
+    int countOwnedBookName(
+            @Param("ownerUserId") String ownerUserId,
+            @Param("name") String name
+    );
+
+    int selectNextBookSortOrder();
+
+    int updateCustomBook(
+            @Param("bookId") String bookId,
+            @Param("ownerUserId") String ownerUserId,
+            @Param("name") String name,
+            @Param("description") String description,
+            @Param("level") String level,
+            @Param("examType") String examType,
+            @Param("now") Instant now
+    );
+
+    int deleteSettingsForBook(@Param("bookId") String bookId);
+
+    int deleteCustomBook(
+            @Param("bookId") String bookId,
+            @Param("ownerUserId") String ownerUserId
+    );
+
+    int insertBookWord(
+            @Param("bookId") String bookId,
+            @Param("wordId") String wordId,
+            @Param("seq") int seq,
+            @Param("now") Instant now
+    );
+
+    int deleteBookWord(
+            @Param("bookId") String bookId,
+            @Param("wordId") String wordId
+    );
+
+    int countWordsInBook(@Param("bookId") String bookId);
+
+    int selectMaxBookWordSeq(@Param("bookId") String bookId);
+
+    List<String> selectExistingWordIds(@Param("wordIds") List<String> wordIds);
+
+    List<VocabularyCustomBookWordRow> selectCustomBookWords(
+            @Param("bookId") String bookId,
+            @Param("keyword") String keyword,
+            @Param("limit") int limit
+    );
 }

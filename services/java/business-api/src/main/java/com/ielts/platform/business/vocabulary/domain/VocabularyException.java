@@ -111,6 +111,35 @@ public final class VocabularyException extends RuntimeException {
                 List.of(new ApiError.FieldViolation("name", VocabularyErrorCodes.MESSAGE_FOLDER_NAME_INVALID)));
     }
 
+    /** 学员自建词书：不是自己建的书（或已被删除），与「不存在」共用 404，避免泄露他人书单。 */
+    public static VocabularyException customBookNotFound() {
+        return new VocabularyException(HttpStatus.NOT_FOUND,
+                VocabularyErrorCodes.CUSTOM_BOOK_NOT_FOUND,
+                VocabularyErrorCodes.MESSAGE_CUSTOM_BOOK_NOT_FOUND, List.of());
+    }
+
+    /** 学员自建词书：同一学员不允许两本同名书（数据库唯一键兜底）。 */
+    public static VocabularyException customBookNameTaken() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.CUSTOM_BOOK_NAME_TAKEN,
+                VocabularyErrorCodes.MESSAGE_CUSTOM_BOOK_NAME_TAKEN, List.of());
+    }
+
+    /** 学员自建词书字段非法：带字段名，前端可直接定位输入框。 */
+    public static VocabularyException customBookInvalid(String field, String message) {
+        return new VocabularyException(HttpStatus.BAD_REQUEST,
+                VocabularyErrorCodes.CUSTOM_BOOK_INVALID,
+                message,
+                List.of(new ApiError.FieldViolation(field, message)));
+    }
+
+    /** 学员自建词书数量达到上限。 */
+    public static VocabularyException customBookLimit() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.CUSTOM_BOOK_LIMIT,
+                VocabularyErrorCodes.MESSAGE_CUSTOM_BOOK_LIMIT, List.of());
+    }
+
     public HttpStatus status() {
         return status;
     }

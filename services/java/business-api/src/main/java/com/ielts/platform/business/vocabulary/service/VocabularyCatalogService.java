@@ -289,6 +289,14 @@ public class VocabularyCatalogService {
         return name;
     }
 
+    /**
+     * 供自建词书服务（T71）在写操作后返回最新目录：与 {@code GET /vocabulary/books} 同口径，
+     * 但在同一事务里读，能看到刚插入/刚删除的行。
+     */
+    public VocabularyCatalogItemDto.Data catalogFor(UUID userId) {
+        return catalogOf(userId, null, null);
+    }
+
     private VocabularyCatalogItemDto.Data catalogOf(
             UUID userId, String rawExamType, String rawKeyword) {
         String examType = trimToNull(rawExamType);
@@ -337,7 +345,8 @@ public class VocabularyCatalogService {
                     plan == null ? null : plan.targetRetention(),
                     plan == null ? null : plan.listenEnabled(),
                     plan == null ? null : plan.spellingEnabled(),
-                    plan == null ? null : plan.studyScope()));
+                    plan == null ? null : plan.studyScope(),
+                    !row.builtIn() && userId.equals(row.ownerUserId())));
         }
         String state = selected.isEmpty() ? STATE_NO_BOOK : STATE_READY;
         return new VocabularyCatalogItemDto.Data(

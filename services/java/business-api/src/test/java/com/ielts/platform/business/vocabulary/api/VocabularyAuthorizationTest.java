@@ -10,6 +10,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyCustomBookWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
@@ -243,8 +244,41 @@ class VocabularyAuthorizationTest {
     }
 
     @Test
-    void adminPatchAndDeleteWordUpdateTheStore() throws Exception {
-        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
+    void customBookEndpointsAreStudentOwnedAndRejectDuplicateNames() throws Exception {
+        String body = "{\"name\":\"我的冲刺词书\",\"description\":\"只收真题高频\",\"level\":\"B2\"}";
+
+        MvcResult created = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/custom-books", STUDENT_ID, UserRole.STUDENT, body))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertNoStore(created);
+        assertThat(fakeVocabulary.countOwnedBooks(STUDENT_ID)).isEqualTo(1);
+
+        MvcResult duplicate = mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/custom-books", STUDENT_ID, UserRole.STUDENT, body))
+                .andExpect(status().isConflict())
+                .andReturn();
+        assertErrorEnvelope(duplicate, VocabularyErrorCodes.CUSTOM_BOOK_NAME_TAKEN, 409);
+
+        // 管理员角色没有学员词汇端点权限，自建书同理。
+        mockMvc.perform(authenticatedPost(
+                        "/api/v1/vocabulary/custom-books", ADMIN_ID, UserRole.ADMIN, body))
+                .andExpect(status().isForbidden());
+
+        // 不是自己建的书：按 404 处理，避免泄露别人有哪些自建书。
+        UUID foreignBook = UUID.fromString("c2000000-0000-4000-8000-000000000002");
+        fakeVocabulary.createCustomBook(
+                foreignBook, "foreign-book", "别人的书", null, "B1", "IELTS", 10, ADMIN_ID);
+        MvcResult foreign = mockMvc.perform(authenticatedDelete(
+                        "/api/v1/vocabulary/custom-books/" + foreignBook,
+                        STUDENT_ID, UserRole.STUDENT))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertErrorEnvelope(foreign, VocabularyErrorCodes.CUSTOM_BOOK_NOT_FOUND, 404);
+    }
+
+    @Test
+    void adminPatchAndDeleteWordUpdateTheStore() throws Exception {        fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
 
         MvcResult patched = mockMvc.perform(authenticatedPatch(
                         "/api/v1/admin/vocabulary/" + WORD_ONE_ID,
@@ -741,6 +775,12 @@ class VocabularyAuthorizationTest {
         private final ConcurrentHashMap<UUID, VocabularyBookDetailRow> books = new ConcurrentHashMap<>();
         /** bookId -> (wordId -> seq)，模拟 vocab_book_words。 */
         private final ConcurrentHashMap<UUID, LinkedHashMap<UUID, Integer>> bookWords = new ConcurrentHashMap<>();
+        /** 学员自建词书（T71）：bookId -> 词书行（owner 为建书学员）。 */
+        private final ConcurrentHashMap<UUID, VocabularyBookRow> customBooks = new ConcurrentHashMap<>();
+        /** customBook 的 sort_order，用来自增新书顺序。 */
+        private final ConcurrentHashMap<UUID, Integer> customBookOrder = new ConcurrentHashMap<>();
+        /** customBook 的词汇关联（复制自 vocab_book_words 的语义，单独存放避免污染管理端词书）。 */
+        private final ConcurrentHashMap<UUID, List<UUID>> customBookWords = new ConcurrentHashMap<>();
 
         void clear() {
             words.clear();
@@ -1747,6 +1787,159 @@ class VocabularyAuthorizationTest {
                     row.createdAt(),
                     row.updatedAt()));
             return 1;
+        }
+
+        // ---- 学员自建词书（T71）：鉴权测试只关心「调不到/能调到」，这里给最小可用实现。 ----
+
+        @Override
+        public Optional<VocabularyBookRow> findBookById(UUID bookId) {
+            return Optional.ofNullable(customBooks.get(bookId));
+        }
+
+        @Override
+        public int createCustomBook(
+                UUID bookId, String slug, String name, String description,
+                String level, String examType, int sortOrder, UUID ownerUserId) {
+            customBooks.put(bookId, new VocabularyBookRow(
+                    bookId, name, description, level, examType, ownerUserId, false, 0));
+            customBookOrder.put(bookId, sortOrder);
+            return 1;
+        }
+
+        @Override
+        public int countOwnedBooks(UUID ownerUserId) {
+            int count = 0;
+            for (VocabularyBookRow row : customBooks.values()) {
+                if (ownerUserId.equals(row.ownerUserId())) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        @Override
+        public int countOwnedBookName(UUID ownerUserId, String name) {
+            int count = 0;
+            for (VocabularyBookRow row : customBooks.values()) {
+                if (ownerUserId.equals(row.ownerUserId())
+                        && row.name().equalsIgnoreCase(name)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        @Override
+        public int nextBookSortOrder() {
+            int max = 0;
+            for (int value : customBookOrder.values()) {
+                max = Math.max(max, value);
+            }
+            return max + 10;
+        }
+
+        @Override
+        public int updateCustomBook(
+                UUID bookId, UUID ownerUserId, String name, String description,
+                String level, String examType) {
+            VocabularyBookRow row = customBooks.get(bookId);
+            if (row == null || row.builtIn() || !ownerUserId.equals(row.ownerUserId())) {
+                return 0;
+            }
+            customBooks.put(bookId, new VocabularyBookRow(
+                    bookId, name, description, level, examType, ownerUserId, false, row.wordCount()));
+            return 1;
+        }
+
+        @Override
+        public int deleteSettingsForBook(UUID bookId) {
+            int removed = 0;
+            for (UUID userId : new ArrayList<>(settings.keySet())) {
+                VocabularySettingsRow row = settings.get(userId);
+                if (row != null && bookId.equals(row.bookId())) {
+                    settings.remove(userId);
+                    removed++;
+                }
+            }
+            return removed;
+        }
+
+        @Override
+        public int deleteCustomBook(UUID bookId, UUID ownerUserId) {
+            VocabularyBookRow row = customBooks.get(bookId);
+            if (row == null || row.builtIn() || !ownerUserId.equals(row.ownerUserId())) {
+                return 0;
+            }
+            customBooks.remove(bookId);
+            customBookOrder.remove(bookId);
+            customBookWords.remove(bookId);
+            return 1;
+        }
+
+        @Override
+        public int addWordToBook(UUID bookId, UUID wordId, int seq) {
+            List<UUID> words = customBookWords.computeIfAbsent(
+                    bookId, key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+            if (words.contains(wordId)) {
+                return 0;
+            }
+            words.add(wordId);
+            return 1;
+        }
+
+        @Override
+        public int removeWordFromBook(UUID bookId, UUID wordId) {
+            List<UUID> words = customBookWords.get(bookId);
+            return words != null && words.remove(wordId) ? 1 : 0;
+        }
+
+        @Override
+        public int countBookWords(UUID bookId) {
+            List<UUID> words = customBookWords.get(bookId);
+            return words == null ? 0 : words.size();
+        }
+
+        @Override
+        public int maxBookWordSeq(UUID bookId) {
+            List<UUID> words = customBookWords.get(bookId);
+            return words == null ? 0 : words.size();
+        }
+
+        @Override
+        public List<UUID> findExistingWordIds(List<UUID> wordIds) {
+            List<UUID> existing = new ArrayList<>();
+            for (UUID wordId : wordIds) {
+                if (words.containsKey(wordId)) {
+                    existing.add(wordId);
+                }
+            }
+            return existing;
+        }
+
+        @Override
+        public List<VocabularyCustomBookWordRow> findCustomBookWords(
+                UUID bookId, String keyword, int limit) {
+            List<VocabularyCustomBookWordRow> out = new ArrayList<>();
+            List<UUID> ids = customBookWords.get(bookId);
+            if (ids == null) {
+                return out;
+            }
+            String needle = keyword == null ? null : keyword.toLowerCase();
+            for (UUID id : ids) {
+                VocabularyWordRow word = words.get(id);
+                if (word == null) {
+                    continue;
+                }
+                if (needle != null && !word.word().toLowerCase().contains(needle)) {
+                    continue;
+                }
+                out.add(new VocabularyCustomBookWordRow(
+                        id, word.word(), word.partOfSpeech(), word.meaningCn()));
+                if (out.size() >= limit) {
+                    break;
+                }
+            }
+            return out;
         }
 
         private static VocabularyStudyWordRow toStudyWord(

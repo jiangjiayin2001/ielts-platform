@@ -9,9 +9,9 @@
 
 | ID | 任务 | 模块 | 目标 | 修改范围 | 验收条件 | 状态 | 证据 |
 |---|---|---|---|---|---|---|---|
-| T71 | 学员自建词书 | vocabulary | 学员可创建/重命名/删除自己的词书并加词 | `vocabulary` 包 + `VocabularyBooksView` + 契约 + `V37+` | 建书后能选中学、能与预设书隔离、删书不毁历史 | TODO | 表字段 `vocab_books.owner_user_id` 已存在（V36），无接口 |
-| T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `is_selected`、`V37+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE |
-| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 步骤 1 已完成；步骤 2 删契约/服务/语句、步骤 3 `V37` 删表待确认 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | BLOCKED | 方案：`docs/adr/0008-retire-legacy-vocab-srs.md`（三步 + 验收清单 + 回滚）；阻塞原因：删接口=破坏性契约、删表=不可逆迁移，需用户确认 |
+| T71 | 学员自建词书 | vocabulary | 学员可创建/重命名/删除自己的词书并加词 | `vocabulary` 包 + `VocabularyBooksView` + 契约 + `V37` | 建书后能选中学、能与预设书隔离、删书不毁历史 | DONE | V37 唯一键 `uk_vocab_books_owner_name` + 6 个端点（`/vocabulary/custom-books*`）+ 契约 5 path/5 schema；`VocabularyCustomBookServiceTest` 11 例 + `VocabularyAuthorizationTest` 增 1 例 + `VocabularyMapperXmlBindingTest` 3 例；前端 5 例；`vocabulary-books.ps1` 67/67 PASS（含 T71 24 项）；详见 `docs/project-governance/deliveries/2026-12-26-t71-custom-books.md` |
+| T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `deselected_at`、`V38+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE；**`V37` 已被 T71 占用，本任务从 V38 起编号** |
+| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 步骤 1 已完成；步骤 2 删契约/服务/语句、步骤 3 删表迁移待确认 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | BLOCKED | 方案：`docs/adr/0008-retire-legacy-vocab-srs.md`（三步 + 验收清单 + 回滚）；阻塞原因：删接口=破坏性契约、删表=不可逆迁移，需用户确认；**删表迁移编号改为 `V38`（`V37` 已被 T71 占用，ADR 0008 已同步）** |
 | T80 | 仪表盘今日词汇数失真 | dashboard | 今日已背词数按 `vocab_reviews` 统计 | `mappers/dashboard/DashboardMapper.xml` | 与 `/vocabulary/stats` 今日复习数一致 | DONE | SQL 改 `vocab_reviews.last_review_at`；`mvnw -o -B test` 全绿（见 §3） |
 | T81 | Python 门禁落地 | tooling | `ruff/mypy/pytest` 能在本机与 CI 实跑 | 根 `package.json` 的 `check:python` 改用 `python -m …` | `pnpm check:python` exit 0 | DONE | 2026-12-26 实跑：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest 13 通过；`ci:check` 中 Python 段 PASS |
 | T82 | 架构文档拆「现状/目标」 | docs | `03-ARCHITECTURE` 不再把 RocketMQ/OSS/ACK 写成现状 | `docs/03-ARCHITECTURE.md` | 现状节只写真实组件，规划节标 `规划` | DONE | `docs/03` §2/§3 已分层标注 |
@@ -41,6 +41,7 @@
 | G13 | 镜像重建与 tag 同步（T83） | DONE | `m0-46` / `m0-70`；43 项业务验收 + 30 项冒烟在镜像上全 PASS |
 | G14 | 淘汰方案文档 | DONE | `docs/adr/0008-retire-legacy-vocab-srs.md` |
 | G15 | 死 Java 类清理 | DONE | 全 services/java 文本引用扫描 49 个疑似 → 人工核实 47 个是 Spring 装配/接口实现的假阳性，真死类 2 个（`QuestionSetDifficulty` 枚举、`VocabularyTasksDataDto`）；删除后 `mvnw -o -B test` 597 例仍全绿，api 镜像重建并 healthy |
+| T71 | 学员自建词书（全链路） | DONE | `V37` 已 apply（`flyway_schema_history` version=37 success=1）；镜像 `m0-48` / `m0-71`；详见交付说明 |
 
 ## 3. 门禁记录（每次交付追加一行，不覆盖）
 
@@ -63,6 +64,12 @@
 | 2026-12-26 | 治理轮 | `pnpm ci:check` | exit 0，四段 PASS |
 | 2026-12-26 | 治理轮 | `docker compose config --quiet` | exit 0 |
 | 2026-12-26 | 治理轮 | `scripts/governance/check-project.ps1` | ERROR 0 |
+| 2026-12-26 | T71 自建词书 | `pnpm --filter @ielts/web check` | 46 文件 / 333 例，exit 0 |
+| 2026-12-26 | T71 自建词书 | `mvnw -o -B test`（services/java 根） | 612 例 / 0 失败（business-api 593 + api-gateway 19） |
+| 2026-12-26 | T71 自建词书 | `scripts/e2e/vocabulary-books.ps1` | 67/67 PASS（m0-48/m0-71） |
+| 2026-12-26 | T71 自建词书 | `scripts/e2e/smoke.ps1` | 30/30 PASS（m0-48/m0-71） |
+| 2026-12-26 | T71 自建词书 | `pnpm -w run check:openapi` | exit 0，3 warning |
+| 2026-12-26 | T71 自建词书 | `pnpm check:python` | exit 0（ruff / format / mypy 8 文件 / pytest 13） |
 
 ## 4. 任务写法约定
 

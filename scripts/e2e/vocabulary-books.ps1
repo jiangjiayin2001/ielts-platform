@@ -289,7 +289,89 @@ if ($presetBook.Count -eq 1) {
     Invoke-Json -Method Put -Path '/vocabulary/books' -Headers $headersB -Body @{ bookIds = @() } | Out-Null
 }
 
-# ---------- 11. 清理 ----------
+# ---------- 11. T71 学员自建词书 ----------
+# 自建书是学员私有资产：只有 owner 能改名/加词/删除，别人的目录里根本不出现。
+$myBookName = "e2e 我的词书 $suffix"
+$myBook = Invoke-Json -Method Post -Path '/vocabulary/custom-books' -Headers $headersA -Body @{
+    name        = $myBookName
+    description = 'e2e 自建词书'
+    level       = 'A1'
+    examType    = 'IELTS'
+}
+$myBookItem = @($myBook.data.items | Where-Object { $_.name -eq $myBookName })
+$myBookId = if ($myBookItem.Count -eq 1) { $myBookItem[0].bookId } else { $null }
+Write-Check 'T71 建自建词书成功' ([bool] $myBookId) "bookId=$myBookId"
+Write-Check 'T71 自建书 editable=true' ($myBookItem.Count -eq 1 -and $myBookItem[0].editable -eq $true) "editable=$(if ($myBookItem.Count -eq 1) { $myBookItem[0].editable } else { 'n/a' })"
+Write-Check 'T71 自建书初始词数 0' ($myBookItem.Count -eq 1 -and $myBookItem[0].totalWords -eq 0) "totalWords=$(if ($myBookItem.Count -eq 1) { $myBookItem[0].totalWords } else { 'n/a' })"
+
+$platformItem = @($myBook.data.items | Where-Object { $_.preset -eq $true } | Select-Object -First 1)
+Write-Check 'T71 平台词书 editable=false' ($platformItem.Count -eq 1 -and $platformItem[0].editable -eq $false) "editable=$(if ($platformItem.Count -eq 1) { $platformItem[0].editable } else { 'n/a' })"
+
+$dupName = Invoke-ExpectError -Method Post -Path '/vocabulary/custom-books' -Headers $headersA -Body @{ name = $myBookName }
+Write-Check 'T71 重名 409' ($dupName.Status -eq 409) "HTTP $($dupName.Status)"
+Write-Check 'T71 重名错误码 NAME_TAKEN' ($dupName.Code -eq 'VOCABULARY_CUSTOM_BOOK_NAME_TAKEN') "code=$($dupName.Code)"
+
+$emptyName = Invoke-ExpectError -Method Post -Path '/vocabulary/custom-books' -Headers $headersA -Body @{ name = '   ' }
+Write-Check 'T71 空名 400' ($emptyName.Status -eq 400) "HTTP $($emptyName.Status)"
+Write-Check 'T71 空名错误码 INVALID' ($emptyName.Code -eq 'VOCABULARY_CUSTOM_BOOK_INVALID') "code=$($emptyName.Code)"
+
+# 从平台词库挑词加进自建书（加词只能来自真实存在的 wordId）。
+$library = Invoke-Json -Method Get -Path "/vocabulary/library?keyword=e2etoken$suffix&page=0&size=20" -Headers $headersA
+$pickedWordIds = @($library.data.items | ForEach-Object { $_.wordId })
+Write-Check 'T71 词库能搜到待挑的词' ($pickedWordIds.Count -ge 1) "found=$($pickedWordIds.Count)"
+
+$added = Invoke-Json -Method Post -Path "/vocabulary/custom-books/$myBookId/words" -Headers $headersA -Body @{ wordIds = $pickedWordIds }
+$addedItem = @($added.data.items | Where-Object { $_.bookId -eq $myBookId })
+Write-Check 'T71 加词后 totalWords=1' ($addedItem.Count -eq 1 -and $addedItem[0].totalWords -eq 1) "totalWords=$(if ($addedItem.Count -eq 1) { $addedItem[0].totalWords } else { 'n/a' })"
+
+$badWords = Invoke-ExpectError -Method Post -Path "/vocabulary/custom-books/$myBookId/words" -Headers $headersA -Body @{ wordIds = @('00000000-0000-4000-8000-0000000000ff') }
+Write-Check 'T71 全是无效词 400' ($badWords.Status -eq 400) "HTTP $($badWords.Status)"
+Write-Check 'T71 无效词错误码 INVALID' ($badWords.Code -eq 'VOCABULARY_CUSTOM_BOOK_INVALID') "code=$($badWords.Code)"
+
+$wordList = Invoke-Json -Method Get -Path "/vocabulary/custom-books/$myBookId/words?limit=50" -Headers $headersA
+Write-Check 'T71 书内词表返回 1 条' (@($wordList.data.items).Count -eq 1 -and $wordList.data.total -eq 1) "items=$(@($wordList.data.items).Count) total=$($wordList.data.total)"
+Write-Check 'T71 词表字段可直接渲染' (@($wordList.data.items)[0].word -and @($wordList.data.items)[0].meaningCn) "word=$(@($wordList.data.items)[0].word)"
+
+$noHit = Invoke-Json -Method Get -Path "/vocabulary/custom-books/$myBookId/words?keyword=zzzznotfound" -Headers $headersA
+Write-Check 'T71 词表关键词过滤生效' (@($noHit.data.items).Count -eq 0) "items=$(@($noHit.data.items).Count)"
+
+$renamedName = "e2e 改名后 $suffix"
+$renamed = Invoke-Json -Method Patch -Path "/vocabulary/custom-books/$myBookId" -Headers $headersA -Body @{ name = $renamedName }
+$renamedItem = @($renamed.data.items | Where-Object { $_.bookId -eq $myBookId })
+Write-Check 'T71 改名成功' ($renamedItem.Count -eq 1 -and $renamedItem[0].name -eq $renamedName) "name=$(if ($renamedItem.Count -eq 1) { $renamedItem[0].name } else { 'n/a' })"
+Write-Check 'T71 改名后词数不变' ($renamedItem.Count -eq 1 -and $renamedItem[0].totalWords -eq 1) "totalWords=$(if ($renamedItem.Count -eq 1) { $renamedItem[0].totalWords } else { 'n/a' })"
+
+$removed = Invoke-Json -Method Delete -Path "/vocabulary/custom-books/$myBookId/words/$($pickedWordIds[0])" -Headers $headersA
+$removedItem = @($removed.data.items | Where-Object { $_.bookId -eq $myBookId })
+Write-Check 'T71 移词后 totalWords=0' ($removedItem.Count -eq 1 -and $removedItem[0].totalWords -eq 0) "totalWords=$(if ($removedItem.Count -eq 1) { $removedItem[0].totalWords } else { 'n/a' })"
+
+# 自建书是私有的：别的学员目录里看不到，也删不掉。
+$emailC = "e2e+booksc$suffix@example.com"
+$passwordC = 'E2eBooks!2026Pass'
+Invoke-Json -Method Post -Path '/auth/register' -Body @{ email = $emailC; password = $passwordC; displayName = 'E2E Books C' } | Out-Null
+$loginC = Invoke-Json -Method Post -Path '/auth/login' -Body @{ email = $emailC; password = $passwordC }
+$headersC = @{ Authorization = "Bearer $($loginC.data.accessToken)" }
+$catalogC = Invoke-Json -Method Get -Path '/vocabulary/books' -Headers $headersC
+Write-Check 'T71 隔离 C 看不到 A 的自建书' (-not (@($catalogC.data.items.bookId) -contains $myBookId)) "items=$(@($catalogC.data.items).Count)"
+
+$deniedDel = Invoke-ExpectError -Method Delete -Path "/vocabulary/custom-books/$myBookId" -Headers $headersC
+Write-Check 'T71 隔离 C 删 A 的书 404' ($deniedDel.Status -eq 404 -and $deniedDel.Code -eq 'VOCABULARY_CUSTOM_BOOK_NOT_FOUND') "HTTP $($deniedDel.Status) code=$($deniedDel.Code)"
+
+$deniedWords = Invoke-ExpectError -Method Get -Path "/vocabulary/custom-books/$myBookId/words" -Headers $headersC
+Write-Check 'T71 隔离 C 读 A 的书词表 404' ($deniedWords.Status -eq 404) "HTTP $($deniedWords.Status)"
+
+# 角色边界：管理员/非 owner 走不了学员自建书接口。
+$adminDenied = Invoke-ExpectError -Method Post -Path '/vocabulary/custom-books' -Headers $adminHeaders -Body @{ name = "e2e 管理员不该建 $suffix" }
+Write-Check 'T71 管理员建自建书 403' ($adminDenied.Status -eq 403) "HTTP $($adminDenied.Status)"
+
+# 平台词书不能通过自建书接口改删（不是自己建的）。
+$deniedPlatform = Invoke-ExpectError -Method Delete -Path "/vocabulary/custom-books/$tempBookId" -Headers $headersA
+Write-Check 'T71 平台词书不可被删除 404' ($deniedPlatform.Status -eq 404) "HTTP $($deniedPlatform.Status)"
+
+$deleted = Invoke-Json -Method Delete -Path "/vocabulary/custom-books/$myBookId" -Headers $headersA
+Write-Check 'T71 删除自建书后目录里消失' (-not (@($deleted.data.items.bookId) -contains $myBookId)) "items=$(@($deleted.data.items).Count)"
+
+# ---------- 12. 清理 ----------
 Invoke-Json -Method Put -Path '/vocabulary/books' -Headers $headersA -Body @{ bookIds = @() } | Out-Null
 $entry = Invoke-Json -Method Get -Path '/vocabulary/entry' -Headers $headersA
 Write-Check '取消全部词书回到 NO_BOOK' ($entry.data.state -eq 'NO_BOOK') "state=$($entry.data.state)"

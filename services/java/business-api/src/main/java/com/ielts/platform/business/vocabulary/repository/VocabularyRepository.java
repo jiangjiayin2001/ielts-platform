@@ -3,6 +3,7 @@ package com.ielts.platform.business.vocabulary.repository;
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyCustomBookWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -263,4 +264,48 @@ public interface VocabularyRepository {
 
     /** Marks one added book as active and clears the flag on the learner's other books. */
     int activateBook(UUID userId, UUID bookId);
+
+    // ---- 学员自建词书（T71）：写操作按「owner + 非内置」限定，返回受影响行数。 ----
+
+    /** 按 id 取整本词书（含词数），不存在返回空。 */
+    Optional<VocabularyBookRow> findBookById(UUID bookId);
+
+    /** 建一本自建词书；slug 由 service 生成，sortOrder 由 service 取「当前最大值 + 步长」。 */
+    int createCustomBook(
+            UUID bookId, String slug, String name, String description,
+            String level, String examType, int sortOrder, UUID ownerUserId);
+
+    /** 该学员已建了几本，用于数量上限校验。 */
+    int countOwnedBooks(UUID ownerUserId);
+
+    /** 该学员是否已有同名词书（大小写不敏感），用于给出 409。 */
+    int countOwnedBookName(UUID ownerUserId, String name);
+
+    int nextBookSortOrder();
+
+    /** 改名/改简介/改难度/改考试类型；不是自己的书返回 0。 */
+    int updateCustomBook(
+            UUID bookId, UUID ownerUserId, String name, String description,
+            String level, String examType);
+
+    /** 删书前清理 vocab_settings（该表 book_id 无外键，不会级联）。 */
+    int deleteSettingsForBook(UUID bookId);
+
+    /** 删自建书；不是自己的书返回 0。vocab_book_words 由外键级联删除。 */
+    int deleteCustomBook(UUID bookId, UUID ownerUserId);
+
+    /** 往自建书里加一个词；已存在则忽略。 */
+    int addWordToBook(UUID bookId, UUID wordId, int seq);
+
+    int removeWordFromBook(UUID bookId, UUID wordId);
+
+    int countBookWords(UUID bookId);
+
+    int maxBookWordSeq(UUID bookId);
+
+    /** 返回入参里真实存在于 vocab_words 的 id，用于剔除无效词。 */
+    List<UUID> findExistingWordIds(List<UUID> wordIds);
+
+    /** 自建书里的词（按 seq 排序，可按拼写过滤），供「我的词书」抽屉展示。 */
+    List<VocabularyCustomBookWordRow> findCustomBookWords(UUID bookId, String keyword, int limit);
 }

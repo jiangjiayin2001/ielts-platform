@@ -3,6 +3,7 @@ package com.ielts.platform.business.vocabulary.repository;
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyCustomBookWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -624,5 +625,95 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     public int activateBook(UUID userId, UUID bookId) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         return mapper.activateBook(userId.toString(), bookId.toString(), now);
+    }
+
+    // ---- 学员自建词书（T71） ----
+
+    @Override
+    public Optional<VocabularyBookRow> findBookById(UUID bookId) {
+        return Optional.ofNullable(mapper.selectBookById(bookId.toString()));
+    }
+
+    @Override
+    public int createCustomBook(
+            UUID bookId, String slug, String name, String description,
+            String level, String examType, int sortOrder, UUID ownerUserId) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        return mapper.insertCustomBook(
+                bookId.toString(), slug, name, description, level, examType,
+                /* source */ null, sortOrder, ownerUserId.toString(), now);
+    }
+
+    @Override
+    public int countOwnedBooks(UUID ownerUserId) {
+        return mapper.countOwnedBooks(ownerUserId.toString());
+    }
+
+    @Override
+    public int countOwnedBookName(UUID ownerUserId, String name) {
+        return mapper.countOwnedBookName(ownerUserId.toString(), name);
+    }
+
+    @Override
+    public int nextBookSortOrder() {
+        return mapper.selectNextBookSortOrder();
+    }
+
+    @Override
+    public int updateCustomBook(
+            UUID bookId, UUID ownerUserId, String name, String description,
+            String level, String examType) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        return mapper.updateCustomBook(
+                bookId.toString(), ownerUserId.toString(), name, description, level, examType, now);
+    }
+
+    @Override
+    public int deleteSettingsForBook(UUID bookId) {
+        return mapper.deleteSettingsForBook(bookId.toString());
+    }
+
+    @Override
+    public int deleteCustomBook(UUID bookId, UUID ownerUserId) {
+        return mapper.deleteCustomBook(bookId.toString(), ownerUserId.toString());
+    }
+
+    @Override
+    public int addWordToBook(UUID bookId, UUID wordId, int seq) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        return mapper.insertBookWord(bookId.toString(), wordId.toString(), seq, now);
+    }
+
+    @Override
+    public int removeWordFromBook(UUID bookId, UUID wordId) {
+        return mapper.deleteBookWord(bookId.toString(), wordId.toString());
+    }
+
+    @Override
+    public int countBookWords(UUID bookId) {
+        return mapper.countWordsInBook(bookId.toString());
+    }
+
+    @Override
+    public int maxBookWordSeq(UUID bookId) {
+        return mapper.selectMaxBookWordSeq(bookId.toString());
+    }
+
+    @Override
+    public List<UUID> findExistingWordIds(List<UUID> wordIds) {
+        if (wordIds == null || wordIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> out = new ArrayList<>();
+        for (String raw : mapper.selectExistingWordIds(toStrings(wordIds))) {
+            out.add(UUID.fromString(raw));
+        }
+        return out;
+    }
+
+    @Override
+    public List<VocabularyCustomBookWordRow> findCustomBookWords(
+            UUID bookId, String keyword, int limit) {
+        return mapper.selectCustomBookWords(bookId.toString(), keyword, limit);
     }
 }
