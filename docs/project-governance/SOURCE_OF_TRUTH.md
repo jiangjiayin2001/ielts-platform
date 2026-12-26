@@ -50,4 +50,14 @@
 - `docs/milestones/**`、`docs/archive/**`：历史存档，只读，其中的「当前状态」一律过期。
 - `collab/00-状态快照.md`、`docs/backlog/board.md` 的历史条目：叙述性记录，数字可能滞后一轮。
 - 任何 AI 会话记录、交付说明、`.codebuddy/` 任务卡：过程稿，不是契约。
-- 项目根目录外的 `_archive-2026-12-26/`、`_research/`、`_tmp-docker/`、`ielts-vocab-ui-polish/`：工作区产物，不入库、不作为依据。
+- 仓库内 `_local/`（`db-backups/`、`docker-ctx/`、`ui-verify/`、`vocab-ui-polish/`、`research/`、`archive-2026-12-26/`）：本机工作区产物，被 `.gitignore` 忽略、不入库、不作为依据；索引见 `_local/README.md`。（2026-12-27 由项目根目录外迁入，原名 `ielts-backup/`、`_tmp-docker/`、`_tmp-ui/`、`ielts-vocab-ui-polish/`、`_research/`、`_archive-2026-12-26/`。）
+
+## 5. 目录一览（项目相关文件都在这一个仓库里）
+
+| 路径 | 是否入库 | 用途 |
+|---|---|---|
+| `apps/`、`services/`、`infra/`、`contracts/`、`scripts/`、`db/` | 入库 | 代码、契约、脚本、迁移 |
+| `docs/` | 入库 | 唯一文档体系（模块/ADR/治理/项目管理/标准） |
+| `docs/project-management/progress/` | 入库 | 阶段性进展快照（人读，数字以 `PROJECT_STATUS.md` 为准） |
+| `_local/` | **不入库** | 本机工作区：数据库快照（台账见 `docs/project-management/backups.md`）、镜像构建上下文、UI 截图、调研源码、历史过程稿 |
+

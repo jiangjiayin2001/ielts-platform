@@ -225,8 +225,8 @@ docker build -t ielts-business-api:m0-52 -f services/java/business-api/Dockerfil
 
 # 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
 #     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
-#     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 E:\桌面\雅思平台项目\_tmp-docker\（该目录已有只 COPY jar 的 Dockerfile）
-#     docker build -t ielts-business-api:m0-52 E:\桌面\雅思平台项目\_tmp-docker
+#     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
+#     docker build -t ielts-business-api:m0-52 _local\docker-ctx
 
 # 2. 起库并执行迁移
 docker compose up -d mysql

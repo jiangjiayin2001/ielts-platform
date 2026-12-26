@@ -27,6 +27,8 @@
 | 知道先做哪一步 | [project-management/ROADMAP.md](project-management/ROADMAP.md) | 规划 |
 | 现在做到哪了 | [project-management/PROJECT_STATUS.md](project-management/PROJECT_STATUS.md) | **有效（状态唯一源）** |
 | 有哪些任务、卡在哪 | [project-management/TASK_REGISTRY.md](project-management/TASK_REGISTRY.md) | **有效（任务唯一源）** |
+| 数据库备份有哪几份、能不能互替 | [project-management/backups.md](project-management/backups.md) | 有效（文件在 `_local/db-backups/`，不入库） |
+| 某一天做完了什么 | [project-management/progress/](project-management/progress/)（`进展-YYYY-MM-DD.md`） | 历史快照，数字以 `PROJECT_STATUS.md` 为准 |
 | 判断"哪份文档能信" | [project-governance/SOURCE_OF_TRUTH.md](project-governance/SOURCE_OF_TRUTH.md) | 有效 |
 | 命名与写作规范 | [standards/FILE_NAMING.md](standards/FILE_NAMING.md)、[standards/DOCUMENTATION_STANDARDS.md](standards/DOCUMENTATION_STANDARDS.md) | 有效 |
 | 看模块与代码的对应关系 | [architecture/MODULE-MAP.md](architecture/MODULE-MAP.md)、[modules/vocabulary.md](modules/vocabulary.md)、[modules/writing.md](modules/writing.md) | 有效 |
@@ -53,7 +55,7 @@ docs/
 ├── architecture/                # 模块与代码的真实映射（MODULE-MAP.md）
 ├── standards/                   # 命名与文档规范（FILE_NAMING / DOCUMENTATION_STANDARDS）
 ├── modules/                     # 业务模块设计（vocabulary.md / writing.md）
-├── project-management/          # PROJECT_STATUS / ROADMAP / TASK_REGISTRY
+├── project-management/          # PROJECT_STATUS / ROADMAP / TASK_REGISTRY / backups / progress/
 ├── project-governance/          # SOURCE_OF_TRUTH、审计报告、交付说明
 ├── adr/                         # 决策记录（0000 模板 + 0001–0009）
 ├── backlog/                     # 任务看板与任务卡（历史流水，状态以 TASK_REGISTRY 为准）

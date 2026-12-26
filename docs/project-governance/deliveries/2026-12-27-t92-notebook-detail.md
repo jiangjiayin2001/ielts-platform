@@ -56,7 +56,7 @@ pwsh scripts/e2e/vocabulary-notebook.ps1 -AdminEmail admin@ielts.local -AdminPas
 smoke.ps1 30/30、vocabulary-books.ps1 67/67、writing-review.ps1 19/19
 ```
 
-真实页面截图（本机 Edge + playwright-core，仓库外）：`E:\桌面\雅思平台项目\_tmp-ui\shots\t92-notebook-open-1440.png`（展开态）、`t92-notebook-all-open-1440.png`（全展开）、`t92-notebook-open-390.png`（手机 390×844）。
+真实页面截图（本机 Edge + playwright-core，`_local/ui-verify/`，不入库）：`_local\ui-verify\shots\t92-notebook-open-1440.png`（展开态）、`t92-notebook-all-open-1440.png`（全展开）、`t92-notebook-open-390.png`（手机 390×844）。
 
 镜像：`ielts-business-api:m0-52`、`ielts-web:m0-74`，`docker compose ps` 6 容器 healthy；容器内 `assets/VocabularyNotebookView-*.js` 已含 `notebook-speak-uk` 等新 testid。
 
