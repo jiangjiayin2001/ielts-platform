@@ -18,7 +18,7 @@
 | T83 | 镜像 tag 十字对齐 | infra | gateway/ai-service 与业务侧 tag 同步 | `compose.yaml`、helm values、`docs/07` | 四处 tag 一致且能起 | TODO | 现状 `m0-9` vs `m0-45`/`m0-69` |
 | T84 | 练习题库接口收敛 | practice | 旧 `/v1/admin/practice/question-sets` 与 `/v1/admin/question-sets` 合并为一套 | `adminPractice.ts`、`adminQuestionSets.ts`、控制器 | 前端只留一套、契约无 `LEGACY_` 前缀 | REVIEW | 旧 5 个 operation 已 `deprecated`；前端常量改名 `LEGACY_QUESTION_SETS_PATH`；DAO 未合并 |
 | T85 | 写作 AI 批改链路 | writing | Outbox→MQ→Worker→报告（M3 真正内容） | 新模块 + `docs/09` | 模型不可用时不阻塞、恢复后可完成 | TODO | 现只有规则引擎 `writing` 包 30 个类 |
-| T86 | 前端未用导出清理 | web | 清 `api/` 里无调用方的函数与聚合对象 | `apps/web/src/api/**` | `check-project.ps1` 的未用导出报告为空 | IN_PROGRESS | 本轮删 7 个无用聚合对象（`assetsApi`/`dashboardApi`/`goalsApi`/`papersApi`/`adminPapersApi`/`writingApi`/`vocabularyApi`）；剩 `getTodayVocabulary` 等旧函数随 T79 删 |
+| T86 | 前端未用导出清理 | web | 清 `api/` 里无调用方的函数与聚合对象 | `apps/web/src/api/**` | `check-project.ps1` 的未用导出报告为空 | DONE | 删 7 个无用聚合对象 + `vocabulary.ts` 里 7 个无调用方函数（连带 5 个类型导入、1 个路径 helper）；自检该报告已为空，`pnpm check` 46 文件 328 例仍绿 |
 
 ## 2. 本轮已交付（治理与词书）
 
