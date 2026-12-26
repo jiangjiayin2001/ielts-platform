@@ -184,7 +184,7 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 
 ## 11. 当前阶段（2026-12-26）
 
-- 版本基线：数据库 **V37**、镜像 `ielts-web:m0-72` / `ielts-business-api:m0-50` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
+- 版本基线：数据库 **V37**、镜像 `ielts-web:m0-72` / `ielts-business-api:m0-51` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
 - 门禁基线：Java **552 例**（business-api 533 + api-gateway 19）、Web **46 文件 333 例**、`check:openapi` exit 0、`check:python` exit 0（pytest 25）、`vocabulary-books.ps1` **67 项**。
 - 里程碑：M1 完成、M2 基本完成；M3 AI 批改只有规则引擎（见 `ROADMAP.md`）。
 - 任务与待办：`docs/project-management/TASK_REGISTRY.md`（唯一状态源）。历史流水在 `docs/backlog/board.md`。

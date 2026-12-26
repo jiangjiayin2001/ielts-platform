@@ -5,6 +5,9 @@ import com.ielts.platform.business.writing.domain.WritingReviewOutcome;
 import com.ielts.platform.business.writing.domain.WritingReviewRow;
 import com.ielts.platform.business.writing.dto.WritingReportDto;
 import com.ielts.platform.business.writing.repository.WritingReviewRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -45,17 +48,24 @@ public class WritingReviewWorker {
     private final WritingReviewProvider provider;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final MeterRegistry meterRegistry;
+    private final Counter failedCounter;
 
     public WritingReviewWorker(
             WritingReviewRepository repository,
             WritingReviewProvider provider,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry
     ) {
         this.repository = repository;
         this.provider = provider;
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.meterRegistry = meterRegistry;
+        this.failedCounter = Counter.builder("writing_review_failed")
+                .description("Writing review attempts that failed (retried or marked FAILED)")
+                .register(meterRegistry);
     }
 
     /** Scheduler entry point; reads candidates outside any transaction. */
@@ -78,6 +88,7 @@ public class WritingReviewWorker {
             return;
         }
         int attempt = row.attemptCount() + 1;
+        long startedAt = System.nanoTime();
         try {
             WritingReviewOutcome outcome = provider.runReview(
                     row.taskType(), row.promptText(), row.essayText());
@@ -89,9 +100,30 @@ public class WritingReviewWorker {
             Instant completedAt = now();
             transactionTemplate.executeWithoutResult(status -> repository.markCompleted(
                     row.id(), reportJson, outcome.modelId(), RUBRIC_VERSION, completedAt));
+            completedCounter(outcome.modelId()).increment();
+            processingTimer(outcome.modelId()).record(Duration.ofNanos(System.nanoTime() - startedAt));
         } catch (RuntimeException ex) {
+            failedCounter.increment();
             handleFailure(row, attempt, ex);
         }
+    }
+
+    /**
+     * Completed reviews by the engine that actually produced them, so "how much of the traffic is
+     * served by the AI service vs the rule fallback" is answerable from metrics instead of logs.
+     */
+    private Counter completedCounter(String modelId) {
+        return Counter.builder("writing_review_completed")
+                .description("Writing reviews completed, tagged by producing engine")
+                .tag("engine", modelId)
+                .register(meterRegistry);
+    }
+
+    private Timer processingTimer(String modelId) {
+        return Timer.builder("writing_review_processing")
+                .description("Time from claim to report persisted")
+                .tag("engine", modelId)
+                .register(meterRegistry);
     }
 
     private void handleFailure(WritingReviewRow row, int attempt, RuntimeException error) {

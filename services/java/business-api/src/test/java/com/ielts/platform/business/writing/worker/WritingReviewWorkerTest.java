@@ -7,6 +7,7 @@ import com.ielts.platform.business.writing.domain.WritingReviewRow;
 import com.ielts.platform.business.writing.domain.WritingReviewStatus;
 import com.ielts.platform.business.writing.domain.WritingTaskType;
 import com.ielts.platform.business.writing.repository.WritingReviewRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -35,13 +36,15 @@ class WritingReviewWorkerTest {
     private WritingReviewRepository repository;
     private WritingReviewProvider provider;
     private WritingReviewWorker worker;
+    private SimpleMeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
         repository = mock(WritingReviewRepository.class);
+        meterRegistry = new SimpleMeterRegistry();
         provider = mock(WritingReviewProvider.class);
         worker = new WritingReviewWorker(
-                repository, provider, new ObjectMapper(), noOpTransactionManager());
+                repository, provider, new ObjectMapper(), noOpTransactionManager(), meterRegistry);
     }
 
     @Test
@@ -64,6 +67,15 @@ class WritingReviewWorkerTest {
         assertThat(reportJson.getValue()).contains("overallEstimate");
         verify(repository, never()).markRetry(any(), any(), any());
         verify(repository, never()).markFailed(any(), any(), any());
+        assertThat(meterRegistry.get("writing_review_completed")
+                .tag("engine", "rule-based-v1")
+                .counter()
+                .count()).isEqualTo(1.0d);
+        assertThat(meterRegistry.get("writing_review_failed").counter().count()).isZero();
+        assertThat(meterRegistry.get("writing_review_processing")
+                .tag("engine", "rule-based-v1")
+                .timer()
+                .count()).isEqualTo(1L);
     }
 
     @Test
@@ -84,6 +96,7 @@ class WritingReviewWorkerTest {
                 .isBefore(after.plusSeconds(61));
         verify(repository, never()).markFailed(any(), any(), any());
         verify(repository, never()).markCompleted(any(), any(), any(), any(), any());
+        assertThat(meterRegistry.get("writing_review_failed").counter().count()).isEqualTo(1.0d);
     }
 
     @Test

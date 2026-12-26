@@ -73,10 +73,23 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 | AI 服务 | `pnpm check:python` | `tests/test_writing.py` 6 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **25 passed** |
 | 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | 12/12 PASS（默认关闭时 `model_id=rule-based-v1`） |
 
+### 5.1 运行时指标（Prometheus）
+
+`WritingReviewWorker` 通过 Micrometer 暴露三个指标，端点 `GET /actuator/prometheus`（需登录，Bearer token）：
+
+| 指标 | 类型 | 标签 | 语义 |
+|---|---|---|---|
+| `writing_review_completed_total` | counter | `engine`（=实际产出报告的 `model_id`） | 成功落库的批改条数；按引擎拆分，可直接回答「多少走 AI、多少走规则/降级」 |
+| `writing_review_processing_seconds` | timer | `engine` | 从 claim 成功到报告落库的耗时（不含排队等待） |
+| `writing_review_failed_total` | counter | 无 | 单次尝试失败数（含将重试与最终 FAILED），启动即为 0 |
+
+实测（2026-12-26，镜像 `m0-51`，开关关闭）：提交 1 篇作文后
+`writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`、`writing_review_failed_total 0.0`。
+
 ## 6. 已知限制
 
 - **AI 侧不是模型**：`ai_service/writing/analyzer.py` 是确定性启发式（词数/段落/衔接词/TTR/常见错误表），与 Java 规则是**两套独立实现**，同一篇作文可能得到不同分值。
 - **没有 MQ/Outbox**：靠 worker + HTTP 同步调用 + 重试，见 `docs/adr/0009`。
 - **开关默认关闭**：容器里已具备 AI 分支，但学员看到的分值仍是规则引擎；是否切换需产品决定（T88 已把开关与镜像备好）。
-- **无真实成本/模型记账**：`model_id` 只记引擎名，不记 token、耗时、费用。
+- **无真实成本/模型记账**：`model_id` 只记引擎名，不记 token、费用；条数与耗时只有聚合指标（§5.1），没有按用户/按次明细。
 - **ai-service 端口不对外**：只能容器网络内访问（`ai-network`），本机调试需 `docker exec`。

@@ -16,7 +16,7 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-72`、`ielts-business-api:m0-50`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-72`、`ielts-business-api:m0-51`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
 
@@ -31,8 +31,9 @@
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **67 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书，外加 T71 自建词书 24 项） |
 | 冒烟验收 | `scripts\e2e\smoke.ps1` | **30 项全 PASS**（管理员链路、越权 403、导出、交卷、匿名 401） |
 | 写作链路 | `scripts\e2e\writing-review.ps1` | **12 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→`model_id` 口径；默认关闭下为 `rule-based-v1`） |
+| 写作指标 | 容器内带 token `GET /actuator/prometheus` | `writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`（sum 0.04s）、`writing_review_failed_total 0.0`（镜像 `m0-51`，T89） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
-| 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 复跑，耗时 4 分钟），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |
+| 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 T89 后复跑，耗时 **197 秒 / 约 3.3 分钟**），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |
 
 `ci:check` 已能一次跑完并全绿（此前因 `check:openapi` 红灯、Python 脚本 trampoline 问题而必然失败）。Java 段用 `verify`（含打包），耗时最长，日常仍建议按改动范围分步跑，见 `docs/07`。
 

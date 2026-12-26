@@ -30,12 +30,14 @@
   `DegradingWritingReviewer` 先试 AI、失败退回规则并记 `model_id=rule-based-v1-fallback`。
   开关 `APP_WRITING_AI_ENABLED` 默认 false；容器内三分支已实测（T85 / T88）。
 - 已完成：引擎端口抽象、AI 客户端（超时/非 2xx/空 body 失败）、降级链、`model_id` 真值落库、
-  写作 e2e 12 项（`scripts/e2e/writing-review.ps1`）。
+  写作 e2e 12 项（`scripts/e2e/writing-review.ps1`）、运行时指标（T89：`writing_review_completed_total{engine}` /
+  `writing_review_processing_seconds{engine}` / `writing_review_failed_total`）。
 - 待建（按优先级）：
   1. 真实模型接入（替换 `ai_service/writing/analyzer.py` 内部，保持对外 schema）＋ 成本/延迟记账；
   2. 质量回归样本集（人工标注，评估一致性/幻觉/可执行性）与 promptVersion/rubricVersion 治理；
   3. 决定是否把开关默认打开（产品语义：学员看到的分值会变）——需产品拍板；
-  4. 只在出现吞吐证据时才引入 Outbox/Outbox 表/MQ（见 `docs/adr/0009` §4）。
+  4. 只在出现吞吐证据时才引入 Outbox/Outbox 表/MQ（见 `docs/adr/0009` §4）；接入前先给 `writing_review_failed_total`
+     配告警阈值（当前仅暴露、未设告警）。
 - 注意：`docs/09-ASYNC-AI-WORKFLOWS.md` 的 §1.2 目标链路与 `docs/03` 的目标态仍属**规划**，当前没有 RocketMQ。
 
 ## M4 口语与 AI 导师 —— 未开始
