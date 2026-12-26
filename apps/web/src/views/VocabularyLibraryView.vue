@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
 import type { PageMeta, VocabularyLevel, VocabularyLibraryItem, VocabularyTag } from '../api/types'
 import { getVocabularyLibrary, getVocabularyTags } from '../api/vocabulary'
 import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
-import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
+import WordDetailDrawer from '../components/WordDetailDrawer.vue'
+import type { WordDetailData } from '../components/WordDetailDrawer.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
-import { playWordPronunciation } from '../utils/pronunciation'
+import { dictionaryAudioUrl, playWordPronunciation } from '../utils/pronunciation'
 
 const PAGE_SIZE = 20
 const CEFR_LEVELS: VocabularyLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
@@ -105,11 +106,6 @@ function onCefrChange(): void {
   void loadLibrary()
 }
 
-function onBookChanged(): void {
-  pageMeta.value = { ...pageMeta.value, page: 0 }
-  void loadLibrary()
-}
-
 function resetFilters(): void {
   tag.value = ''
   cefr.value = ''
@@ -125,6 +121,9 @@ function goPage(next: number): void {
   void loadLibrary()
 }
 
+/** 本地记下已经收藏成功的词：抽屉里的收藏按钮据此切换成「已收藏」。 */
+const favoritedIds = ref<string[]>([])
+
 function openDrawer(item: VocabularyLibraryItem): void {
   selectedWord.value = item
   favoriteMessage.value = ''
@@ -136,8 +135,47 @@ function closeDrawer(): void {
   selectedWord.value = null
 }
 
-function speak(item: VocabularyLibraryItem): void {
-  playWordPronunciation({ word: item.word })
+const selectedIndex = computed(() =>
+  selectedWord.value
+    ? items.value.findIndex((item) => item.wordId === selectedWord.value?.wordId)
+    : -1,
+)
+
+/**
+ * 详情抽屉的数据：只用词条真实有的字段（词性、中英释义、例句、搭配、标签、CEFR），
+ * 没有派生词/同根词就不显示，不拿占位内容凑版面。
+ */
+const detailData = computed<WordDetailData>(() => {
+  const item = selectedWord.value
+  if (!item) return { word: '' }
+  return {
+    word: item.word,
+    phoneticUk: item.phoneticUk,
+    phoneticUs: item.phoneticUs,
+    partOfSpeech: item.partOfSpeech,
+    meaningCn: item.meaningCn,
+    meaningEn: item.meaningEn,
+    exampleSentence: item.exampleSentence,
+    exampleTranslation: item.exampleTranslation,
+    collocation: item.collocation,
+    tags: itemTags(item),
+    cefr: item.cefr,
+  }
+})
+
+/** 在同一页的词之间上下浏览，到头就禁用，不跨界假装还有下一页。 */
+function step(offset: number): void {
+  const target = items.value[selectedIndex.value + offset]
+  if (target) openDrawer(target)
+}
+
+function onDetailSpeak(accent: 'word' | 'uk' | 'us'): void {
+  const item = selectedWord.value
+  if (!item) return
+  playWordPronunciation({
+    word: item.word,
+    audioUkUrl: dictionaryAudioUrl(item.word, accent === 'us' ? 'us' : 'uk'),
+  })
 }
 
 function openFavoritePicker(): void {
@@ -146,9 +184,13 @@ function openFavoritePicker(): void {
   favoritePickerOpen.value = true
 }
 
-/** 分类选择面板回调：收藏已由面板完成，这里只更新提示。 */
+/** 分类选择面板回调：收藏已由面板完成，这里只更新提示与按钮状态。 */
 function onFavoritePicked(folderName: string | null): void {
   favoritePickerOpen.value = false
+  const wordId = selectedWord.value?.wordId
+  if (wordId && !favoritedIds.value.includes(wordId)) {
+    favoritedIds.value = [...favoritedIds.value, wordId]
+  }
   favoriteMessage.value = folderName ? `已收藏到「${folderName}」` : '已加入生词本（未分类）'
 }
 
@@ -176,7 +218,13 @@ onMounted(() => {
     </header>
 
     <section class="library-filters" aria-label="词库筛选">
-      <VocabularyBookSelect @changed="onBookChanged" />
+      <RouterLink
+        class="library-book-link"
+        :to="ROUTES.STUDENT_VOCABULARY_BOOKS"
+        data-testid="library-books-link"
+      >
+        我的词书
+      </RouterLink>
 
       <form class="library-search" @submit.prevent="applyFilters">
         <input
@@ -276,37 +324,36 @@ onMounted(() => {
           @click="openDrawer(item)"
           @keydown.enter="openDrawer(item)"
         >
-          <div class="library-card__cover">
-            <img
-              v-if="item.illustrationUrl"
-              :src="item.illustrationUrl"
-              :alt="`${item.word} 的配图`"
-              class="library-card__image"
-            />
-            <span v-else class="library-card__letter" aria-hidden="true">
-              {{ firstLetter(item.word) }}
+          <div class="library-card__head">
+            <span class="library-card__avatar" aria-hidden="true">
+              <img
+                v-if="item.illustrationUrl"
+                :src="item.illustrationUrl"
+                alt=""
+                class="library-card__image"
+              />
+              <span v-else class="library-card__letter">{{ firstLetter(item.word) }}</span>
             </span>
+            <h2 class="library-card__word">{{ item.word }}</h2>
+            <span
+              class="library-card__status"
+              :class="masteryClass(item)"
+              :data-testid="`library-status-${item.wordId}`"
+              :title="masteryLabel(item)"
+            ></span>
           </div>
-          <div class="library-card__body">
-            <div class="library-card__title-row">
-              <h2 class="library-card__word">{{ item.word }}</h2>
-              <span
-                class="library-card__status"
-                :class="masteryClass(item)"
-                :data-testid="`library-status-${item.wordId}`"
-              ></span>
-            </div>
-            <p v-if="item.phoneticUs || item.phoneticUk" class="library-card__phonetic">
-              {{ item.phoneticUs || item.phoneticUk }}
-            </p>
-            <p class="library-card__meaning">{{ item.meaningCn }}</p>
+          <p v-if="item.phoneticUs || item.phoneticUk" class="library-card__phonetic">
+            {{ item.phoneticUs || item.phoneticUk }}
+          </p>
+          <p class="library-card__meaning">{{ item.meaningCn }}</p>
+          <div class="library-card__foot">
             <div class="library-card__tags">
               <span v-for="name in itemTags(item)" :key="name" class="library-card__tag">
                 {{ name }}
               </span>
               <span v-if="item.cefr" class="library-card__tag">{{ item.cefr }}</span>
             </div>
-            <p class="library-card__mastery-text">{{ masteryLabel(item) }}</p>
+            <span class="library-card__mastery-text">{{ masteryLabel(item) }}</span>
           </div>
         </article>
       </div>
@@ -336,79 +383,22 @@ onMounted(() => {
       </button>
     </nav>
 
-    <aside
-      v-if="selectedWord"
-      class="library-drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="单词详情"
-      data-testid="library-drawer"
-    >
-      <div class="library-drawer__backdrop" @click="closeDrawer"></div>
-      <div class="library-drawer__panel">
-        <header class="library-drawer__header">
-          <div>
-            <p class="library-drawer__topic">
-              {{ itemTags(selectedWord).join(' · ') }}
-              <span v-if="selectedWord.cefr"> · 难度 {{ selectedWord.cefr }}</span>
-            </p>
-            <h2 class="library-drawer__word">{{ selectedWord.word }}</h2>
-            <p
-              v-if="selectedWord.phoneticUk || selectedWord.phoneticUs"
-              class="library-drawer__phonetic"
-            >
-              <span v-if="selectedWord.phoneticUk">英 {{ selectedWord.phoneticUk }}</span>
-              <span v-if="selectedWord.phoneticUs">美 {{ selectedWord.phoneticUs }}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            class="library-drawer__close"
-            aria-label="关闭详情"
-            data-testid="library-drawer-close"
-            @click="closeDrawer"
-          >
-            关闭
-          </button>
-        </header>
-
-        <div class="library-drawer__content">
-          <p class="library-drawer__meaning">{{ selectedWord.meaningCn }}</p>
-          <p v-if="selectedWord.meaningEn" class="library-drawer__meaning-en">
-            {{ selectedWord.meaningEn }}
-          </p>
-          <p v-if="selectedWord.partOfSpeech" class="library-drawer__meta">
-            词性：{{ selectedWord.partOfSpeech }}
-          </p>
-          <p v-if="selectedWord.collocation" class="library-drawer__meta">
-            常用搭配：{{ selectedWord.collocation }}
-          </p>
-          <div v-if="selectedWord.exampleSentence" class="library-drawer__example">
-            <p class="library-drawer__example-sentence">{{ selectedWord.exampleSentence }}</p>
-            <p v-if="selectedWord.exampleTranslation" class="library-drawer__example-cn">
-              {{ selectedWord.exampleTranslation }}
-            </p>
-          </div>
-          <p class="library-drawer__meta">掌握状态：{{ masteryLabel(selectedWord) }}</p>
-          <div class="library-drawer__actions">
-            <button
-              type="button"
-              class="library-drawer__button"
-              :aria-label="`朗读单词 ${selectedWord.word}`"
-              data-testid="library-speak"
-              @click="speak(selectedWord)"
-            >
-              朗读发音
-            </button>
-            <button
-              type="button"
-              class="library-drawer__button library-drawer__button--primary"
-              data-testid="library-add-favorite"
-              @click="openFavoritePicker"
-            >
-              加入生词本
-            </button>
-          </div>
+    <!-- 详情直接复用单词详情抽屉：右上关闭、上一个/下一个、收藏，字段都来自词条本身。 -->
+    <div v-if="selectedWord" data-testid="library-drawer">
+      <WordDetailDrawer
+        :detail="detailData"
+        :favorited="favoritedIds.includes(selectedWord.wordId)"
+        :busy="favoritePickerOpen"
+        :has-prev="selectedIndex > 0"
+        :has-next="selectedIndex >= 0 && selectedIndex < items.length - 1"
+        :stage-label="masteryLabel(selectedWord)"
+        @close="closeDrawer"
+        @speak="onDetailSpeak"
+        @favorite="openFavoritePicker"
+        @prev="step(-1)"
+        @next="step(1)"
+      >
+        <template #extra>
           <FavoriteFolderPicker
             v-if="favoritePickerOpen"
             :word-id="selectedWord.wordId"
@@ -417,12 +407,13 @@ onMounted(() => {
             @done="onFavoritePicked"
             @close="favoritePickerOpen = false"
           />
-          <p v-if="favoriteMessage" class="library-drawer__success" role="status">
-            {{ favoriteMessage }}
-          </p>
-        </div>
-      </div>
-    </aside>
+        </template>
+      </WordDetailDrawer>
+    </div>
+
+    <p v-if="favoriteMessage" class="library-toast" role="status" data-testid="library-toast">
+      {{ favoriteMessage }}
+    </p>
   </main>
 </template>
 
@@ -475,6 +466,22 @@ onMounted(() => {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+}
+
+/* 「我的词书」：词库页只留一个入口，选书与计划统一在词书页里做。 */
+.library-book-link {
+  justify-self: start;
+  padding: 0.2rem 0.65rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.library-book-link:hover {
+  color: var(--color-primary);
 }
 
 .library-search {
@@ -602,65 +609,75 @@ onMounted(() => {
   gap: var(--space-4);
 }
 
+/* 词卡：一张卡里放「首字母徽章 + 单词 + 掌握点 + 音标 + 释义 + 标签」，
+   不再给每个词一块 120px 的巨字母封面——20 个 A 只是噪声。 */
 .library-card {
   display: grid;
-  overflow: hidden;
+  gap: 0.3rem;
+  align-content: start;
+  padding: 0.7rem 0.8rem 0.65rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   cursor: pointer;
   text-align: left;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 .library-card:hover,
 .library-card:focus-visible {
   border-color: var(--color-primary);
+  box-shadow: 0 6px 16px rgb(37 99 235 / 10%);
   outline: none;
 }
 
-.library-card__cover {
+.library-card__head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.library-card__avatar {
   display: grid;
-  height: 120px;
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
+  overflow: hidden;
   place-items: center;
   background: var(--color-primary-soft);
+  border-radius: 8px;
 }
 
 .library-card__image {
   width: 100%;
-  height: 120px;
+  height: 100%;
   object-fit: cover;
 }
 
 .library-card__letter {
   color: var(--color-primary);
-  font-size: 2.4rem;
+  font-size: 1rem;
   font-weight: 700;
-}
-
-.library-card__body {
-  display: grid;
-  gap: 0.35rem;
-  padding: var(--space-3);
-}
-
-.library-card__title-row {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
 }
 
 .library-card__word {
+  min-width: 0;
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .library-card__status {
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 999px;
   flex: 0 0 auto;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-left: auto;
+  border-radius: 999px;
 }
 
 .library-card__status--new {
@@ -678,35 +695,52 @@ onMounted(() => {
 .library-card__phonetic {
   margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .library-card__meaning {
   margin: 0;
   color: var(--color-text);
-  font-size: 0.88rem;
-  line-height: 1.5;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.library-card__foot {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.1rem;
 }
 
 .library-card__tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 0.25rem;
+  min-width: 0;
 }
 
 .library-card__tag {
-  padding: 0.1rem 0.45rem;
+  padding: 0.05rem 0.4rem;
   color: var(--color-text-muted);
   background: var(--color-surface-muted);
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
 }
 
 .library-card__mastery-text {
+  flex: 0 0 auto;
   margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.75rem;
+  font-size: 0.7rem;
 }
 
 .library-pagination {
@@ -738,152 +772,21 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.library-drawer {
+/* 收藏成功的提示：轻提示条，不打断浏览。 */
+.library-toast {
   position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.library-drawer__backdrop {
-  position: absolute;
-  inset: 0;
-  background: var(--color-backdrop);
-}
-
-.library-drawer__panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 24rem);
-  height: 100%;
-  padding: var(--space-5);
-  overflow-y: auto;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-}
-
-.library-drawer__header {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  justify-content: space-between;
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.library-drawer__topic {
+  bottom: 1.5rem;
+  left: 50%;
+  z-index: 100;
   margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.library-drawer__word {
-  margin: 0.2rem 0 0;
-  font-size: 1.7rem;
-}
-
-.library-drawer__phonetic {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0.3rem 0 0;
-  color: var(--color-text-subtle);
-  font-size: 0.86rem;
-}
-
-.library-drawer__close {
-  padding: 0.35rem 0.75rem;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.library-drawer__content {
-  display: grid;
-  gap: var(--space-3);
-  padding-top: var(--space-4);
-}
-
-.library-drawer__meaning {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-}
-
-.library-drawer__meaning-en {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-}
-
-.library-drawer__meta {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.86rem;
-}
-
-.library-drawer__example {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.library-drawer__example-sentence {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.6;
-}
-
-.library-drawer__example-cn {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.86rem;
-  line-height: 1.6;
-}
-
-.library-drawer__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.library-drawer__button {
-  padding: 0.55rem 0.9rem;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.library-drawer__button--primary {
+  padding: 0.55rem 1.1rem;
   color: var(--color-surface);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-}
-
-.library-drawer__button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.library-drawer__success {
-  margin: 0;
-  color: var(--color-success);
+  background: rgba(15, 23, 42, 0.92);
+  border-radius: 999px;
   font-size: 0.86rem;
   font-weight: 600;
+  transform: translateX(-50%);
+  animation: fade-in 0.16s ease-out;
 }
 
 @media (max-width: 900px) {

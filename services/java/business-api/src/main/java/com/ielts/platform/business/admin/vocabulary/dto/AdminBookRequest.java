@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 public record AdminBookRequest(
         String name,
         String description,
+        String examType,
         String level,
         String source,
         Integer sortOrder

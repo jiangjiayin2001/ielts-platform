@@ -1,50 +1,23 @@
 import type {
   AdminPracticeQuestion,
   AdminPracticeQuestionSetDetail,
-  AdminPracticeQuestionSetListData,
-  AdminPracticeQuestionSetSummary,
   AdminQuestionDeleted,
   CreateAdminQuestionRequest,
-  CreateAdminQuestionSetRequest,
   PatchAdminQuestionRequest,
 } from './types'
 import { request } from './http'
 
-/** 管理员题库接口路径；所有请求路径由此常量拼接，禁止在页面写死路径。 */
-const QUESTION_SETS_PATH = '/v1/admin/practice/question-sets'
-
-export interface AdminPracticeListParams {
-  limit?: number
-  keyword?: string
-}
+/**
+ * 管理员「题库内题目」接口路径（旧前缀）。
+ *
+ * <p>仅保留被 {@code AdminPracticeDetailView} / {@code AdminContentView} 使用的读写题目能力；
+ * 题库的新建/列表已统一走 {@code api/adminQuestionSets.ts}（{@code /v1/admin/question-sets}）。
+ * 旧前缀仍在契约内并被后端保留，仅为兼容既有编辑页，不再扩展。
+ */
+const LEGACY_QUESTION_SETS_PATH = '/v1/admin/practice/question-sets'
 
 function questionSetPath(questionSetId: string): string {
-  return `${QUESTION_SETS_PATH}/${encodeURIComponent(questionSetId)}`
-}
-
-export async function listQuestionSets(
-  params: AdminPracticeListParams = {},
-): Promise<AdminPracticeQuestionSetSummary[]> {
-  const search = new URLSearchParams()
-  if (params.limit !== undefined) search.set('limit', String(params.limit))
-  const keyword = params.keyword?.trim()
-  if (keyword) search.set('keyword', keyword)
-  const query = search.toString()
-  const envelope = await request<AdminPracticeQuestionSetListData>(
-    `${QUESTION_SETS_PATH}${query ? `?${query}` : ''}`,
-    { method: 'GET' },
-  )
-  return envelope.data.items
-}
-
-export async function createQuestionSet(
-  body: CreateAdminQuestionSetRequest,
-): Promise<AdminPracticeQuestionSetDetail> {
-  const envelope = await request<{ questionSet: AdminPracticeQuestionSetDetail }>(
-    QUESTION_SETS_PATH,
-    { method: 'POST', body },
-  )
-  return envelope.data.questionSet
+  return `${LEGACY_QUESTION_SETS_PATH}/${encodeURIComponent(questionSetId)}`
 }
 
 export async function getQuestionSet(
@@ -89,13 +62,4 @@ export async function deleteQuestion(
     { method: 'DELETE' },
   )
   return envelope.data
-}
-
-export const adminPracticeApi = {
-  listQuestionSets,
-  createQuestionSet,
-  getQuestionSet,
-  appendQuestion,
-  patchQuestion,
-  deleteQuestion,
 }

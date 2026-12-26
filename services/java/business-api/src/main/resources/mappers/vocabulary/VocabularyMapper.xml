@@ -115,6 +115,7 @@
             <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
             <arg column="stage" javaType="_int" jdbcType="INTEGER" name="stage"/>
             <arg column="last_reviewed_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastReviewedAt"/>
+            <arg column="favorited_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="favoritedAt"/>
             <arg column="state" javaType="java.lang.String" jdbcType="VARCHAR" name="state"/>
             <arg column="stability" javaType="java.lang.Double" jdbcType="DOUBLE" name="stability"/>
             <arg column="folder_id" javaType="java.util.UUID" jdbcType="CHAR" name="folderId"
@@ -182,8 +183,13 @@
             <arg column="book_id" javaType="java.util.UUID" jdbcType="CHAR" name="bookId"
                  typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
             <arg column="new_per_day" javaType="_int" jdbcType="INTEGER" name="newPerDay"/>
+            <arg column="review_per_day" javaType="_int" jdbcType="INTEGER" name="reviewPerDay"/>
             <arg column="target_retention" javaType="_double" jdbcType="DOUBLE" name="targetRetention"/>
+            <arg column="listen_enabled" javaType="_boolean" jdbcType="TINYINT" name="listenEnabled"/>
+            <arg column="spelling_enabled" javaType="_boolean" jdbcType="TINYINT" name="spellingEnabled"/>
+            <arg column="study_scope" javaType="java.lang.String" jdbcType="VARCHAR" name="studyScope"/>
             <arg column="is_active" javaType="_boolean" jdbcType="TINYINT" name="active"/>
+            <arg column="selected_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="selectedAt"/>
             <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
             <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="updatedAt"/>
         </constructor>
@@ -275,7 +281,31 @@
             <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
             <arg column="description" javaType="java.lang.String" jdbcType="VARCHAR" name="description"/>
             <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="exam_type" javaType="java.lang.String" jdbcType="VARCHAR" name="examType"/>
+            <arg column="owner_user_id" javaType="java.util.UUID" jdbcType="CHAR" name="ownerUserId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="built_in" javaType="_boolean" jdbcType="TINYINT" name="builtIn"/>
             <arg column="word_count" javaType="_int" jdbcType="INTEGER" name="wordCount"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="VocabularyBookStatResultMap"
+               type="com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="book_id" javaType="java.util.UUID" jdbcType="CHAR" name="bookId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="name" javaType="java.lang.String" jdbcType="VARCHAR" name="name"/>
+            <arg column="description" javaType="java.lang.String" jdbcType="VARCHAR" name="description"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="exam_type" javaType="java.lang.String" jdbcType="VARCHAR" name="examType"/>
+            <arg column="built_in" javaType="_boolean" jdbcType="TINYINT" name="builtIn"/>
+            <arg column="owner_user_id" javaType="java.util.UUID" jdbcType="CHAR" name="ownerUserId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="total_words" javaType="_int" jdbcType="INTEGER" name="totalWords"/>
+            <arg column="learned" javaType="_int" jdbcType="INTEGER" name="learned"/>
+            <arg column="mastered" javaType="_int" jdbcType="INTEGER" name="mastered"/>
+            <arg column="due" javaType="_int" jdbcType="INTEGER" name="due"/>
         </constructor>
     </resultMap>
 
@@ -372,6 +402,14 @@
         FROM vocab_reviews rv
         INNER JOIN vocab_words w ON w.id = rv.word_id
         WHERE rv.user_id = #{userId, jdbcType=CHAR}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = rv.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
         ORDER BY
             CASE WHEN rv.due_at IS NOT NULL AND rv.due_at &lt;= #{now, jdbcType=TIMESTAMP}
                  THEN 0 ELSE 1 END ASC,
@@ -574,6 +612,7 @@
             'FAVORITE' AS source,
             MAX(t.stage) AS stage,
             MAX(t.touched_at) AS last_reviewed_at,
+            MAX(t.favorited_at) AS favorited_at,
             MAX(t.state) AS state,
             MAX(t.stability) AS stability,
             MAX(t.folder_id) AS folder_id,
@@ -741,7 +780,9 @@
     </insert>
 
     <select id="selectSettings" resultMap="VocabularySettingsResultMap">
-        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
+        SELECT s.user_id, s.book_id, s.new_per_day, s.review_per_day, s.target_retention,
+               s.listen_enabled, s.spelling_enabled, s.study_scope, s.is_active,
+               s.selected_at, s.created_at, s.updated_at
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.is_active = 1
@@ -749,7 +790,9 @@
     </select>
 
     <select id="selectBookSettings" resultMap="VocabularySettingsResultMap">
-        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
+        SELECT s.user_id, s.book_id, s.new_per_day, s.review_per_day, s.target_retention,
+               s.listen_enabled, s.spelling_enabled, s.study_scope, s.is_active,
+               s.selected_at, s.created_at, s.updated_at
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.book_id = #{bookId, jdbcType=CHAR}
@@ -757,26 +800,39 @@
     </select>
 
     <select id="selectUserSettings" resultMap="VocabularySettingsResultMap">
-        SELECT s.user_id, s.book_id, s.new_per_day, s.target_retention, s.is_active, s.created_at, s.updated_at
+        SELECT s.user_id, s.book_id, s.new_per_day, s.review_per_day, s.target_retention,
+               s.listen_enabled, s.spelling_enabled, s.study_scope, s.is_active,
+               s.selected_at, s.created_at, s.updated_at
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
-        ORDER BY s.created_at ASC
+        ORDER BY s.selected_at ASC, s.created_at ASC
     </select>
 
     <insert id="upsertSettings">
         INSERT INTO vocab_settings
-            (user_id, book_id, new_per_day, target_retention, is_active, created_at, updated_at)
+            (user_id, book_id, new_per_day, review_per_day, target_retention,
+             listen_enabled, spelling_enabled, study_scope, is_active,
+             selected_at, created_at, updated_at)
         VALUES
             (#{userId, jdbcType=CHAR},
              #{bookId, jdbcType=CHAR},
              #{newPerDay, jdbcType=INTEGER},
+             #{reviewPerDay, jdbcType=INTEGER},
              #{targetRetention, jdbcType=DOUBLE},
+             #{listenEnabled, jdbcType=TINYINT},
+             #{spellingEnabled, jdbcType=TINYINT},
+             #{studyScope, jdbcType=VARCHAR},
              #{active, jdbcType=TINYINT},
+             #{selectedAt, jdbcType=TIMESTAMP},
              #{createdAt, jdbcType=TIMESTAMP},
              #{updatedAt, jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
             new_per_day = #{newPerDay, jdbcType=INTEGER},
+            review_per_day = #{reviewPerDay, jdbcType=INTEGER},
             target_retention = #{targetRetention, jdbcType=DOUBLE},
+            listen_enabled = #{listenEnabled, jdbcType=TINYINT},
+            spelling_enabled = #{spellingEnabled, jdbcType=TINYINT},
+            study_scope = #{studyScope, jdbcType=VARCHAR},
             is_active = #{active, jdbcType=TINYINT},
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
     </insert>
@@ -871,6 +927,14 @@
         SELECT r.state AS state, COUNT(*) AS state_count
         FROM vocab_reviews r
         WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND EXISTS (
+            SELECT 1 FROM vocab_book_words bw
+            WHERE bw.word_id = r.word_id
+              AND bw.book_id IN
+              <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                  #{bookId, jdbcType=CHAR}
+              </foreach>
+          )
         GROUP BY r.state
     </select>
 
@@ -879,13 +943,18 @@
             t.name AS topic,
             COUNT(*) AS total,
             CAST(COALESCE(SUM(CASE
-                WHEN r.state = 'REVIEW' AND r.stability &gt;= 21 THEN 1 ELSE 0
+                WHEN r.state = 'REVIEW' AND r.stability &gt;= #{masteryStability, jdbcType=DOUBLE} THEN 1 ELSE 0
             END), 0) AS SIGNED) AS mastered
         FROM vocab_tags t
         INNER JOIN vocab_word_tags wt ON wt.tag_id = t.id
+        INNER JOIN vocab_book_words bw ON bw.word_id = wt.word_id
         LEFT JOIN vocab_reviews r
             ON r.word_id = wt.word_id
            AND r.user_id = #{userId, jdbcType=CHAR}
+        WHERE bw.book_id IN
+            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                #{bookId, jdbcType=CHAR}
+            </foreach>
         GROUP BY t.id, t.name, t.sort_order
         ORDER BY t.sort_order ASC, t.name ASC
     </select>
@@ -1032,10 +1101,14 @@
             b.name,
             b.description,
             b.level,
+            b.exam_type,
+            b.owner_user_id,
+            b.built_in,
             COUNT(bw.word_id) AS word_count
         FROM vocab_books b
         LEFT JOIN vocab_book_words bw ON bw.book_id = b.id
-        GROUP BY b.id, b.name, b.description, b.level, b.sort_order
+        GROUP BY b.id, b.name, b.description, b.level, b.exam_type, b.owner_user_id,
+                 b.built_in, b.sort_order
         ORDER BY b.sort_order ASC, b.name ASC
     </select>
 
@@ -1051,8 +1124,12 @@
         LIMIT 1
     </select>
 
-    <select id="selectDefaultBookId" resultType="java.lang.String">
-        SELECT b.id FROM vocab_books b ORDER BY b.sort_order ASC, b.name ASC LIMIT 1
+    <select id="selectSelectedBookIds" resultType="java.lang.String">
+        SELECT s.book_id
+        FROM vocab_settings s
+        INNER JOIN vocab_books b ON b.id = s.book_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+        ORDER BY s.selected_at ASC, s.created_at ASC
     </select>
 
     <update id="activateBook">
@@ -1061,5 +1138,266 @@
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
         WHERE user_id = #{userId, jdbcType=CHAR}
     </update>
+
+    <!--
+      取消选择：只删掉不在保留集合里的书。学习流水（vocab_reviews / vocab_answer_logs）
+      不跟着删，历史进度因此得以保留，重新选回这本书即可继续。
+    -->
+    <delete id="deselectBooksExcept">
+        DELETE FROM vocab_settings
+        WHERE user_id = #{userId, jdbcType=CHAR}
+        <if test="bookIds != null and bookIds.size() > 0">
+            AND book_id NOT IN
+            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                #{bookId, jdbcType=CHAR}
+            </foreach>
+        </if>
+    </delete>
+
+    <!--
+      词书选择页的每本书统计。learned = 这本书里留下过复习记录的词；
+      mastered = 进入长期记忆（FSRS stability >= 21 天）的词；due = 今天到期的词。
+    -->
+    <select id="selectBookStats" resultMap="VocabularyBookStatResultMap">
+        SELECT
+            b.id AS book_id,
+            b.name,
+            b.description,
+            b.level,
+            b.exam_type,
+            b.built_in,
+            b.owner_user_id,
+            COUNT(bw.word_id) AS total_words,
+            CAST(COALESCE(SUM(CASE WHEN r.id IS NOT NULL THEN 1 ELSE 0 END), 0) AS SIGNED) AS learned,
+            CAST(COALESCE(SUM(CASE
+                WHEN r.state = 'REVIEW' AND r.stability &gt;= #{masteryStability, jdbcType=DOUBLE}
+                THEN 1 ELSE 0 END), 0) AS SIGNED) AS mastered,
+            CAST(COALESCE(SUM(CASE
+                WHEN r.id IS NOT NULL AND r.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+                THEN 1 ELSE 0 END), 0) AS SIGNED) AS due
+        FROM vocab_books b
+        LEFT JOIN vocab_book_words bw ON bw.book_id = b.id
+        LEFT JOIN vocab_reviews r
+            ON r.word_id = bw.word_id
+           AND r.user_id = #{userId, jdbcType=CHAR}
+        <where>
+            <!-- 学员能看到的词书：平台/机构提供的（没有归属人的） + 自己自建的。
+                 管理员后台建的书 owner_user_id 为 NULL、built_in 为 0，必须让学员看得到，
+                 否则建完书在词书选择页里根本找不到。 -->
+            <if test="ownerUserId != null">
+                AND (b.owner_user_id IS NULL OR b.owner_user_id = #{ownerUserId, jdbcType=CHAR})
+            </if>
+        </where>
+        GROUP BY b.id, b.name, b.description, b.level, b.exam_type, b.built_in,
+                 b.owner_user_id, b.sort_order
+        ORDER BY b.built_in DESC, b.sort_order ASC, b.name ASC
+    </select>
+
+    <!-- 某本书今天新学了多少、复习了多少（两道配额各自计数，互不挤占）。 -->
+    <select id="countBookDayProgress" resultType="int">
+        SELECT CAST(
+            CASE #{kind, jdbcType=VARCHAR}
+                WHEN 'NEW' THEN
+                    (SELECT COUNT(*) FROM vocab_reviews r
+                     INNER JOIN vocab_book_words bw ON bw.word_id = r.word_id
+                     WHERE r.user_id = #{userId, jdbcType=CHAR}
+                       AND bw.book_id = #{bookId, jdbcType=CHAR}
+                       AND r.created_at &gt;= #{dayStart, jdbcType=TIMESTAMP}
+                       AND r.created_at &lt; #{dayEnd, jdbcType=TIMESTAMP})
+                ELSE
+                    (SELECT COUNT(*) FROM vocab_reviews r
+                     INNER JOIN vocab_book_words bw ON bw.word_id = r.word_id
+                     WHERE r.user_id = #{userId, jdbcType=CHAR}
+                       AND bw.book_id = #{bookId, jdbcType=CHAR}
+                       AND r.created_at &lt; #{dayStart, jdbcType=TIMESTAMP}
+                       AND r.last_review_at &gt;= #{dayStart, jdbcType=TIMESTAMP}
+                       AND r.last_review_at &lt; #{dayEnd, jdbcType=TIMESTAMP})
+            END AS SIGNED)
+    </select>
+
+    <select id="selectDueReviewWordsInBooks" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            r.state,
+            r.stability,
+            r.due_at
+        FROM vocab_reviews r
+        INNER JOIN vocab_words w ON w.id = r.word_id
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+        <if test="masteredOnly">
+            AND r.state = 'REVIEW'
+            AND r.stability &gt;= #{masteryStability, jdbcType=DOUBLE}
+        </if>
+        ORDER BY r.due_at ASC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectNewStudyWordsInBooks" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            NULL AS state,
+            NULL AS stability,
+            NULL AS due_at
+        FROM vocab_words w
+        INNER JOIN vocab_book_words bw ON bw.word_id = w.id
+        WHERE bw.book_id IN
+            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                #{bookId, jdbcType=CHAR}
+            </foreach>
+          AND NOT EXISTS (
+              SELECT 1 FROM vocab_reviews r
+              WHERE r.user_id = #{userId, jdbcType=CHAR}
+                AND r.word_id = w.id
+          )
+        <if test="scope == 'FAVORITES'">
+          AND EXISTS (
+              SELECT 1 FROM vocab_favorites f
+              WHERE f.user_id = #{userId, jdbcType=CHAR}
+                AND f.word_id = w.id
+          )
+        </if>
+        ORDER BY (w.cefr IS NULL) ASC, w.cefr ASC, w.word ASC, w.id ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <!-- 错词强化：答错过的词，且不在今天的到期复习队列里（避免同一词两处出现）。 -->
+    <select id="selectMistakeWordsInBooks" resultMap="VocabularyStudyWordResultMap">
+        SELECT
+            <include refid="StudyWord_Columns"/>,
+            r.state,
+            r.stability,
+            r.due_at
+        FROM vocab_reviews r
+        INNER JOIN vocab_words w ON w.id = r.word_id
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.wrong_count &gt; 0
+          AND r.due_at &gt; #{now, jdbcType=TIMESTAMP}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+        ORDER BY r.wrong_count DESC, r.last_wrong_at DESC, w.word ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <!-- 只统计计数，不取整行：入口状态判断用，避免把 5000 个 id 拉进内存。 -->
+    <select id="countNewStudyWordsInBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_words w
+        INNER JOIN vocab_book_words bw ON bw.word_id = w.id
+        WHERE bw.book_id IN
+            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                #{bookId, jdbcType=CHAR}
+            </foreach>
+          AND NOT EXISTS (
+              SELECT 1 FROM vocab_reviews r
+              WHERE r.user_id = #{userId, jdbcType=CHAR}
+                AND r.word_id = w.id
+          )
+        <if test="scope == 'FAVORITES'">
+          AND EXISTS (
+              SELECT 1 FROM vocab_favorites f
+              WHERE f.user_id = #{userId, jdbcType=CHAR}
+                AND f.word_id = w.id
+          )
+        </if>
+    </select>
+
+    <select id="countDueReviewsInBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.due_at &lt;= #{now, jdbcType=TIMESTAMP}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+    </select>
+
+    <select id="countMistakeWordsInBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.wrong_count &gt; 0
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+    </select>
+    <select id="countWordsInBooks" resultType="int">
+        SELECT COUNT(DISTINCT bw.word_id)
+        FROM vocab_book_words bw
+        WHERE bw.book_id IN
+            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                #{bookId, jdbcType=CHAR}
+            </foreach>
+    </select>
+
+    <select id="countLearnedInBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+    </select>
+
+    <select id="countMasteredInBooks" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.state = 'REVIEW'
+          AND r.stability &gt;= #{masteryStability, jdbcType=DOUBLE}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+    </select>
+
+    <select id="countLearnedBetween" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.created_at &gt;= #{start, jdbcType=TIMESTAMP}
+          AND r.created_at &lt; #{end, jdbcType=TIMESTAMP}
+          AND EXISTS (
+              SELECT 1 FROM vocab_book_words bw
+              WHERE bw.word_id = r.word_id
+                AND bw.book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId, jdbcType=CHAR}
+                </foreach>
+          )
+    </select>
 
 </mapper>

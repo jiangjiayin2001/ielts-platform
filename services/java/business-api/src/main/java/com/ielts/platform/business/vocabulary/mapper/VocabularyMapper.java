@@ -1,6 +1,7 @@
 package com.ielts.platform.business.vocabulary.mapper;
 
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -217,8 +218,13 @@ public interface VocabularyMapper {
             @Param("userId") String userId,
             @Param("bookId") String bookId,
             @Param("newPerDay") int newPerDay,
+            @Param("reviewPerDay") int reviewPerDay,
             @Param("targetRetention") double targetRetention,
+            @Param("listenEnabled") boolean listenEnabled,
+            @Param("spellingEnabled") boolean spellingEnabled,
+            @Param("studyScope") String studyScope,
             @Param("active") boolean active,
+            @Param("selectedAt") Instant selectedAt,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt
     );
@@ -243,6 +249,7 @@ public interface VocabularyMapper {
     /** 每日复习抽词：学了有复习记录的词里，先取今天到期的，其余按当天种子打散。 */
     List<VocabularyStudyWordRow> selectReviewWords(
             @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
             @Param("now") Instant now,
             @Param("seed") long seed,
             @Param("limit") int limit
@@ -270,9 +277,18 @@ public interface VocabularyMapper {
             @Param("end") Instant end
     );
 
-    List<VocabularyStateCountRow> countReviewsByState(@Param("userId") String userId);
+    /** 按学习状态统计词量；bookIds 非空时只统计这些词书内的词（进度隔离）。 */
+    List<VocabularyStateCountRow> countReviewsByState(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds
+    );
 
-    List<VocabularyTopicStatRow> countTopicStats(@Param("userId") String userId);
+    /** 按标签统计掌握情况；bookIds 非空时只统计这些词书内的词（进度隔离）。 */
+    List<VocabularyTopicStatRow> countTopicStats(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("masteryStability") double masteryStability
+    );
 
     List<Instant> selectLastReviewTimes(@Param("userId") String userId);
 
@@ -331,7 +347,90 @@ public interface VocabularyMapper {
 
     String selectActiveBookId(@Param("userId") String userId);
 
-    String selectDefaultBookId();
+    /** 已选择的词书（vocab_settings 有行即视为已选），按选择时间升序。 */
+    List<String> selectSelectedBookIds(@Param("userId") String userId);
+
+    /** 每本书 + 该学员的累计进度；ownerUserId 非空时把自建词书一并纳入可见范围。 */
+    List<VocabularyBookStatRow> selectBookStats(
+            @Param("userId") String userId,
+            @Param("ownerUserId") String ownerUserId,
+            @Param("now") Instant now,
+            @Param("masteryStability") double masteryStability
+    );
+
+    /** 某本书今天已消耗的配额；kind = NEW 时数新学词，否则数复习词。 */
+    int countBookDayProgress(
+            @Param("userId") String userId,
+            @Param("bookId") String bookId,
+            @Param("kind") String kind,
+            @Param("dayStart") Instant dayStart,
+            @Param("dayEnd") Instant dayEnd
+    );
+
+    List<VocabularyStudyWordRow> selectDueReviewWordsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("now") Instant now,
+            @Param("limit") int limit,
+            @Param("masteredOnly") boolean masteredOnly,
+            @Param("masteryStability") double masteryStability
+    );
+
+    List<VocabularyStudyWordRow> selectNewStudyWordsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("limit") int limit,
+            @Param("scope") String scope
+    );
+
+    List<VocabularyStudyWordRow> selectMistakeWordsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("now") Instant now,
+            @Param("limit") int limit
+    );
+
+    int countNewStudyWordsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("scope") String scope
+    );
+
+    int countDueReviewsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("now") Instant now
+    );
+
+    int countMistakeWordsInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds
+    );
+
+    int countLearnedInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds
+    );
+
+    int countWordsInBooks(@Param("bookIds") List<String> bookIds);
+
+    int countMasteredInBooks(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("masteryStability") double masteryStability
+    );
+
+    int countLearnedBetween(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
+
+    int deselectBooksExcept(
+            @Param("userId") String userId,
+            @Param("bookIds") List<String> bookIds
+    );
 
     int activateBook(
             @Param("userId") String userId,

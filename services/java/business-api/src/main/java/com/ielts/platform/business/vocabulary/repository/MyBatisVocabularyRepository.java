@@ -2,11 +2,13 @@ package com.ielts.platform.business.vocabulary.repository;
 
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyMastery;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
@@ -39,6 +41,9 @@ import java.util.UUID;
  */
 @Repository
 public class MyBatisVocabularyRepository implements VocabularyRepository {
+
+    /** 「已掌握」的唯一阈值来源，SQL 侧也由参数传入。 */
+    private static final double MASTERY_STABILITY = VocabularyMastery.STABILITY_DAYS;
 
     private final VocabularyMapper mapper;
 
@@ -284,8 +289,13 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
                 settings.userId().toString(),
                 settings.bookId() == null ? null : settings.bookId().toString(),
                 settings.newPerDay(),
+                settings.reviewPerDay(),
                 settings.targetRetention(),
+                settings.listenEnabled(),
+                settings.spellingEnabled(),
+                settings.studyScope(),
                 settings.active(),
+                settings.selectedAt(),
                 settings.createdAt(),
                 settings.updatedAt());
     }
@@ -308,8 +318,11 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
 
     @Override
     public List<VocabularyStudyWordRow> findReviewWords(
-            UUID userId, Instant now, long seed, int limit) {
-        return mapper.selectReviewWords(userId.toString(), now, seed, limit);
+            UUID userId, List<UUID> bookIds, Instant now, long seed, int limit) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectReviewWords(userId.toString(), toStrings(bookIds), now, seed, limit);
     }
 
     @Override
@@ -346,13 +359,22 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public List<VocabularyStateCountRow> countReviewsByState(UUID userId) {
-        return mapper.countReviewsByState(userId.toString());
+    public List<VocabularyStateCountRow> countReviewsByState(UUID userId, List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.countReviewsByState(userId.toString(), bookIds.stream().map(UUID::toString).toList());
     }
 
     @Override
-    public List<VocabularyTopicStatRow> countTopicStats(UUID userId) {
-        return mapper.countTopicStats(userId.toString());
+    public List<VocabularyTopicStatRow> countTopicStats(UUID userId, List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.countTopicStats(
+                userId.toString(),
+                bookIds.stream().map(UUID::toString).toList(),
+                MASTERY_STABILITY);
     }
 
     @Override
@@ -477,13 +499,125 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public Optional<UUID> findDefaultBookId() {
-        return Optional.ofNullable(mapper.selectDefaultBookId()).map(UUID::fromString);
+    public Optional<UUID> findEffectiveBookId(UUID userId) {
+        // 只认已选且被设为 active 的书；不再回落默认词书，否则「没选书也能学」永远堵不住。
+        return findActiveBookId(userId);
     }
 
     @Override
-    public Optional<UUID> findEffectiveBookId(UUID userId) {
-        return findActiveBookId(userId).or(this::findDefaultBookId);
+    public List<UUID> findSelectedBookIds(UUID userId) {
+        return mapper.selectSelectedBookIds(userId.toString()).stream().map(UUID::fromString).toList();
+    }
+
+    @Override
+    public List<VocabularyBookStatRow> findBookStats(UUID userId, Instant now, double masteryStability) {
+        return mapper.selectBookStats(userId.toString(), userId.toString(), now, masteryStability);
+    }
+
+    @Override
+    public int countBookDayProgress(
+            UUID userId, UUID bookId, String kind, Instant dayStart, Instant dayEnd) {
+        return mapper.countBookDayProgress(
+                userId.toString(), bookId.toString(), kind, dayStart, dayEnd);
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findDueReviewWordsInBooks(
+            UUID userId, List<UUID> bookIds, Instant now, int limit, boolean masteredOnly) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectDueReviewWordsInBooks(
+                userId.toString(), toStrings(bookIds), now, limit, masteredOnly, MASTERY_STABILITY);
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findNewStudyWordsInBooks(
+            UUID userId, List<UUID> bookIds, int limit, String scope) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectNewStudyWordsInBooks(
+                userId.toString(), toStrings(bookIds), limit, scope);
+    }
+
+    @Override
+    public List<VocabularyStudyWordRow> findMistakeWordsInBooks(
+            UUID userId, List<UUID> bookIds, Instant now, int limit) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectMistakeWordsInBooks(userId.toString(), toStrings(bookIds), now, limit);
+    }
+
+    @Override
+    public int countNewStudyWordsInBooks(UUID userId, List<UUID> bookIds, String scope) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countNewStudyWordsInBooks(userId.toString(), toStrings(bookIds), scope);
+    }
+
+    @Override
+    public int countDueReviewsInBooks(UUID userId, List<UUID> bookIds, Instant now) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countDueReviewsInBooks(userId.toString(), toStrings(bookIds), now);
+    }
+
+    @Override
+    public int countMistakeWordsInBooks(UUID userId, List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countMistakeWordsInBooks(userId.toString(), toStrings(bookIds));
+    }
+
+    @Override
+    public int countWordsInBooks(List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countWordsInBooks(toStrings(bookIds));
+    }
+
+    @Override
+    public int countLearnedInBooks(UUID userId, List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countLearnedInBooks(userId.toString(), toStrings(bookIds));
+    }
+
+    @Override
+    public int countMasteredInBooks(UUID userId, List<UUID> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countMasteredInBooks(
+                userId.toString(), toStrings(bookIds), MASTERY_STABILITY);
+    }
+
+    @Override
+    public int countLearnedBetween(UUID userId, List<UUID> bookIds, Instant start, Instant end) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return 0;
+        }
+        return mapper.countLearnedBetween(userId.toString(), toStrings(bookIds), start, end);
+    }
+
+    @Override
+    public int deselectBooksExcept(UUID userId, List<UUID> bookIds) {
+        return mapper.deselectBooksExcept(userId.toString(), toStrings(bookIds));
+    }
+
+    private static List<String> toStrings(Collection<UUID> ids) {
+        List<String> out = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            out.add(id.toString());
+        }
+        return out;
     }
 
     @Override

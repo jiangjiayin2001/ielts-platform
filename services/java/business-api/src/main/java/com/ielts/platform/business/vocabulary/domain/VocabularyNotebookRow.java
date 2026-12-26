@@ -11,6 +11,8 @@ import java.util.UUID;
  * {@code exampleTranslation} 是词条自带的用法信息，可为 {@code null}（部分词没有例句或搭配）。
  *
  * <p>{@code folderId} / {@code folderName} 只在已归类时才有值，未归类为 {@code null}。
+ *
+ * <p>{@code favoritedAt} 是收藏时间，前端的「按添加时间排序」用它，不拿复习时间凑数。
  */
 public record VocabularyNotebookRow(
         UUID wordId,
@@ -24,6 +26,7 @@ public record VocabularyNotebookRow(
         String source,
         int stage,
         Instant lastReviewedAt,
+        Instant favoritedAt,
         String state,
         Double stability,
         UUID folderId,

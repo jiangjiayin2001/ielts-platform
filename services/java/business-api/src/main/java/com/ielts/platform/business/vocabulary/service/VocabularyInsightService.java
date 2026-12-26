@@ -9,6 +9,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerStatsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyMistakeBriefRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyMistakeRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyMastery;
 import com.ielts.platform.business.vocabulary.domain.VocabularyPeriodTagRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopic;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWeakTagRow;
@@ -69,7 +70,7 @@ public class VocabularyInsightService {
     private static final int TOP_WORDS_LIMIT = 5;
     private static final int REPORT_WEAK_TAGS_LIMIT = 3;
     private static final int MAX_REPORT_OFFSET = 24;
-    private static final double MASTERY_STABILITY_DAYS = 21.0;
+    private static final double MASTERY_STABILITY_DAYS = VocabularyMastery.STABILITY_DAYS;
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;

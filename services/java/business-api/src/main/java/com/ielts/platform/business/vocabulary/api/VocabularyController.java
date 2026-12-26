@@ -2,7 +2,8 @@ package com.ielts.platform.business.vocabulary.api;
 
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyAnswerRequest;
-import com.ielts.platform.business.vocabulary.dto.VocabularyBookListDataDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyCatalogItemDto;
+import com.ielts.platform.business.vocabulary.dto.VocabularyEntryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFavoriteFolderRequest;
@@ -18,6 +19,7 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
+import com.ielts.platform.business.vocabulary.dto.VocabularySelectionRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
@@ -174,11 +176,12 @@ public class VocabularyController {
 
     @GetMapping("/study/queue")
     public ResponseEntity<ApiResponse<VocabularyQueueDataDto>> getStudyQueue(
-            @RequestParam(name = "limit", required = false) String limit
+            @RequestParam(name = "limit", required = false) String limit,
+            @RequestParam(name = "mode", required = false) String mode
     ) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyStudyService.getQueue(limit)));
+                .body(ApiResponse.ok(vocabularyStudyService.getQueue(limit, mode)));
     }
 
     @GetMapping("/study/review/queue")
@@ -244,19 +247,44 @@ public class VocabularyController {
                 .body(ApiResponse.ok(vocabularyCatalogService.getTags()));
     }
 
-    /** 词书列表：带已添加状态、每本书的学习计划与当前正在学的一本。 */
-    @GetMapping("/books")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> listBooks() {
+    /**
+     * 词汇模块入口状态：NO_BOOK / BOOK_EMPTY / READY / ALL_DONE。
+     *
+     * <p>前端进入词汇模块必须先调这个接口；{@code NO_BOOK} 时不得开始背单词，直接跳词书选择页。
+     */
+    @GetMapping("/entry")
+    public ResponseEntity<ApiResponse<VocabularyEntryDataDto>> entry() {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyCatalogService.getBooks()));
+                .body(ApiResponse.ok(vocabularyCatalogService.getEntry()));
+    }
+
+    /** 词书目录（词书选择页）：真实词数 + 我的进度 + 我的计划；支持考试类型与关键词筛选。 */
+    @GetMapping("/books")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> listBooks(
+            @RequestParam(value = "examType", required = false) String examType,
+            @RequestParam(value = "keyword", required = false) String keyword
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.getCatalog(examType, keyword)));
+    }
+
+    /** 一次性提交词书选择（幂等覆盖，可多选）。 */
+    @PutMapping("/books")
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> selectBooks(
+            @RequestBody VocabularySelectionRequest request
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(vocabularyCatalogService.selectBooks(request)));
     }
 
     /** 添加词书并设置学习计划，同时设为当前学习词书。 */
     @PostMapping("/books/{bookId}")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> addBook(
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> addBook(
             @PathVariable("bookId") String bookId,
-            @RequestBody VocabularySettingsRequest request
+            @RequestBody(required = false) VocabularySettingsRequest request
     ) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -265,7 +293,7 @@ public class VocabularyController {
 
     /** 切换当前学习的词书（必须是已加入的词书）。 */
     @PutMapping("/books/{bookId}")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> activateBook(
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> activateBook(
             @PathVariable("bookId") String bookId
     ) {
         return ResponseEntity.ok()
@@ -273,9 +301,9 @@ public class VocabularyController {
                 .body(ApiResponse.ok(vocabularyCatalogService.activateBook(bookId)));
     }
 
-    /** 修改一本已加入词书的学习计划。 */
+    /** 修改一本已加入词书的学习计划（部分字段更新）。 */
     @PutMapping("/books/{bookId}/settings")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> updateBookPlan(
+    public ResponseEntity<ApiResponse<VocabularySettingsDto>> updateBookPlan(
             @PathVariable("bookId") String bookId,
             @RequestBody VocabularySettingsRequest request
     ) {
@@ -284,9 +312,9 @@ public class VocabularyController {
                 .body(ApiResponse.ok(vocabularyCatalogService.updateBookPlan(bookId, request)));
     }
 
-    /** 把一本词书移出学习。 */
+    /** 取消选择一本词书（不删除历史学习记录）。 */
     @DeleteMapping("/books/{bookId}")
-    public ResponseEntity<ApiResponse<VocabularyBookListDataDto>> removeBook(
+    public ResponseEntity<ApiResponse<VocabularyCatalogItemDto.Data>> removeBook(
             @PathVariable("bookId") String bookId
     ) {
         return ResponseEntity.ok()

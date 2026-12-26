@@ -9,6 +9,7 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyMastery;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyScheduler;
@@ -392,6 +393,7 @@ public class VocabularyService {
                 row.source(),
                 row.stage(),
                 formatUtc(row.lastReviewedAt()),
+                formatUtc(row.favoritedAt()),
                 masteryOf(row.state(), row.stability()),
                 row.folderId() == null ? null : row.folderId().toString(),
                 row.folderName());
@@ -423,7 +425,7 @@ public class VocabularyService {
         if (state == null || state.isBlank()) {
             return "NEW";
         }
-        if ("REVIEW".equals(state) && stability != null && stability >= 21.0) {
+        if (VocabularyMastery.isMastered(state, stability)) {
             return "MASTERED";
         }
         return "LEARNING";

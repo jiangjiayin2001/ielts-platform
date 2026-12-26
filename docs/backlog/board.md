@@ -115,3 +115,12 @@
 | 2026-12-25 | 走查修 3 处：首页「最近记录」把精练会话错链到整卷结果页（改按 `paperId`/`questionSetId` 分流并标「题型精练」）、Band 预估只用整卷满 40 题记录、精练列表题组按 Part 1→4 排序且独立题组置底 | L1 |
 | 2026-12-25 | 走查修 2 处（精练答题）：判断题/是非题没有 options 时只给一个输入框（改为 TRUE/FALSE/NOT GIVEN 三键并回传原值）、多选题只能单选（改为可多选，回传逗号标签；后端 `PracticeGrader` 既已支持）；Java **420** 例、Web **30 文件 187 例** | L1 |
 | 2026-12-25 | 清掉仓库里 `platform\business `（尾随空格）的重复目录，`git status` 不再告警 | L1 |
+| 2026-12-26 | 项目治理审查（`项目治理审查报告-2026-12-26.md`）：门禁实测、目录治理、版本漂移、35 份 Markdown 逐份核对；B 档执行——`git rm` 6 个死文件（2 组件 + 2 视图 + 2 spec）、删 4 个 `.log` 与 `services/java/{tmp,.idea}`、根 `.idea` 与仓库 `.codebuddy`（34 份任务卡）移入 `_archive-2026-12-26/` | MainAgent |
+| 2026-12-26 | T70 词书选择业务重做（V36）：`vocab_books` 加 `examType/ownerUserId`、`vocab_settings` 加 `review_per_day/listen_enabled/spelling_enabled/study_scope/selected_at`；`/vocabulary/entry` 四态门禁（NO_BOOK/BOOK_EMPTY/READY/ALL_DONE）、`PUT /vocabulary/books` 覆盖式多选、每书计划、`/study/queue?mode=` 新词/复习两道独立配额；删掉「回落 sort_order 最小词书」的默认书逻辑 | MainAgent |
+| 2026-12-26 | 修 3 个真实缺陷：① 选了空词书时队列静默返回空（新增 `requireStudyableBooks` → 409 `VOCABULARY_BOOK_EMPTY`）；② `mode=REVIEW` 无到期词时 `source` 谎报 `NEW`；③ 管理端删书 500（`UPDATE vocab_settings SET book_id = NULL` 撞主键 NOT NULL → 改为整行删计划、历史保留）；另修 `selectBookStats` 可见性（管理员建的书 `built_in=0` 学员端看不到） | MainAgent |
+| 2026-12-26 | 管理端词书/标签进契约（8 个端点），建书支持 `examType`（IELTS/TOEFL/GRE/CET4/CET6，缺省 IELTS）；删书/删标签返回 `{bookId}`/`{tagId}` 而非复用 `{wordId}`；`check:openapi` exit 0（3 条历史路径歧义警告） | MainAgent |
+| 2026-12-26 | 验收：`scripts/e2e/vocabulary-books.ps1` **43 项断言全 PASS**（边界 A–H + 用户隔离 + 计划保存 + 考试筛选 + 删书清理）；Java **595** 例 0 失败、Web **46 文件 328 例**、`pnpm check` exit 0；镜像 `ielts-business-api:m0-44` | MainAgent |
+| 2026-12-26 | UI 走查词书选择页（1440/1366/390）：sticky footer 压住最后一行卡片、搜索按钮撑满半屏、7 组小字挤成一坨、进度条 2px 看不清 → 全部修（页面底部留白、按钮收缩、信息分两层、进度条加深加粗、操作区上边框吸底、手机 CTA 全宽）；学习页入口守卫实测：未选书访问 `/app/vocabulary` 会 `replace` 到 `/app/vocabulary/books?reason=no-book` | MainAgent |
+| 2026-12-26 | 修「学习进度隔离」残留：`/vocabulary/stats` 的按状态/按话题分布原为全库口径（`countReviewsByState`/`countTopicStats` 只按 user 过滤），现按已选词书过滤，掌握阈值改为传 `VocabularyMastery.STABILITY_DAYS`；镜像升 `m0-45`、web 升 `m0-69` | MainAgent |
+| 2026-12-26 | 题库接口收敛（B 档）：删前端未用导出 `listQuestionSets`/`createQuestionSet`/`adminPracticeApi`/`adminQuestionSetsApi`、删 `createAdminQuestionSet`（硬编码旧前缀），旧前缀常量改名 `LEGACY_QUESTION_SETS_PATH` 并写明只读兼容；契约给 5 个旧 operation 标 `deprecated: true`；`check:openapi` 仍 exit 0 | MainAgent |
+| 2026-12-26 | 复验：Java **595** 例 0 失败（62 个测试类）、Web **46 文件 328 例** + build、`pnpm check` exit 0、词书验收 **43 项全 PASS**（m0-45 镜像） | MainAgent |

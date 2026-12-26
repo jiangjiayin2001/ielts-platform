@@ -2351,6 +2351,7 @@ paths:
       tags:
         - AdminPractice
       operationId: listAdminQuestionSets
+      deprecated: true
       summary: List question sets (administrator view)
       description: >-
         Returns question sets newest first in a single page bounded by `limit`
@@ -2454,6 +2455,7 @@ paths:
       tags:
         - AdminPractice
       operationId: getAdminQuestionSet
+      deprecated: true
       summary: Read a question set with its answers
       description: >-
         Unlike the learner endpoint, answers and explanations are included. Questions
@@ -2508,6 +2510,7 @@ paths:
       tags:
         - AdminPractice
       operationId: appendAdminQuestion
+      deprecated: true
       summary: Append one question to a question set
       description: >-
         Allocates the next `seq` under a row lock on the parent set, so concurrent
@@ -2591,6 +2594,7 @@ paths:
       tags:
         - AdminPractice
       operationId: updateAdminQuestion
+      deprecated: true
       summary: Update one question of a question set
       description: >-
         修改题目集里的一道题（管理员专用）。请求体与新增题目一致，但 `type` 可以省略：
@@ -2658,6 +2662,7 @@ paths:
       tags:
         - AdminPractice
       operationId: deleteAdminQuestion
+      deprecated: true
       summary: Delete one question from a question set
       description: >-
         删除题目集里的一道题（管理员专用）。删除后同题组剩余题目的 `seq` 会重排为连续的
@@ -4118,26 +4123,27 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /api/v1/vocabulary/books:
+  /api/v1/vocabulary/entry:
     get:
       tags:
         - Vocabulary
-      operationId: listVocabularyBooks
-      summary: List word books with the learner's per-book study plan
+      operationId: getVocabularyEntry
+      summary: Vocabulary module entry state (may the learner start studying?)
       description: >-
-        Returns every word book together with the authenticated learner's per-book state:
-        added is true once the book has been added to the learner's study list, and active is
-        true for the single book currently being studied. Added books also carry the plan
-        newPerDay (5–200) and targetRetention (0.8/0.85/0.9/0.95); books not yet added leave
-        both null. activeBookId names the active book, or null when no book has been added
-        yet. Every response is Cache-Control no-store.
+        Gate for the vocabulary module. state is NO_BOOK when the learner has not selected any
+        word book — the client must send them to the book-selection screen and must not start a
+        study session. BOOK_EMPTY means the selected books contain no words. READY means there is
+        at least one new word or due review available right now. ALL_DONE means everything in the
+        selected books has been learned and nothing is due today. available.newWords and
+        available.dueReviews are already reduced by what was consumed today, so the client never
+        has to recompute the daily quotas. Every response is Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeaderParam'
       responses:
         '200':
-          description: Word books and the learner's per-book plans.
+          description: Entry state of the vocabulary module.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -4148,43 +4154,64 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+                $ref: '#/components/schemas/VocabularyEntryEnvelope'
+              example:
+                data:
+                  state: NO_BOOK
+                  selectedBookIds: []
+                  activeBookId: null
+                  activeBookName: null
+                  plan: null
+                  available: null
+                  totals:
+                    totalWords: 0
+                    learned: 0
+                    mastered: 0
+                    dueToday: 0
+                meta:
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
-    post:
+
+  /api/v1/vocabulary/books:
+    get:
       tags:
         - Vocabulary
-      operationId: addVocabularyBook
-      summary: Add a word book and set its study plan
+      operationId: listVocabularyBooks
+      summary: Word-book catalogue with the learner's own progress and plan
       description: >-
-        Adds the word book to the learner's study list with its own plan and makes it the book
-        currently being studied (any other added book is deactivated). newPerDay must be an
-        integer 5–200 and targetRetention one of 0.8/0.85/0.9/0.95; invalid values or unknown
-        request properties return 400 VALIDATION_ERROR. An unknown book returns 404
-        VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+        Returns every visible word book (preset books plus the learner's own) with real numbers:
+        totalWords from vocab_book_words, learned / mastered / due from vocab_reviews for this
+        learner and only words that belong to that book, and progress as an already rounded
+        percentage. selected is true when the book is in the learner's study list (a row exists
+        in vocab_settings) and active marks the one book used as the default statistics scope.
+        Optional examType filters by exam (currently only IELTS) and keyword filters by name.
+        Every response is Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: bookId
-          in: path
-          required: true
+        - name: examType
+          in: query
+          required: false
           schema:
             type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VocabularySettingsRequest'
+            maxLength: 24
+          description: Only return books for this exam type, for example IELTS.
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+          description: Case-insensitive substring match on the book name.
       responses:
         '200':
-          description: The refreshed word-book list.
+          description: The word-book catalogue for the authenticated learner.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -4195,7 +4222,49 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+        - Vocabulary
+      operationId: selectVocabularyBooks
+      summary: Replace the learner's selected word books (multi-select, idempotent)
+      description: >-
+        The submitted bookIds list becomes the complete selection: books missing from it are
+        de-selected (their plan row is deleted, their vocab_reviews history is kept) and new
+        books are added with the default plan. activeBookId is optional and, when present, must
+        be one of bookIds; otherwise the first book of the list becomes active. Unknown books
+        return 404 VOCABULARY_BOOK_NOT_FOUND; an activeBookId outside the list returns 400
+        VOCABULARY_PLAN_INVALID. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyBookSelectionRequest'
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
         '400':
           $ref: '#/components/responses/BadRequestValidation'
         '401':
@@ -4218,15 +4287,79 @@ paths:
           $ref: '#/components/responses/InternalError'
 
   /api/v1/vocabulary/books/{bookId}:
+    post:
+      tags:
+        - Vocabulary
+      operationId: addVocabularyBook
+      summary: Add one word book and make it the active book
+      description: >-
+        Adds the word book to the learner's study list and makes it the active book. The request
+        body is optional: a book that is not selected yet gets the default plan (15 new words,
+        200 reviews, retention 0.9, listening and spelling on, scope ALL). Any field present must
+        be valid — newPerDay 5–200, reviewPerDay 20–1000, targetRetention one of 0.8/0.85/0.9/0.95,
+        studyScope one of ALL/UNLEARNED/FAVORITES — otherwise 400 VOCABULARY_PLAN_INVALID. An
+        unknown book returns 404 VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularySettingsRequest'
+      responses:
+        '200':
+          description: The refreshed word-book catalogue.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown word book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VOCABULARY_BOOK_NOT_FOUND
+                  message: 该词书不存在，请刷新后重试。
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
     put:
       tags:
         - Vocabulary
       operationId: activateVocabularyBook
-      summary: Make an added word book the one currently being studied
+      summary: Make a selected word book the default statistics scope
       description: >-
-        Switches the learner's active book to the given one. The book must already be in the
-        learner's study list; otherwise 409 VOCABULARY_BOOK_NOT_ADDED is returned. An unknown
-        book returns 404 VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
+        Marks one selected book as active. Being active only decides the default scope of
+        statistics and reports; it does not gate studying, and every selected book keeps its own
+        progress. The book must already be selected; otherwise 409 VOCABULARY_BOOK_NOT_ADDED is
+        returned. An unknown book returns 404 VOCABULARY_BOOK_NOT_FOUND. Every response is
+        Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:
@@ -4239,7 +4372,7 @@ paths:
             format: uuid
       responses:
         '200':
-          description: The refreshed word-book list.
+          description: The refreshed word-book catalogue.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -4250,7 +4383,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4285,13 +4418,14 @@ paths:
       tags:
         - Vocabulary
       operationId: removeVocabularyBook
-      summary: Remove a word book from the learner's study list
+      summary: De-select a word book without deleting its history
       description: >-
-        Removes the word book and its per-book plan. If it was the active book, the learner's
-        oldest remaining added book becomes active; when none remain, the learner has no active
-        book until one is added again. Removing a book that was never added returns 409
-        VOCABULARY_BOOK_NOT_ADDED; an unknown book returns 404 VOCABULARY_BOOK_NOT_FOUND.
-        Every response is Cache-Control no-store.
+        Deletes the learner's plan row for the book only. Learning history in vocab_reviews and
+        vocab_answer_logs is kept, so selecting the book again resumes the same progress. If the
+        removed book was active, the learner's oldest remaining selected book becomes active;
+        when none remain the learner has no selected book and the vocabulary entry state becomes
+        NO_BOOK. Removing a book that is not selected returns 409 VOCABULARY_BOOK_NOT_ADDED; an
+        unknown book returns 404 VOCABULARY_BOOK_NOT_FOUND. Every response is Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:
@@ -4304,7 +4438,7 @@ paths:
             format: uuid
       responses:
         '200':
-          description: The refreshed word-book list.
+          description: The refreshed word-book catalogue.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -4315,7 +4449,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+                $ref: '#/components/schemas/VocabularyBookCatalogEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4352,12 +4486,13 @@ paths:
       tags:
         - Vocabulary
       operationId: updateVocabularyBookPlan
-      summary: Change one added word book's study plan
+      summary: Change one selected word book's study plan
       description: >-
-        Updates the plan (newPerDay, targetRetention) of an already added word book without
-        changing which book is active. newPerDay must be an integer 5–200 and targetRetention
-        one of 0.8/0.85/0.9/0.95. The book must be in the learner's study list; otherwise 409
-        VOCABULARY_BOOK_NOT_ADDED is returned. Every response is Cache-Control no-store.
+        Partial update of one selected book's plan; omitted fields keep their current value, so
+        the learner never has to re-enter preferences. newPerDay 5–200, reviewPerDay 20–1000,
+        targetRetention one of 0.8/0.85/0.9/0.95, studyScope one of ALL/UNLEARNED/FAVORITES;
+        anything else returns 400 VOCABULARY_PLAN_INVALID. The book must be selected; otherwise
+        409 VOCABULARY_BOOK_NOT_ADDED is returned. Every response is Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:
@@ -4376,7 +4511,7 @@ paths:
               $ref: '#/components/schemas/VocabularySettingsRequest'
       responses:
         '200':
-          description: The refreshed word-book list.
+          description: The saved learning plan of that book.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestIdHeader'
@@ -4387,7 +4522,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VocabularyBookListEnvelope'
+                $ref: '#/components/schemas/VocabularySettingsEnvelope'
         '400':
           $ref: '#/components/responses/BadRequestValidation'
         '401':
@@ -4421,6 +4556,86 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/vocabulary/study/queue:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyStudyQueue
+      summary: Today's study queue with an explicit task source
+      description: >-
+        Builds one session from the learner's selected books only. mode selects the task kind:
+        MIXED (default) returns due reviews plus new words, NEW returns only new words and REVIEW
+        only due reviews. Due reviews and new words follow two independent daily quotas
+        (reviewPerDay and newPerDay), and both are reduced by what was already consumed today, so
+        a review session never eats the new-word quota. When no book is selected the call fails
+        with 409 VOCABULARY_BOOK_REQUIRED and the client must send the learner to the
+        book-selection screen instead of starting a session; 409 VOCABULARY_BOOK_EMPTY is
+        returned when the selected books hold no words at all. Mistake drilling and mastered-word
+        review are separate sources served by the notebook endpoints, so a queue never mixes
+        unrelated kinds of cards. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+          description: Upper bound of cards in the response; the quotas still apply.
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MIXED, NEW, REVIEW]
+            default: MIXED
+          description: Which task source to build the session from.
+      responses:
+        '200':
+          description: The study queue for today.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyStudyQueueEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: No book selected, or the selected books contain no words.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                bookRequired:
+                  value:
+                    error:
+                      code: VOCABULARY_BOOK_REQUIRED
+                      message: 请先选择至少一本词书，再开始背单词。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+                bookEmpty:
+                  value:
+                    error:
+                      code: VOCABULARY_BOOK_EMPTY
+                      message: 这本词书还没有单词，换一本词书试试。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/vocabulary/{wordId}/review:
     post:
       tags:
@@ -5252,6 +5467,454 @@ paths:
                 error:
                   code: ADMIN_VOCAB_WORD_NOT_FOUND
                   message: The word does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/tags:
+    get:
+      tags:
+        - AdminVocabulary
+      operationId: listAdminVocabularyTags
+      summary: List vocabulary tags with word counts
+      description: >-
+        Returns every tag in the dictionary with the number of words carrying it, ordered by name.
+        builtIn marks the seeded IELTS topic tags. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: All tags.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTagListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminVocabulary
+      operationId: createAdminVocabularyTag
+      summary: Create a vocabulary tag
+      description: >-
+        Creates one tag. The name is trimmed and must be 1–32 characters; a duplicate name returns
+        409 ADMIN_VOCAB_TAG_EXISTS. The write is audited as ADMIN_VOCAB_TAG_CREATE. Every response
+        is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminTagRequest'
+      responses:
+        '201':
+          description: Tag created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTagEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A tag with the same name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_TAG_EXISTS
+                  message: A tag with the same name already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/tags/{tagId}:
+    patch:
+      tags:
+        - AdminVocabulary
+      operationId: renameAdminVocabularyTag
+      summary: Rename a vocabulary tag
+      description: >-
+        Renames one tag; the word links are untouched. An unknown tag returns 404
+        ADMIN_VOCAB_TAG_NOT_FOUND, a duplicate name 409 ADMIN_VOCAB_TAG_EXISTS. The write is
+        audited as ADMIN_VOCAB_TAG_UPDATE. Every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: tagId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminTagRequest'
+      responses:
+        '200':
+          description: Tag renamed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTagEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown tag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_TAG_NOT_FOUND
+                  message: The tag does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: A tag with the same name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_TAG_EXISTS
+                  message: A tag with the same name already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminVocabulary
+      operationId: deleteAdminVocabularyTag
+      summary: Delete a vocabulary tag
+      description: >-
+        Deletes the tag and its word links; the words themselves stay. An unknown tag returns 404
+        ADMIN_VOCAB_TAG_NOT_FOUND. The write is audited as ADMIN_VOCAB_TAG_DELETE. Every response
+        is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: tagId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Tag deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTagDeletedEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown tag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_TAG_NOT_FOUND
+                  message: The tag does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/books:
+    get:
+      tags:
+        - AdminVocabulary
+      operationId: listAdminVocabularyBooks
+      summary: List word books with their word counts
+      description: >-
+        Returns every book with its exam type, level, source, sort order, built-in flag and the
+        number of linked words, ordered by sortOrder then name. Every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: All books.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - AdminVocabulary
+      operationId: createAdminVocabularyBook
+      summary: Create a word book
+      description: >-
+        Creates one book. name is trimmed and must be 1–80 characters and unique across books
+        (409 ADMIN_VOCAB_BOOK_EXISTS); examType defaults to IELTS and only IELTS, TOEFL, GRE, CET4
+        and CET6 are accepted (400 VALIDATION_ERROR otherwise); sortOrder omitted appends the book
+        after the current last one. slug is generated by the server. The Location header points at
+        the new book. The write is audited as ADMIN_VOCAB_BOOK_CREATE. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminBookRequest'
+      responses:
+        '201':
+          description: Book created.
+          headers:
+            Location:
+              description: Absolute path of the created book.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A book with the same name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_BOOK_EXISTS
+                  message: A book with the same name already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/vocabulary/books/{bookId}:
+    patch:
+      tags:
+        - AdminVocabulary
+      operationId: updateAdminVocabularyBook
+      summary: Partially update a word book
+      description: >-
+        Only name, description, examType, level, source and sortOrder are accepted. Absent or null
+        fields keep their stored value; blank description/level/source clear the column while a
+        blank examType keeps the stored one. A duplicate name returns 409 ADMIN_VOCAB_BOOK_EXISTS,
+        an unknown book 404 ADMIN_VOCAB_BOOK_NOT_FOUND, an unsupported examType 400
+        VALIDATION_ERROR. The write is audited as ADMIN_VOCAB_BOOK_UPDATE. Every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminBookRequest'
+      responses:
+        '200':
+          description: Book updated.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_BOOK_NOT_FOUND
+                  message: The book does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: A book with the same name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_BOOK_EXISTS
+                  message: A book with the same name already exists.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - AdminVocabulary
+      operationId: deleteAdminVocabularyBook
+      summary: Delete a word book
+      description: >-
+        Deletes the book; its word links cascade with the row, but learner history
+        (vocab_reviews, vocab_answer_logs) is never touched. Learners' per-book study plans for
+        this book are removed, so they must pick a book again. The last remaining book cannot be
+        deleted and returns 409 ADMIN_VOCAB_BOOK_LAST; an unknown book returns 404
+        ADMIN_VOCAB_BOOK_NOT_FOUND. The write is audited as ADMIN_VOCAB_BOOK_DELETE. Every
+        response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Book deleted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookDeletedEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_BOOK_NOT_FOUND
+                  message: The book does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '409':
+          description: The last remaining book cannot be deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADMIN_VOCAB_BOOK_LAST
+                  message: The last remaining book cannot be deleted.
                   details: []
                   traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
         '500':
@@ -6871,8 +7534,22 @@ components:
         - VOCAB_WORD_NOT_FOUND
         - VOCABULARY_BOOK_NOT_FOUND
         - VOCABULARY_BOOK_NOT_ADDED
+        - VOCABULARY_BOOK_REQUIRED
+        - VOCABULARY_BOOK_EMPTY
+        - VOCABULARY_PLAN_INVALID
+        - VOCABULARY_WORD_NOT_FOUND
+        - VOCABULARY_RATING_INVALID
+        - VOCABULARY_STUDY_MODE_INVALID
+        - VOCABULARY_FOLDER_NOT_FOUND
+        - VOCABULARY_FOLDER_NAME_TAKEN
+        - VOCABULARY_FOLDER_NAME_INVALID
         - ADMIN_VOCAB_WORD_NOT_FOUND
         - ADMIN_VOCAB_WORD_EXISTS
+        - ADMIN_VOCAB_TAG_NOT_FOUND
+        - ADMIN_VOCAB_TAG_EXISTS
+        - ADMIN_VOCAB_BOOK_NOT_FOUND
+        - ADMIN_VOCAB_BOOK_EXISTS
+        - ADMIN_VOCAB_BOOK_LAST
         - OPS_INVALID_FILTER
         - OPS_INVALID_WINDOW
         - OPS_INVALID_RETENTION
@@ -10251,25 +10928,243 @@ components:
         meta:
           $ref: '#/components/schemas/ApiMeta'
 
+    VocabularyStudyDistractor:
+      type: object
+      additionalProperties: false
+      required: [wordId, word, meaningCn]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+        meaningCn:
+          type: string
+
+    VocabularyStudyItem:
+      type: object
+      additionalProperties: false
+      required: [wordId, word, isNew, distractors, favorited, tags]
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        word:
+          type: string
+        phoneticUk:
+          oneOf:
+            - type: string
+            - type: 'null'
+        phoneticUs:
+          oneOf:
+            - type: string
+            - type: 'null'
+        partOfSpeech:
+          oneOf:
+            - type: string
+            - type: 'null'
+        meaningCn:
+          oneOf:
+            - type: string
+            - type: 'null'
+        meaningEn:
+          oneOf:
+            - type: string
+            - type: 'null'
+        exampleSentence:
+          oneOf:
+            - type: string
+            - type: 'null'
+        exampleTranslation:
+          oneOf:
+            - type: string
+            - type: 'null'
+        topic:
+          oneOf:
+            - type: string
+            - type: 'null'
+        topicLabel:
+          oneOf:
+            - type: string
+            - type: 'null'
+        cefr:
+          oneOf:
+            - type: string
+            - type: 'null'
+        collocation:
+          oneOf:
+            - type: string
+            - type: 'null'
+        illustrationUrl:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUkUrl:
+          oneOf:
+            - type: string
+            - type: 'null'
+        audioUsUrl:
+          oneOf:
+            - type: string
+            - type: 'null'
+        isNew:
+          type: boolean
+          description: True when the learner has no review record for this word yet.
+        dueAt:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+          description: When the card became due; null for a new word.
+        distractors:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyStudyDistractor'
+        favorited:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+
+    VocabularyStudyQueueData:
+      type: object
+      additionalProperties: false
+      required:
+        [source, dueCount, newCount, dailyNewLimit, dailyReviewLimit, newDoneToday,
+         reviewDoneToday, items]
+      properties:
+        source:
+          type: string
+          enum: [MIXED, NEW, REVIEW]
+          description: >-
+            Which task this session comes from. NEW and REVIEW are the only kinds a queue mixes
+            in MIXED; mistake drilling and mastered-word review have their own endpoints.
+        dueCount:
+          type: integer
+          minimum: 0
+          description: Due reviews included in this session.
+        newCount:
+          type: integer
+          minimum: 0
+          description: New words included in this session.
+        dailyNewLimit:
+          type: integer
+          minimum: 5
+          description: newPerDay of the active book.
+        dailyReviewLimit:
+          type: integer
+          minimum: 20
+          description: reviewPerDay of the active book, counted independently of the new quota.
+        newDoneToday:
+          type: integer
+          minimum: 0
+        reviewDoneToday:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyStudyItem'
+
+    VocabularyStudyQueueEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyStudyQueueData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
     VocabularySettingsRequest:
       type: object
       additionalProperties: false
-      required: [newPerDay, targetRetention]
+      description: >-
+        Partial study plan of one word book. Every property is optional; omitted properties keep
+        their stored value, so the learner never has to re-enter preferences on each session.
       properties:
         newPerDay:
           type: integer
           minimum: 5
           maximum: 200
-          description: Number of new words to study per day for one word book.
+          description: Daily new-word quota of this book.
+        reviewPerDay:
+          type: integer
+          minimum: 20
+          maximum: 1000
+          description: >-
+            Daily review quota of this book. It is counted independently from newPerDay, so due
+            reviews never eat into the new-word quota.
         targetRetention:
           type: number
           enum: [0.8, 0.85, 0.9, 0.95]
           description: Desired memory retention for the spaced-repetition schedule.
+        listenEnabled:
+          type: boolean
+          description: Whether listening questions may appear in this book's sessions.
+        spellingEnabled:
+          type: boolean
+          description: Whether spelling questions may appear in this book's sessions.
+        studyScope:
+          type: string
+          enum: [ALL, UNLEARNED, FAVORITES]
+          description: >-
+            Which words of the book are eligible: ALL words, only words without a review record,
+            or only words the learner favourited.
 
-    VocabularyBook:
+    VocabularySettingsData:
       type: object
       additionalProperties: false
-      required: [bookId, name, description, level, wordCount, added, active]
+      required:
+        [bookId, newPerDay, reviewPerDay, targetRetention, listenEnabled, spellingEnabled, studyScope]
+      properties:
+        bookId:
+          $ref: '#/components/schemas/Uuid'
+        newPerDay:
+          type: integer
+          minimum: 5
+          maximum: 200
+        reviewPerDay:
+          type: integer
+          minimum: 20
+          maximum: 1000
+        targetRetention:
+          type: number
+          enum: [0.8, 0.85, 0.9, 0.95]
+        listenEnabled:
+          type: boolean
+        spellingEnabled:
+          type: boolean
+        studyScope:
+          type: string
+          enum: [ALL, UNLEARNED, FAVORITES]
+
+    VocabularySettingsEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularySettingsData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyBookCatalogItem:
+      type: object
+      additionalProperties: false
+      required:
+        - bookId
+        - name
+        - description
+        - level
+        - examType
+        - preset
+        - totalWords
+        - learned
+        - mastered
+        - due
+        - progress
+        - selected
+        - active
       properties:
         bookId:
           $ref: '#/components/schemas/Uuid'
@@ -10280,50 +11175,247 @@ components:
           type: string
         level:
           type: string
-          description: Free-form level label shown on the book card (for example A1–A2).
-        wordCount:
+          description: Free-form level label shown on the book card, for example A2–B1.
+        examType:
+          type: string
+          description: Exam the book is prepared for, currently IELTS.
+        preset:
+          type: boolean
+          description: True for a built-in book, false for a learner-created one.
+        totalWords:
           type: integer
           minimum: 0
-        added:
+          description: Number of words the book actually contains in vocab_book_words.
+        learned:
+          type: integer
+          minimum: 0
+          description: Words of this book that already have a review record for this learner.
+        mastered:
+          type: integer
+          minimum: 0
+          description: Words of this book whose FSRS stability reached the mastery threshold (21 days).
+        due:
+          type: integer
+          minimum: 0
+          description: Words of this book that are due for review today.
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: learned divided by totalWords, already rounded by the server.
+        selected:
           type: boolean
-          description: True once the learner has added this book to their study list.
+          description: True when the book is in the learner's study list.
         active:
           type: boolean
-          description: True for the single book the learner is currently studying.
+          description: >-
+            True for the one selected book used as the default scope of statistics and reports.
+            It does not gate studying.
         newPerDay:
-          type: integer
-          nullable: true
-          minimum: 5
-          maximum: 200
-          description: Per-book daily new-word target; null until the book is added.
+          oneOf:
+            - type: integer
+              minimum: 5
+              maximum: 200
+            - type: 'null'
+          description: Stored daily new-word quota; null while the book is not selected.
+        reviewPerDay:
+          oneOf:
+            - type: integer
+              minimum: 20
+              maximum: 1000
+            - type: 'null'
+          description: Stored daily review quota; null while the book is not selected.
         targetRetention:
-          type: number
-          nullable: true
-          enum: [0.8, 0.85, 0.9, 0.95]
-          description: Per-book desired retention; null until the book is added.
+          oneOf:
+            - type: number
+              enum: [0.8, 0.85, 0.9, 0.95]
+            - type: 'null'
+          description: Stored desired retention; null while the book is not selected.
+        listenEnabled:
+          oneOf:
+            - type: boolean
+            - type: 'null'
+        spellingEnabled:
+          oneOf:
+            - type: boolean
+            - type: 'null'
+        studyScope:
+          oneOf:
+            - type: string
+              enum: [ALL, UNLEARNED, FAVORITES]
+            - type: 'null'
 
-    VocabularyBookListData:
+    VocabularyBookSelectionRequest:
       type: object
       additionalProperties: false
-      required: [items, activeBookId]
+      required: [bookIds]
+      properties:
+        bookIds:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Uuid'
+          description: The complete selection after the call; an empty array deselects every book.
+        activeBookId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Must be one of bookIds when present; otherwise the first book becomes active.
+
+    VocabularyBookCatalogData:
+      type: object
+      additionalProperties: false
+      required: [items, selectedBookIds, state]
       properties:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/VocabularyBook'
+            $ref: '#/components/schemas/VocabularyBookCatalogItem'
         activeBookId:
-          $ref: '#/components/schemas/Uuid'
-          nullable: true
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        selectedBookIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Uuid'
+        state:
+          type: string
+          enum: [NO_BOOK, BOOK_EMPTY, READY, ALL_DONE]
+          description: Same entry state as GET /api/v1/vocabulary/entry, computed for this catalogue.
 
-    VocabularyBookListEnvelope:
+    VocabularyBookCatalogEnvelope:
       type: object
       additionalProperties: false
       required: [data, meta]
       properties:
         data:
-          $ref: '#/components/schemas/VocabularyBookListData'
+          $ref: '#/components/schemas/VocabularyBookCatalogData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyEntryData:
+      type: object
+      additionalProperties: false
+      required: [state, selectedBookIds, totals]
+      properties:
+        state:
+          type: string
+          enum: [NO_BOOK, BOOK_EMPTY, READY, ALL_DONE]
+          description: >-
+            NO_BOOK means nothing is selected and studying must not start; BOOK_EMPTY means the
+            selected books hold no words; READY means at least one new word or due review is
+            available; ALL_DONE means the selected books are finished and nothing is due today.
+        selectedBookIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Uuid'
+        activeBookId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        activeBookName:
+          oneOf:
+            - type: string
+            - type: 'null'
+        plan:
+          oneOf:
+            - $ref: '#/components/schemas/VocabularyPlanSummary'
+            - type: 'null'
+          description: Active book plan and today's consumption; null when no book is selected.
+        available:
+          oneOf:
+            - $ref: '#/components/schemas/VocabularyAvailability'
+            - type: 'null'
+          description: What can still be studied today after subtracting today's usage.
+        totals:
+          $ref: '#/components/schemas/VocabularyTotals'
+
+    VocabularyPlanSummary:
+      type: object
+      additionalProperties: false
+      required:
+        [newPerDay, newDone, reviewPerDay, reviewDone, targetRetention, listenEnabled,
+         spellingEnabled, studyScope]
+      properties:
+        newPerDay:
+          type: integer
+          minimum: 5
+          maximum: 200
+        newDone:
+          type: integer
+          minimum: 0
+          description: New words already introduced today.
+        reviewPerDay:
+          type: integer
+          minimum: 20
+          maximum: 1000
+        reviewDone:
+          type: integer
+          minimum: 0
+          description: Reviews already answered today.
+        targetRetention:
+          type: number
+          enum: [0.8, 0.85, 0.9, 0.95]
+        listenEnabled:
+          type: boolean
+        spellingEnabled:
+          type: boolean
+        studyScope:
+          type: string
+          enum: [ALL, UNLEARNED, FAVORITES]
+
+    VocabularyAvailability:
+      type: object
+      additionalProperties: false
+      required: [newWords, dueReviews, mistakes, masteredDue]
+      properties:
+        newWords:
+          type: integer
+          minimum: 0
+          description: New words still learnable today inside the selected books.
+        dueReviews:
+          type: integer
+          minimum: 0
+          description: Reviews still pending today inside the selected books.
+        mistakes:
+          type: integer
+          minimum: 0
+          description: Words waiting in the mistake notebook; not bound by the daily quota.
+        masteredDue:
+          type: integer
+          minimum: 0
+          description: Mastered words whose stability fell back to due today.
+
+    VocabularyTotals:
+      type: object
+      additionalProperties: false
+      required: [totalWords, learned, mastered, dueToday]
+      properties:
+        totalWords:
+          type: integer
+          minimum: 0
+          description: Words in the selected books; 0 when nothing is selected.
+        learned:
+          type: integer
+          minimum: 0
+        mastered:
+          type: integer
+          minimum: 0
+        dueToday:
+          type: integer
+          minimum: 0
+
+    VocabularyEntryEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyEntryData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
 
     VocabularyProgressData:
       type: object
@@ -10869,6 +11961,226 @@ components:
           $ref: '#/components/schemas/AdminVocabularyDeleted'
         meta:
           $ref: '#/components/schemas/ApiMeta'
+
+    AdminTagDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminTagDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminTagDeleted:
+      type: object
+      additionalProperties: false
+      required: [tagId]
+      properties:
+        tagId:
+          $ref: '#/components/schemas/Uuid'
+
+    AdminTag:
+      type: object
+      additionalProperties: false
+      required: [tagId, name, wordCount, builtIn]
+      properties:
+        tagId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+        wordCount:
+          type: integer
+          minimum: 0
+        builtIn:
+          type: boolean
+          description: Seeded IELTS topic tag that learners also see in the library filter.
+
+    AdminTagEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminTag'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminTagList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTag'
+
+    AdminTagListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminTagList'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminTagRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+
+    AdminBookDeleted:
+      type: object
+      additionalProperties: false
+      required: [bookId]
+      properties:
+        bookId:
+          $ref: '#/components/schemas/Uuid'
+
+    AdminBookDeletedEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminBookDeleted'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminBook:
+      type: object
+      additionalProperties: false
+      required:
+        - bookId
+        - slug
+        - name
+        - description
+        - examType
+        - level
+        - source
+        - sortOrder
+        - wordCount
+        - builtIn
+        - createdAt
+        - updatedAt
+      properties:
+        bookId:
+          $ref: '#/components/schemas/Uuid'
+        slug:
+          type: string
+          description: Server-generated unique slug; never accepted from the client.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          oneOf:
+            - type: string
+              maxLength: 300
+            - type: 'null'
+        examType:
+          type: string
+          enum: [IELTS, TOEFL, GRE, CET4, CET6]
+          description: Exam the book is prepared for; IELTS when the client omits it.
+        level:
+          oneOf:
+            - type: string
+              maxLength: 24
+            - type: 'null'
+        source:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        wordCount:
+          type: integer
+          minimum: 0
+        builtIn:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminBookEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminBook'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminBookList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminBook'
+
+    AdminBookListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminBookList'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    AdminBookRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          oneOf:
+            - type: string
+              maxLength: 300
+            - type: 'null'
+        examType:
+          oneOf:
+            - type: string
+              enum: [IELTS, TOEFL, GRE, CET4, CET6]
+            - type: 'null'
+        level:
+          oneOf:
+            - type: string
+              maxLength: 24
+            - type: 'null'
+        source:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        sortOrder:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100000
+            - type: 'null'
 
     ImportVocabularyRequest:
       type: object

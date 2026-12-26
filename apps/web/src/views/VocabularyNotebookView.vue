@@ -16,10 +16,20 @@ import {
 import AppButton from '../components/AppButton.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
-import { formatDateTime } from '../utils/format'
 import { playWordPronunciation } from '../utils/pronunciation'
 
 type FolderScope = 'ALL' | 'NONE' | string
+type SortKey = 'recent' | 'added' | 'alpha'
+
+const STAGE_OPTIONS = [
+  { value: 'ALL', label: '全部阶段' },
+  { value: '0', label: '未开始' },
+  { value: '1', label: '阶段 1' },
+  { value: '2', label: '阶段 2' },
+  { value: '3', label: '阶段 3' },
+  { value: '4', label: '阶段 4' },
+  { value: '5', label: '阶段 5' },
+]
 
 const items = ref<VocabularyNotebookItem[]>([])
 const folders = ref<VocabularyFolder[]>([])
@@ -37,10 +47,19 @@ const editingFolderId = ref('')
 const movingWordId = ref('')
 const manageOpen = ref(false)
 
-const unfiledCount = computed(() => items.value.filter((item) => !item.folderId).length)
+/** 列表内的筛选与排序都在本地做：生词本一次最多 200 条，够快也不用来回请求。 */
+const keywordInput = ref('')
+const stageFilter = ref('ALL')
+const sortBy = ref<SortKey>('recent')
+/** 展开看了用法的行（例句、搭配默认收起，列表才能保持紧凑）。 */
+const expandedIds = ref<string[]>([])
+/** 批量管理模式：勾选后一次性移动分类或移出生词本。 */
+const batchMode = ref(false)
+const selectedIds = ref<string[]>([])
+const batchFolder = ref('')
+const batchBusy = ref(false)
 
-/** 当前分类下的条数。 */
-const visibleCount = computed(() => items.value.length)
+const unfiledCount = computed(() => items.value.filter((item) => !item.folderId).length)
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
@@ -55,6 +74,87 @@ function scopeQuery(): string | null {
   if (folderScope.value === 'ALL') return null
   if (folderScope.value === 'NONE') return 'none'
   return folderScope.value
+}
+
+function timeOf(value?: string | null): number {
+  if (!value) return 0
+  const stamp = Date.parse(value)
+  return Number.isNaN(stamp) ? 0 : stamp
+}
+
+/** 相对时间：行内只放最短的说法，日期才展开成月-日。 */
+function relativeDay(value?: string | null): string {
+  if (!value) return '未学过'
+  const stamp = Date.parse(value)
+  if (Number.isNaN(stamp)) return '未学过'
+  const days = Math.floor((Date.now() - stamp) / 86_400_000)
+  if (days <= 0) return '今天'
+  if (days === 1) return '昨天'
+  if (days < 30) return `${days} 天前`
+  return new Date(stamp).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+
+const searchedItems = computed(() => {
+  const keyword = keywordInput.value.trim().toLowerCase()
+  const stage = stageFilter.value
+  return items.value.filter((item) => {
+    if (stage !== 'ALL' && String(item.stage) !== stage) return false
+    if (!keyword) return true
+    return [item.word, item.meaningZh, item.meaningEn ?? '', item.collocation ?? ''].some((field) =>
+      field.toLowerCase().includes(keyword),
+    )
+  })
+})
+
+/** 排序：最近复习 / 添加时间（收藏时间）/ 字母；没有时间的排最后，不假装有数据。 */
+const visibleItems = computed(() => {
+  const list = [...searchedItems.value]
+  if (sortBy.value === 'alpha') return list.sort((a, b) => a.word.localeCompare(b.word))
+  if (sortBy.value === 'added') {
+    return list.sort((a, b) => timeOf(b.favoritedAt) - timeOf(a.favoritedAt))
+  }
+  return list.sort((a, b) => timeOf(b.lastReviewedAt) - timeOf(a.lastReviewedAt))
+})
+
+const visibleCount = computed(() => visibleItems.value.length)
+
+function isOpen(wordId: string): boolean {
+  return expandedIds.value.includes(wordId)
+}
+
+function toggleOpen(wordId: string): void {
+  expandedIds.value = isOpen(wordId)
+    ? expandedIds.value.filter((id) => id !== wordId)
+    : [...expandedIds.value, wordId]
+}
+
+function isSelected(wordId: string): boolean {
+  return selectedIds.value.includes(wordId)
+}
+
+function toggleSelect(wordId: string): void {
+  selectedIds.value = isSelected(wordId)
+    ? selectedIds.value.filter((id) => id !== wordId)
+    : [...selectedIds.value, wordId]
+}
+
+function selectAllVisible(): void {
+  selectedIds.value = visibleItems.value.map((item) => item.wordId)
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+}
+
+function toggleBatch(): void {
+  batchMode.value = !batchMode.value
+  selectedIds.value = []
+  batchFolder.value = ''
+}
+
+function resetFilters(): void {
+  keywordInput.value = ''
+  stageFilter.value = 'ALL'
 }
 
 async function loadFolders(): Promise<void> {
@@ -74,6 +174,7 @@ async function loadNotebook(): Promise<void> {
   try {
     const data = await getVocabularyNotebook(200, scopeQuery())
     items.value = data.items ?? []
+    selectedIds.value = []
   } catch (error) {
     loadError.value = toErrorMessage(error)
   } finally {
@@ -97,6 +198,7 @@ async function cancelFavorite(item: VocabularyNotebookItem): Promise<void> {
   try {
     await removeVocabularyFavorite(item.wordId)
     items.value = items.value.filter((entry) => entry.wordId !== item.wordId)
+    selectedIds.value = selectedIds.value.filter((id) => id !== item.wordId)
     await loadFolders()
   } catch (error) {
     actionError.value = toErrorMessage(error)
@@ -129,6 +231,53 @@ async function moveToFolder(item: VocabularyNotebookItem, folderId: string): Pro
     actionError.value = toErrorMessage(error)
   } finally {
     movingWordId.value = ''
+  }
+}
+
+/** 批量移动到某个分类；未分类就传 null。 */
+async function applyBatchMove(): Promise<void> {
+  if (batchBusy.value || selectedIds.value.length === 0) return
+  const target = batchFolder.value || null
+  const targets = items.value.filter((item) => selectedIds.value.includes(item.wordId))
+  if (targets.length === 0) return
+  batchBusy.value = true
+  actionError.value = ''
+  try {
+    for (const item of targets) {
+      await setVocabularyFavoriteFolder(item.wordId, target)
+    }
+    const name = target ? folderLabelOf(target) : '未分类'
+    items.value = items.value.map((entry) =>
+      selectedIds.value.includes(entry.wordId)
+        ? { ...entry, source: 'FAVORITE', folderId: target, folderName: target ? name : null }
+        : entry,
+    )
+    selectedIds.value = []
+    await loadFolders()
+  } catch (error) {
+    actionError.value = toErrorMessage(error)
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+/** 批量移出生词本（等于取消收藏）。 */
+async function applyBatchRemove(): Promise<void> {
+  if (batchBusy.value || selectedIds.value.length === 0) return
+  const ids = [...selectedIds.value]
+  batchBusy.value = true
+  actionError.value = ''
+  try {
+    for (const wordId of ids) {
+      await removeVocabularyFavorite(wordId)
+    }
+    items.value = items.value.filter((entry) => !ids.includes(entry.wordId))
+    selectedIds.value = []
+    await loadFolders()
+  } catch (error) {
+    actionError.value = toErrorMessage(error)
+  } finally {
+    batchBusy.value = false
   }
 }
 
@@ -182,6 +331,7 @@ async function submitFolder(): Promise<void> {
   }
 }
 
+/** 删分类不删词：分类下的词回到「未分类」，学生收藏的内容不会跟着没。 */
 async function removeFolder(folder: VocabularyFolder): Promise<void> {
   if (folderSaving.value) return
   folderSaving.value = true
@@ -217,11 +367,36 @@ onMounted(() => {
 <template>
   <main class="notebook-page">
     <header class="notebook-page__header">
-      <p class="auth-eyebrow">学员空间</p>
-      <h1 class="auth-title">生词本</h1>
-      <p class="notebook-page__subtitle">
-        这里放你主动收藏的词，可以自己建分类整理；每天想复习就去「每日复习」。
-      </p>
+      <div>
+        <p class="auth-eyebrow">学员空间</p>
+        <h1 class="auth-title">生词本</h1>
+        <p class="notebook-page__subtitle">
+          这里放你主动收藏的词，可以自己建分类整理；点一行展开例句和搭配，想复习就去「每日复习」。
+        </p>
+      </div>
+      <div class="notebook-header__actions">
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
+          data-testid="notebook-review-link"
+        >
+          去每日复习
+        </RouterLink>
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_MISTAKES"
+          data-testid="notebook-mistakes-link"
+        >
+          错词本
+        </RouterLink>
+        <RouterLink
+          class="notebook-summary__review"
+          :to="ROUTES.STUDENT_VOCABULARY_REPORT"
+          data-testid="notebook-report-link"
+        >
+          学习报告
+        </RouterLink>
+      </div>
     </header>
 
     <section class="notebook-folders" aria-label="生词分类">
@@ -273,6 +448,7 @@ onMounted(() => {
         <div class="notebook-folders__manage-list">
           <span v-for="folder in folders" :key="folder.id" class="notebook-folders__item">
             {{ folder.name }}
+            <span class="notebook-folders__count">{{ folder.wordCount }}</span>
             <button
               type="button"
               class="notebook-folders__link"
@@ -291,49 +467,106 @@ onMounted(() => {
             </button>
           </span>
         </div>
+        <p class="notebook-folders__hint">删除分类不会删掉词，词会回到「未分类」。</p>
       </div>
     </section>
 
-    <div class="notebook-summary">
-      <span data-testid="notebook-count">共 {{ visibleCount }} 条</span>
-      <div class="notebook-summary__actions">
-        <button
-          v-if="folders.length > 0"
-          type="button"
-          class="notebook-summary__manage"
-          :aria-expanded="manageOpen ? 'true' : 'false'"
-          data-testid="folder-manage-toggle"
-          @click="manageOpen = !manageOpen"
-        >
-          {{ manageOpen ? '收起分类管理' : '管理分类' }}
-        </button>
-        <RouterLink
-          class="notebook-summary__review"
-          :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
-          data-testid="notebook-review-link"
-        >
-          去每日复习
-        </RouterLink>
-        <RouterLink
-          class="notebook-summary__review"
-          :to="ROUTES.STUDENT_VOCABULARY_MISTAKES"
-          data-testid="notebook-mistakes-link"
-        >
-          错词本
-        </RouterLink>
-        <RouterLink
-          class="notebook-summary__review"
-          :to="ROUTES.STUDENT_VOCABULARY_REPORT"
-          data-testid="notebook-report-link"
-        >
-          学习报告
-        </RouterLink>
-      </div>
-    </div>
+    <!-- 工具条：搜索、阶段筛选、排序都放在一行，列表紧跟其后，不再堆大标题。 -->
+    <section class="notebook-toolbar" aria-label="筛选与排序">
+      <input
+        v-model="keywordInput"
+        type="search"
+        class="notebook-toolbar__search"
+        placeholder="搜索单词、中文或英文释义"
+        aria-label="搜索单词或释义"
+        data-testid="notebook-search-input"
+      />
+      <label class="notebook-toolbar__field">
+        <span>阶段</span>
+        <select v-model="stageFilter" data-testid="notebook-stage-filter">
+          <option v-for="option in STAGE_OPTIONS" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </option>
+        </select>
+      </label>
+      <label class="notebook-toolbar__field">
+        <span>排序</span>
+        <select v-model="sortBy" data-testid="notebook-sort">
+          <option value="recent">最近复习</option>
+          <option value="added">添加时间</option>
+          <option value="alpha">字母 A–Z</option>
+        </select>
+      </label>
+      <div class="notebook-toolbar__spacer"></div>
+      <span class="notebook-toolbar__count" data-testid="notebook-count"
+        >共 {{ visibleCount }} 条</span
+      >
+      <button
+        v-if="folders.length > 0"
+        type="button"
+        class="notebook-toolbar__link"
+        :aria-expanded="manageOpen ? 'true' : 'false'"
+        data-testid="folder-manage-toggle"
+        @click="manageOpen = !manageOpen"
+      >
+        {{ manageOpen ? '收起分类管理' : '管理分类' }}
+      </button>
+      <button
+        type="button"
+        class="notebook-toolbar__link"
+        :class="{ 'notebook-toolbar__link--active': batchMode }"
+        :aria-pressed="batchMode ? 'true' : 'false'"
+        data-testid="notebook-batch-toggle"
+        @click="toggleBatch"
+      >
+        {{ batchMode ? '退出批量' : '批量管理' }}
+      </button>
+    </section>
 
     <p v-if="actionError" class="form-alert" role="alert" data-testid="notebook-action-error">
       {{ actionError }}
     </p>
+
+    <div
+      v-if="batchMode && selectedIds.length > 0"
+      class="notebook-batch"
+      data-testid="notebook-batch"
+    >
+      <span class="notebook-batch__info">已选 {{ selectedIds.length }} 个</span>
+      <select
+        v-model="batchFolder"
+        class="notebook-batch__select"
+        data-testid="notebook-batch-folder"
+      >
+        <option value="">未分类</option>
+        <option v-for="folder in folders" :key="folder.id" :value="folder.id">
+          {{ folder.name }}
+        </option>
+      </select>
+      <AppButton
+        type="button"
+        variant="secondary"
+        class="notebook-batch__button"
+        :loading="batchBusy"
+        data-testid="notebook-batch-move"
+        @click="applyBatchMove"
+      >
+        移动
+      </AppButton>
+      <button
+        type="button"
+        class="notebook-batch__danger"
+        :disabled="batchBusy"
+        data-testid="notebook-batch-remove"
+        @click="applyBatchRemove"
+      >
+        移出生词本
+      </button>
+      <button type="button" class="notebook-batch__link" @click="clearSelection">取消选择</button>
+      <button type="button" class="notebook-batch__link" @click="selectAllVisible">
+        全选当前 {{ visibleCount }} 个
+      </button>
+    </div>
 
     <section class="notebook-stage" aria-label="生词本列表">
       <div v-if="isLoading" class="notebook-state" role="status" data-testid="notebook-loading">
@@ -375,88 +608,114 @@ onMounted(() => {
         </RouterLink>
       </div>
 
+      <div v-else-if="visibleCount === 0" class="notebook-state" data-testid="notebook-no-match">
+        <p class="notebook-state__text">没有匹配的生词，换个关键词或阶段试试。</p>
+        <button
+          type="button"
+          class="notebook-reset"
+          data-testid="notebook-reset"
+          @click="resetFilters"
+        >
+          清除筛选
+        </button>
+      </div>
+
       <ul v-else class="notebook-list" data-testid="notebook-list">
         <li
-          v-for="item in items"
+          v-for="item in visibleItems"
           :key="item.wordId"
-          class="notebook-item"
+          class="notebook-row"
+          :class="{
+            'notebook-row--open': isOpen(item.wordId),
+            'notebook-row--batch': batchMode,
+          }"
           :data-testid="`notebook-item-${item.wordId}`"
         >
-          <div class="notebook-item__main">
-            <div class="notebook-item__title-row">
-              <h2 class="notebook-item__word">{{ item.word }}</h2>
-              <span
-                v-if="item.folderName"
-                class="notebook-item__folder"
-                :data-testid="`notebook-folder-tag-${item.wordId}`"
-              >
-                {{ item.folderName }}
-              </span>
-            </div>
-            <p v-if="item.phonetic" class="notebook-item__phonetic">{{ item.phonetic }}</p>
-            <p class="notebook-item__meaning">{{ item.meaningZh }}</p>
-            <div
-              v-if="item.meaningEn || item.collocation || item.exampleSentence"
-              class="notebook-item__usage"
-              :data-testid="`notebook-usage-${item.wordId}`"
+          <label v-if="batchMode" class="notebook-row__check">
+            <input
+              type="checkbox"
+              :checked="isSelected(item.wordId)"
+              :aria-label="`选择 ${item.word}`"
+              :data-testid="`notebook-select-${item.wordId}`"
+              @change="toggleSelect(item.wordId)"
+            />
+          </label>
+
+          <button
+            type="button"
+            class="notebook-row__summary"
+            :aria-expanded="isOpen(item.wordId) ? 'true' : 'false'"
+            :data-testid="`notebook-expand-${item.wordId}`"
+            @click="toggleOpen(item.wordId)"
+          >
+            <span class="notebook-row__word">{{ item.word }}</span>
+            <span v-if="item.phonetic" class="notebook-row__phonetic">{{ item.phonetic }}</span>
+            <span class="notebook-row__meaning">{{ item.meaningZh }}</span>
+          </button>
+
+          <div class="notebook-row__meta">
+            <span
+              v-if="item.folderName"
+              class="notebook-row__folder"
+              :data-testid="`notebook-folder-tag-${item.wordId}`"
             >
-              <p v-if="item.meaningEn" class="notebook-item__definition">{{ item.meaningEn }}</p>
-              <p v-if="item.collocation" class="notebook-item__collocation">
-                <span class="notebook-item__usage-label">搭配</span>{{ item.collocation }}
-              </p>
-              <p v-if="item.exampleSentence" class="notebook-item__example">
-                {{ item.exampleSentence }}
-              </p>
-              <p v-if="item.exampleTranslation" class="notebook-item__example-cn">
-                {{ item.exampleTranslation }}
-              </p>
-            </div>
-            <p class="notebook-item__meta">
-              阶段 {{ item.stage }} / 5 ·
-              {{
-                item.lastReviewedAt
-                  ? `最近学习 ${formatDateTime(item.lastReviewedAt)}`
-                  : '还没开始学'
-              }}
-            </p>
+              {{ item.folderName }}
+            </span>
+            <span class="notebook-row__stage">阶段 {{ item.stage }} / 5</span>
+            <span class="notebook-row__time">{{ relativeDay(item.lastReviewedAt) }}</span>
           </div>
 
-          <div class="notebook-item__actions">
-            <label class="notebook-item__select">
-              <span class="notebook-item__select-label">分类</span>
-              <select
-                class="notebook-item__select-input"
-                :disabled="movingWordId === item.wordId"
-                :value="item.folderId ?? ''"
-                :data-testid="`notebook-folder-select-${item.wordId}`"
-                @change="moveToFolder(item, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="">未分类</option>
-                <option v-for="folder in folders" :key="folder.id" :value="folder.id">
-                  {{ folder.name }}
-                </option>
-              </select>
-            </label>
+          <div class="notebook-row__actions">
+            <select
+              class="notebook-row__select"
+              :disabled="movingWordId === item.wordId"
+              :value="item.folderId ?? ''"
+              :aria-label="`${item.word} 的分类`"
+              :data-testid="`notebook-folder-select-${item.wordId}`"
+              @change="moveToFolder(item, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">未分类</option>
+              <option v-for="folder in folders" :key="folder.id" :value="folder.id">
+                {{ folder.name }}
+              </option>
+            </select>
             <button
               type="button"
-              class="notebook-item__button"
+              class="notebook-row__icon"
               :aria-label="`朗读单词 ${item.word}`"
               :data-testid="`notebook-speak-${item.wordId}`"
               @click="speak(item)"
             >
-              朗读
+              🔊
             </button>
             <button
               v-if="item.source === 'FAVORITE'"
               type="button"
-              class="notebook-item__button notebook-item__button--danger"
+              class="notebook-row__icon notebook-row__icon--danger"
               :disabled="pendingWordId === item.wordId"
               :aria-label="`取消收藏 ${item.word}`"
               :data-testid="`notebook-unfavorite-${item.wordId}`"
               @click="cancelFavorite(item)"
             >
-              取消收藏
+              ✕
             </button>
+          </div>
+
+          <div
+            v-if="item.meaningEn || item.collocation || item.exampleSentence"
+            class="notebook-row__usage"
+            :data-testid="`notebook-usage-${item.wordId}`"
+          >
+            <p v-if="item.meaningEn" class="notebook-row__definition">{{ item.meaningEn }}</p>
+            <p v-if="item.collocation" class="notebook-row__collocation">
+              <span class="notebook-row__label">搭配</span>{{ item.collocation }}
+            </p>
+            <template v-if="item.exampleSentence">
+              <p class="notebook-row__example">{{ item.exampleSentence }}</p>
+              <p v-if="item.exampleTranslation" class="notebook-row__example-cn">
+                {{ item.exampleTranslation }}
+              </p>
+            </template>
           </div>
         </li>
       </ul>
@@ -504,117 +763,132 @@ onMounted(() => {
 <style scoped>
 .notebook-page {
   display: grid;
-  gap: 1.25rem;
-  width: min(100%, 56rem);
+  gap: 0.9rem;
+  width: min(100%, 62rem);
   margin: 0 auto;
-  padding: clamp(1rem, 4vw, 2.5rem);
+  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 3vw, 2rem) var(--space-8);
 }
 
 .notebook-page__header {
-  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  justify-content: space-between;
 }
 
 .notebook-page__subtitle {
   margin: 0.5rem 0 0;
   color: var(--color-text-muted);
-  font-size: 0.94rem;
+  font-size: 0.92rem;
+}
+
+.notebook-header__actions {
+  display: inline-flex;
+  gap: 1rem;
+  align-items: center;
+  padding-bottom: 0.2rem;
 }
 
 .notebook-folders {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
-/* 分类做成「卡片胶囊」：白底细边、图标位 + 名字 + 数量徽章，选中换成渐变主色，
-   比原来的灰胶囊更像 App 里的收藏夹入口。 */
 .notebook-folders__bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  gap: 0.45rem;
 }
 
+/* 分类胶囊：白底细边 + 名字 + 数量徽章，选中换成主色实心，一眼看出当前分类。 */
 .notebook-chip {
   display: inline-flex;
-  gap: 0.45rem;
+  gap: 0.4rem;
   align-items: center;
-  padding: 0.55rem 1rem;
+  padding: 0.38rem 0.85rem;
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 999px;
-  font-size: 0.9rem;
-  font-weight: 650;
-  box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease,
-    border-color 0.16s ease;
+    color 0.14s ease,
+    border-color 0.14s ease,
+    background-color 0.14s ease;
 }
 
 .notebook-chip:hover {
   color: var(--color-primary);
   border-color: var(--color-primary);
-  box-shadow: 0 6px 16px rgb(47 111 237 / 12%);
-  transform: translateY(-1px);
 }
 
 .notebook-chip--active {
-  color: #fff;
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
-  border-color: transparent;
-  box-shadow: 0 8px 20px rgb(59 130 246 / 28%);
+  color: var(--color-surface);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .notebook-chip__count {
-  min-width: 1.55rem;
-  padding: 0 0.4rem;
-  color: #2f6fed;
-  background: rgb(59 130 246 / 12%);
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
   border-radius: 999px;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  line-height: 1.35rem;
+  line-height: 1.25rem;
   text-align: center;
 }
 
 .notebook-chip--active .notebook-chip__count {
-  color: #fff;
-  background: rgb(255 255 255 / 26%);
+  color: var(--color-primary);
+  background: var(--color-surface);
 }
 
 .notebook-chip--add {
   color: var(--color-primary);
-  background: rgb(59 130 246 / 6%);
+  background: transparent;
   border-style: dashed;
-  border-color: rgb(59 130 246 / 45%);
-  box-shadow: none;
+  border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
 }
 
 .notebook-chip__plus {
-  font-size: 1rem;
+  font-size: 0.95rem;
   font-weight: 700;
   line-height: 1;
 }
 
 .notebook-folders__manage {
   display: grid;
-  gap: 0.45rem;
-  justify-items: start;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
 }
 
 .notebook-folders__manage-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 0.9rem;
+  gap: 0.35rem 1rem;
 }
 
 .notebook-folders__item {
   display: inline-flex;
   gap: 0.35rem;
   align-items: center;
-  color: var(--color-text-subtle);
+  color: var(--color-text);
   font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.notebook-folders__count {
+  color: var(--color-text-subtle);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .notebook-folders__link {
@@ -622,7 +896,8 @@ onMounted(() => {
   color: var(--color-primary);
   background: none;
   border: none;
-  font-size: 0.82rem;
+  font-family: inherit;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -631,39 +906,83 @@ onMounted(() => {
   color: var(--color-danger);
 }
 
-.notebook-summary {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
+.notebook-folders__hint {
+  margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.84rem;
+  font-size: 0.76rem;
+}
+
+/* 工具条：搜索 + 阶段 + 排序 + 计数 + 管理入口，一行排开。 */
+.notebook-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.55rem 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.notebook-toolbar__search {
+  flex: 1 1 14rem;
+  min-width: 0;
+  padding: 0.45rem 0.7rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+}
+
+.notebook-toolbar__field {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
   font-weight: 600;
 }
 
-.notebook-summary__actions {
-  display: inline-flex;
-  gap: 1rem;
-  align-items: center;
+.notebook-toolbar__field select {
+  padding: 0.35rem 0.5rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.82rem;
 }
 
-.notebook-summary__manage {
-  padding: 0;
+.notebook-toolbar__spacer {
+  flex: 1 1 auto;
+}
+
+.notebook-toolbar__count {
   color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.notebook-toolbar__link {
+  padding: 0.15rem 0;
+  color: var(--color-primary);
   background: none;
   border: none;
-  font-size: 0.84rem;
+  font-family: inherit;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
 }
 
-.notebook-summary__manage:hover {
-  color: var(--color-primary);
+.notebook-toolbar__link--active {
+  color: var(--color-danger);
 }
 
 .notebook-summary__review {
   color: var(--color-primary);
-  font-weight: 650;
+  font-size: 0.84rem;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -671,19 +990,79 @@ onMounted(() => {
   text-decoration: underline;
 }
 
+/* 批量操作条：勾选后浮在列表上方，动作一目了然。 */
+.notebook-batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.notebook-batch__info {
+  color: var(--color-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.notebook-batch__select {
+  padding: 0.3rem 0.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.notebook-batch__button {
+  width: auto;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.82rem;
+}
+
+.notebook-batch__danger {
+  padding: 0.35rem 0.8rem;
+  color: var(--color-danger);
+  background: var(--color-surface);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notebook-batch__link {
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: none;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notebook-batch__link:hover {
+  color: var(--color-primary);
+}
+
 .notebook-stage {
   display: grid;
-  gap: 0.9rem;
-  min-height: 15rem;
+  gap: 0.6rem;
+  min-height: 12rem;
 }
 
 .notebook-state {
   display: grid;
-  gap: 0.9rem;
+  gap: 0.8rem;
   justify-items: center;
-  width: min(100%, 32rem);
+  width: min(100%, 30rem);
   margin: 0 auto;
-  padding: 2rem 1.5rem;
+  padding: 1.75rem 1.5rem;
   color: var(--color-text-muted);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -707,15 +1086,27 @@ onMounted(() => {
   padding: 0.55rem 1.4rem;
 }
 
+.notebook-reset {
+  padding: 0.45rem 1rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .notebook-empty__action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.7rem 1.4rem;
+  padding: 0.6rem 1.3rem;
   color: var(--color-surface);
   background: var(--color-primary);
   border-radius: var(--radius-sm);
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   font-weight: 600;
   text-decoration: none;
 }
@@ -725,169 +1116,231 @@ onMounted(() => {
   background: var(--color-primary-hover);
 }
 
+/* 紧凑列表：整块一张卡，行与行之间只用细线分隔，鼠标移上去才亮次要操作。 */
 .notebook-list {
   display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 0;
-  list-style: none;
-}
-
-.notebook-item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.25rem;
+  overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  list-style: none;
 }
 
-.notebook-item__main {
-  min-width: 0;
-  flex: 1 1 18rem;
+.notebook-row {
+  display: grid;
+  grid-template-areas: 'summary meta actions';
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.15rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.85rem;
+  border-bottom: 1px solid var(--color-border);
+  transition: background-color 0.14s ease;
 }
 
-.notebook-item__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+/* 批量模式多出勾选列，用命名区域排，避免勾选框出现/消失时列错位。 */
+.notebook-row--batch {
+  grid-template-areas: 'check summary meta actions';
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.notebook-row:last-child {
+  border-bottom: none;
+}
+
+.notebook-row:hover {
+  background: var(--color-surface-muted);
+}
+
+.notebook-row--open {
+  background: var(--color-surface-muted);
+}
+
+.notebook-row__check {
+  display: inline-flex;
+  grid-area: check;
   align-items: center;
 }
 
-.notebook-item__word {
-  margin: 0;
-  font-size: 1.2rem;
+.notebook-row__check input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.notebook-row__summary {
+  display: flex;
+  grid-area: summary;
+  gap: 0.5rem;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notebook-row__word {
+  flex: 0 0 auto;
+  color: var(--color-text);
+  font-size: 1rem;
   font-weight: 700;
 }
 
-.notebook-item__folder {
-  padding: 0.1rem 0.5rem;
+.notebook-row__phonetic {
+  flex: 0 0 auto;
+  color: var(--color-text-subtle);
+  font-size: 0.78rem;
+}
+
+.notebook-row__meaning {
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notebook-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: meta;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--color-text-subtle);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.notebook-row__folder {
+  padding: 0.05rem 0.45rem;
   color: var(--color-primary);
   background: var(--color-primary-soft);
   border-radius: 999px;
-  font-size: 0.75rem;
   font-weight: 700;
 }
 
-.notebook-item__phonetic {
-  margin: 0.2rem 0 0;
-  color: var(--color-text-subtle);
-  font-size: 0.9rem;
-}
-
-.notebook-item__meaning {
-  margin: 0.25rem 0 0;
+.notebook-row__stage {
+  padding: 0.05rem 0.45rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
   font-weight: 600;
 }
 
-.notebook-item__meta {
-  margin: 0.25rem 0 0;
-  color: var(--color-text-subtle);
-  font-size: 0.82rem;
+.notebook-row__actions {
+  display: flex;
+  grid-area: actions;
+  gap: 0.3rem;
+  align-items: center;
+  opacity: 0;
+  transition: opacity 0.14s ease;
 }
 
-/* 例句区：左侧一道浅色竖线，和单词释义区分开，避免整块糊成一团。 */
-.notebook-item__usage {
-  display: grid;
+.notebook-row:hover .notebook-row__actions,
+.notebook-row:focus-within .notebook-row__actions {
+  opacity: 1;
+}
+
+.notebook-row__select {
+  max-width: 7.5rem;
+  padding: 0.2rem 0.35rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 0.76rem;
+}
+
+.notebook-row__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.notebook-row__icon:hover:not(:disabled) {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.notebook-row__icon--danger:hover:not(:disabled) {
+  color: var(--color-danger);
+  border-color: var(--color-danger-border);
+}
+
+.notebook-row__icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* 用法区：默认收起，点行才展开；DOM 里始终在，读屏与单测都能拿到内容。 */
+.notebook-row__usage {
+  display: none;
+  grid-column: 1 / -1;
   gap: 0.15rem;
-  margin: 0.5rem 0 0;
+  margin: 0.25rem 0 0.3rem;
   padding-left: 0.7rem;
   border-left: 2px solid var(--color-border);
 }
 
-.notebook-item__definition {
+.notebook-row--open .notebook-row__usage {
+  display: grid;
+}
+
+.notebook-row__definition {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   line-height: 1.55;
 }
 
-.notebook-item__collocation {
+.notebook-row__collocation {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
   align-items: baseline;
   margin: 0;
   color: var(--color-primary);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 600;
 }
 
-.notebook-item__usage-label {
+.notebook-row__label {
   padding: 0 0.35rem;
   color: var(--color-text-subtle);
-  background: var(--color-surface-muted, rgba(15, 23, 42, 0.04));
+  background: var(--color-surface);
   border-radius: 4px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 
-.notebook-item__example {
+.notebook-row__example {
   margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.6;
-}
-
-.notebook-item__example-cn {
-  margin: 0;
-  color: var(--color-text-muted);
   font-size: 0.86rem;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
-.notebook-item__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.notebook-item__select {
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
+.notebook-row__example-cn {
+  margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.82rem;
-}
-
-.notebook-item__select-input {
-  padding: 0.35rem 0.6rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: 0.82rem;
-}
-
-.notebook-item__button {
-  padding: 0.4rem 0.8rem;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.notebook-item__button:hover:not(:disabled) {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.notebook-item__button--danger:hover:not(:disabled) {
-  color: var(--color-danger);
-  background: var(--color-danger-soft);
-  border-color: var(--color-danger-border);
-}
-
-.notebook-item__button:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
+  font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 .notebook-modal {
@@ -947,15 +1400,56 @@ onMounted(() => {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  font-family: inherit;
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
 }
 
-@media (max-width: 640px) {
-  .notebook-item {
-    flex-direction: column;
+@media (max-width: 720px) {
+  .notebook-page__header {
     align-items: flex-start;
+    flex-direction: column;
+  }
+
+  /* 手机：单词占一整行，元信息与操作放第二行，避免把释义挤成省略号。 */
+  .notebook-row {
+    grid-template-areas:
+      'summary summary'
+      'meta actions';
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.3rem 0.5rem;
+  }
+
+  .notebook-row--batch {
+    grid-template-areas:
+      'check summary'
+      'meta actions';
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .notebook-row__meta {
+    justify-content: flex-start;
+  }
+
+  .notebook-row__actions {
+    opacity: 1;
+  }
+
+  .notebook-row__select {
+    max-width: 6rem;
+  }
+}
+
+/* 窄屏再省一层：分类与阶段够用，时间先让位，保证每行只有两行高。 */
+@media (max-width: 480px) {
+  .notebook-row__time {
+    display: none;
+  }
+
+  .notebook-row__meta {
+    flex-wrap: nowrap;
+    overflow: hidden;
   }
 }
 </style>

@@ -1,8 +1,10 @@
 package com.ielts.platform.business.admin.vocabulary.api;
 
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookRequest;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
@@ -147,7 +149,7 @@ public class AdminVocabularyController {
     }
 
     @DeleteMapping("/tags/{tagId}")
-    public ResponseEntity<ApiResponse<AdminVocabularyDeletedDto>> deleteTag(
+    public ResponseEntity<ApiResponse<AdminTagDeletedDto>> deleteTag(
             @PathVariable("tagId") String tagId,
             HttpServletRequest httpRequest
     ) {
@@ -194,7 +196,7 @@ public class AdminVocabularyController {
 
     /** 删除词书（至少保留一本；学员若正选中该词书会回到默认词书）。 */
     @DeleteMapping("/books/{bookId}")
-    public ResponseEntity<ApiResponse<AdminVocabularyDeletedDto>> deleteBook(
+    public ResponseEntity<ApiResponse<AdminBookDeletedDto>> deleteBook(
             @PathVariable("bookId") String bookId,
             HttpServletRequest httpRequest
     ) {

@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminVocabularyBookFormDialog from '../components/AdminVocabularyBookFormDialog.vue'
+import type { AdminVocabularyBook } from '../api/types'
 import AdminVocabularyFormDialog from '../components/AdminVocabularyFormDialog.vue'
 import AdminVocabularyListView from '../views/admin/AdminVocabularyListView.vue'
 import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
@@ -13,12 +14,13 @@ interface BookScenario {
   wordRequests: string[]
 }
 
-const BOOKS = [
+const BOOKS: AdminVocabularyBook[] = [
   {
     bookId: 'book-ielts',
     slug: 'ielts-ecdict-a1b2',
     name: '雅思核心词库 · 学术版',
     description: '按雅思真题高频词整理',
+    examType: 'IELTS',
     level: 'IELTS',
     wordCount: 5040,
     source: 'ECDICT 开源词典（MIT）',
@@ -32,6 +34,7 @@ const BOOKS = [
     slug: 'ielts-band-foundation-c3d4',
     name: '雅思核心词 · 基础段（A1–A2）',
     description: null,
+    examType: 'IELTS',
     level: 'A1-A2',
     wordCount: 2120,
     source: null,
@@ -159,9 +162,24 @@ describe('词书表单 AdminVocabularyBookFormDialog', () => {
 
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
       name: '雅思听力场景词',
+      examType: 'IELTS',
       level: 'A2-B2',
       source: 'Ashore 自建',
       description: '听力 Part 1 高频场景词',
+    })
+  })
+
+  it('新建词书：可以改适用考试，选项与后端枚举一致', async () => {
+    const wrapper = mount(AdminVocabularyBookFormDialog, { props: { open: true, mode: 'create' } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="book-name-input"]').setValue('GRE 写作高频词')
+    await wrapper.get('[data-testid="book-exam-type-select"]').setValue('GRE')
+    await wrapper.get('[data-testid="book-form-submit"]').trigger('click')
+
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      name: 'GRE 写作高频词',
+      examType: 'GRE',
     })
   })
 
@@ -180,6 +198,7 @@ describe('词书表单 AdminVocabularyBookFormDialog', () => {
 
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
       name: '雅思核心词库 · 学术版（新版）',
+      examType: 'IELTS',
       level: 'IELTS',
       source: 'ECDICT 开源词典（MIT）',
       description: '',
@@ -292,7 +311,7 @@ describe('管理端词库页的词书管理 AdminVocabularyListView', () => {
     await flushPromises()
 
     expect(scenario.created).toEqual([
-      { name: '雅思写作高频词', description: null, level: 'B2', source: null },
+      { name: '雅思写作高频词', description: null, examType: 'IELTS', level: 'B2', source: null },
     ])
     expect(wrapper.get('[data-testid="vocab-notice"]').text()).toContain('已新建词书')
   })
@@ -312,6 +331,7 @@ describe('管理端词库页的词书管理 AdminVocabularyListView', () => {
     expect(scenario.updated[0]?.body).toEqual({
       name: '雅思核心词库 · 学术版 2027',
       description: '按雅思真题高频词整理',
+      examType: 'IELTS',
       level: 'IELTS',
       source: 'ECDICT 开源词典（MIT）',
     })

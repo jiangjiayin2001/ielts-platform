@@ -13,6 +13,7 @@ public record VocabularyBookDetailRow(
         String slug,
         String name,
         String description,
+        String examType,
         String level,
         String source,
         int sortOrder,

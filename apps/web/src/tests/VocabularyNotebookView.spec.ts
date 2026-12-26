@@ -314,6 +314,97 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(wrapper.findAll('[data-testid="notebook-folder-tag-word-1"]')).toHaveLength(0)
   })
 
+  it('搜索框按英文或中文过滤，搜不到时给重置入口', async () => {
+    stubVocabularyApi({ notebookItems: makeNotebookItems(), folders: [] })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    const search = wrapper.get('[data-testid="notebook-search-input"]')
+    await search.setValue('气候')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="notebook-count"]').text()).toContain('共 1 条')
+
+    await search.setValue('zzz')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="notebook-no-match"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="notebook-reset"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(1)
+  })
+
+  it('阶段筛选只留对应阶段的词，排序可切到字母序', async () => {
+    stubVocabularyApi({ notebookItems: makeNotebookItems(), folders: [] })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="notebook-stage-filter"]').setValue('2')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(0)
+
+    await wrapper.get('[data-testid="notebook-stage-filter"]').setValue('ALL')
+    await wrapper.get('[data-testid="notebook-sort"]').setValue('alpha')
+    await flushPromises()
+    const words = wrapper
+      .findAll('[data-testid^="notebook-item-"]')
+      .map((row) => row.get('.notebook-row__word').text())
+    expect(words).toEqual(['benefit', 'climate'])
+  })
+
+  it('批量模式全选后能一次移出生词本', async () => {
+    const { fetchMock } = stubVocabularyApi({
+      notebookItems: makeNotebookItems(),
+      folders: [],
+    })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="notebook-batch-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="notebook-select-word-1"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="notebook-batch"]').text()).toContain('已选 1 个')
+
+    await wrapper.get('[data-testid="notebook-batch-remove"]').trigger('click')
+    await flushPromises()
+
+    const deleteCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        init?.method === 'DELETE' && String(input).includes('/vocabulary/favorites/word-1'),
+    )
+    expect(deleteCall).toBeTruthy()
+    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(1)
+  })
+
+  it('批量移动把选中的词一起放进同一分类', async () => {
+    const { fetchMock } = stubVocabularyApi({
+      notebookItems: makeNotebookItems(),
+      folders: [TECH_FOLDER],
+    })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="notebook-batch-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="notebook-select-word-1"]').setValue(true)
+    await wrapper.get('[data-testid="notebook-batch-folder"]').setValue('folder-tech')
+    await flushPromises()
+    await wrapper.get('[data-testid="notebook-batch-move"]').trigger('click')
+    await flushPromises()
+
+    const putCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        init?.method === 'PUT' && String(input).includes('/vocabulary/favorites/word-1/folder'),
+    )
+    expect(putCall).toBeTruthy()
+    expect(wrapper.get('[data-testid="notebook-folder-tag-word-1"]').text()).toBe('科技')
+  })
+
   it('生词本每个词都带朗读按钮，点一下走在线词典发音', async () => {
     // 浏览器没有朗读能力也能发音：在线词典音频兜底，所以按钮不隐藏。
     const played: string[] = []

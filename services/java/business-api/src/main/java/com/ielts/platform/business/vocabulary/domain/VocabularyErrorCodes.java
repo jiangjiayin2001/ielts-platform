@@ -9,6 +9,12 @@ public final class VocabularyErrorCodes {
     public static final String STUDY_MODE_INVALID = "VOCABULARY_STUDY_MODE_INVALID";
     public static final String BOOK_NOT_FOUND = "VOCABULARY_BOOK_NOT_FOUND";
     public static final String BOOK_NOT_ADDED = "VOCABULARY_BOOK_NOT_ADDED";
+    /** 入口校验：一本词书都没选，不允许开始学习。 */
+    public static final String BOOK_REQUIRED = "VOCABULARY_BOOK_REQUIRED";
+    /** 选了词书但书里没有词，生成不了任务。 */
+    public static final String BOOK_EMPTY = "VOCABULARY_BOOK_EMPTY";
+    /** 学习计划参数非法（每日新词/复习数量、题型开关、学习范围）。 */
+    public static final String PLAN_INVALID = "VOCABULARY_PLAN_INVALID";
     public static final String ADMIN_WORD_NOT_FOUND = "ADMIN_VOCAB_WORD_NOT_FOUND";
     public static final String ADMIN_WORD_EXISTS = "ADMIN_VOCAB_WORD_EXISTS";
     public static final String FOLDER_NOT_FOUND = "VOCABULARY_FOLDER_NOT_FOUND";
@@ -25,6 +31,9 @@ public final class VocabularyErrorCodes {
     public static final String MESSAGE_STUDY_MODE_INVALID = "The study mode is invalid.";
     public static final String MESSAGE_BOOK_NOT_FOUND = "该词书不存在，请刷新后重试。";
     public static final String MESSAGE_BOOK_NOT_ADDED = "请先把这本词书加入学习，再继续操作。";
+    public static final String MESSAGE_BOOK_REQUIRED = "请先选择至少一本词书，再开始背单词。";
+    public static final String MESSAGE_BOOK_EMPTY = "这本词书还没有单词，换一本词书试试。";
+    public static final String MESSAGE_PLAN_INVALID = "学习计划参数不合法。";
     public static final String MESSAGE_ADMIN_WORD_NOT_FOUND = "The word does not exist.";
     public static final String MESSAGE_ADMIN_WORD_EXISTS = "A word with the same spelling already exists.";
     public static final String MESSAGE_FOLDER_NOT_FOUND = "这个生词分类不存在或已被删除";

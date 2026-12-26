@@ -14,8 +14,10 @@ import type {
   ReviewResult,
   UpdateAdminVocabularyWordRequest,
   VocabularyAnswerData,
-  VocabularyBookListData,
+  VocabularyBookCatalogData,
+  VocabularyBookSelectionRequest,
   VocabularyDiagnosisData,
+  VocabularyEntryData,
   VocabularyFavorite,
   VocabularyFavoriteListData,
   VocabularyFolder,
@@ -32,9 +34,11 @@ import type {
   VocabularyReviewData,
   VocabularyReviewQueueData,
   VocabularySettings,
+  VocabularySettingsData,
   VocabularyStatsData,
   VocabularyStudyMode,
   VocabularyTagListData,
+  VocabularyTaskSource,
   VocabularyTodayData,
 } from './types'
 
@@ -163,11 +167,18 @@ export async function setVocabularyFavoriteFolder(
 }
 
 /** T57：FSRS 学习队列、作答、统计、设置与词库浏览。 */
-export async function getVocabularyStudyQueue(limit?: number): Promise<VocabularyQueueData> {
-  const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
-  const envelope = await request<VocabularyQueueData>(`${VOCABULARY_PATH}/study/queue${query}`, {
-    method: 'GET',
-  })
+/** 学习队列：mode 决定这批卡来自新词、到期复习还是两者混排（各自配额独立）。 */
+export async function getVocabularyStudyQueue(
+  params: { limit?: number; mode?: VocabularyTaskSource } = {},
+): Promise<VocabularyQueueData> {
+  const search = new URLSearchParams()
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  if (params.mode) search.set('mode', params.mode)
+  const query = search.toString()
+  const envelope = await request<VocabularyQueueData>(
+    `${VOCABULARY_PATH}/study/queue${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  )
   return envelope.data
 }
 
@@ -250,8 +261,8 @@ export async function getVocabularyStats(): Promise<VocabularyStatsData> {
   return envelope.data
 }
 
-export async function getVocabularySettings(): Promise<VocabularySettings> {
-  const envelope = await request<VocabularySettings>(`${VOCABULARY_PATH}/settings`, {
+export async function getVocabularySettings(): Promise<VocabularySettingsData> {
+  const envelope = await request<VocabularySettingsData>(`${VOCABULARY_PATH}/settings`, {
     method: 'GET',
   })
   return envelope.data
@@ -259,8 +270,8 @@ export async function getVocabularySettings(): Promise<VocabularySettings> {
 
 export async function updateVocabularySettings(
   body: VocabularySettings,
-): Promise<VocabularySettings> {
-  const envelope = await request<VocabularySettings>(`${VOCABULARY_PATH}/settings`, {
+): Promise<VocabularySettingsData> {
+  const envelope = await request<VocabularySettingsData>(`${VOCABULARY_PATH}/settings`, {
     method: 'PUT',
     body,
   })
@@ -275,49 +286,82 @@ export async function getVocabularyTags(): Promise<VocabularyTagListData> {
   return envelope.data
 }
 
-/** 可选词书列表，附带当前正在学的那本。 */
-export async function getVocabularyBooks(): Promise<VocabularyBookListData> {
-  const envelope = await request<VocabularyBookListData>(`${VOCABULARY_PATH}/books`, {
+/** 词书模块入口：state=NO_BOOK 时不允许开始学习，必须先选词书。 */
+export async function getVocabularyEntry(): Promise<VocabularyEntryData> {
+  const envelope = await request<VocabularyEntryData>(`${VOCABULARY_PATH}/entry`, {
     method: 'GET',
   })
   return envelope.data
 }
 
-export async function selectVocabularyBook(bookId: string): Promise<VocabularyBookListData> {
-  const envelope = await request<VocabularyBookListData>(
+export interface VocabularyBookListParams {
+  examType?: string
+  keyword?: string
+}
+
+/** 词书目录：每本书带真实词数、已学/已掌握/待复习、进度与自己的学习计划。 */
+export async function getVocabularyBooks(
+  params: VocabularyBookListParams = {},
+): Promise<VocabularyBookCatalogData> {
+  const search = new URLSearchParams()
+  if (params.examType) search.set('examType', params.examType)
+  const keyword = params.keyword?.trim()
+  if (keyword) search.set('keyword', keyword)
+  const query = search.toString()
+  const envelope = await request<VocabularyBookCatalogData>(
+    `${VOCABULARY_PATH}/books${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  )
+  return envelope.data
+}
+
+/** 幂等覆盖选择：提交的集合就是最终要学的词书；未在集合里的书会被取消选择。 */
+export async function selectVocabularyBooks(
+  body: VocabularyBookSelectionRequest,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(`${VOCABULARY_PATH}/books`, {
+    method: 'PUT',
+    body,
+  })
+  return envelope.data
+}
+
+/** 把一本书设为统计口径的默认书（不影响能不能学）。 */
+export async function activateVocabularyBook(bookId: string): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(
     `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
     { method: 'PUT' },
   )
   return envelope.data
 }
 
-/** 添加一本词书并设置它的学习计划，同时设为当前词书。 */
+/** 加入一本词书并设为默认书；plan 省略时后端用默认计划。 */
 export async function addVocabularyBook(
   bookId: string,
-  plan: VocabularySettings,
-): Promise<VocabularyBookListData> {
-  const envelope = await request<VocabularyBookListData>(
+  plan?: VocabularySettings,
+): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(
     `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
-    { method: 'POST', body: plan },
+    plan === undefined ? { method: 'POST' } : { method: 'POST', body: plan },
   )
   return envelope.data
 }
 
-/** 修改一本已加入词书的学习计划。 */
+/** 改一本已选词书的计划（部分更新，未传字段保持原值）。 */
 export async function updateVocabularyBookPlan(
   bookId: string,
   plan: VocabularySettings,
-): Promise<VocabularyBookListData> {
-  const envelope = await request<VocabularyBookListData>(
+): Promise<VocabularySettingsData> {
+  const envelope = await request<VocabularySettingsData>(
     `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}/settings`,
     { method: 'PUT', body: plan },
   )
   return envelope.data
 }
 
-/** 把一本词书移出学习。 */
-export async function removeVocabularyBook(bookId: string): Promise<VocabularyBookListData> {
-  const envelope = await request<VocabularyBookListData>(
+/** 取消选择一本词书：只删计划行，历史学习记录保留。 */
+export async function removeVocabularyBook(bookId: string): Promise<VocabularyBookCatalogData> {
+  const envelope = await request<VocabularyBookCatalogData>(
     `${VOCABULARY_PATH}/books/${encodeURIComponent(bookId)}`,
     { method: 'DELETE' },
   )
@@ -513,8 +557,10 @@ export const vocabularyApi = {
   getVocabularySettings,
   updateVocabularySettings,
   getVocabularyTags,
+  getVocabularyEntry,
   getVocabularyBooks,
-  selectVocabularyBook,
+  selectVocabularyBooks,
+  activateVocabularyBook,
   addVocabularyBook,
   updateVocabularyBookPlan,
   removeVocabularyBook,

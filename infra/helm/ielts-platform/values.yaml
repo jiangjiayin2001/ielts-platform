@@ -13,7 +13,7 @@ secrets:
 
 web:
   replicaCount: 1
-  image: ielts-web:m0-8
+  image: ielts-web:m0-69
   service:
     type: NodePort
     port: 80
@@ -29,7 +29,7 @@ web:
 
 apiGateway:
   replicaCount: 1
-  image: ielts-api-gateway:m0-8
+  image: ielts-api-gateway:m0-9
   resources:
     requests:
       cpu: 200m
@@ -40,7 +40,7 @@ apiGateway:
 
 businessApi:
   replicaCount: 1
-  image: ielts-business-api:m0-8
+  image: ielts-business-api:m0-45
   resources:
     requests:
       cpu: 250m
@@ -51,7 +51,7 @@ businessApi:
 
 aiService:
   replicaCount: 1
-  image: ielts-ai-service:m0-8
+  image: ielts-ai-service:m0-9
   resources:
     requests:
       cpu: 100m

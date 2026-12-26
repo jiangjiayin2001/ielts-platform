@@ -9,6 +9,7 @@ import com.ielts.platform.business.identity.service.AccessTokenService;
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookDetailRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyErrorCodes;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
@@ -52,6 +53,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -440,6 +442,7 @@ class VocabularyAuthorizationTest {
 
     @Test
     void studentReviewQueueSamplesLearnedWords() throws Exception {
+        fakeVocabulary.selectTestBook(STUDENT_ID);
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
         fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
         fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
@@ -473,6 +476,7 @@ class VocabularyAuthorizationTest {
     /** 答错过的词（wrong_count>0）即使今天不到期，也要排在没答错过的词前面，限量抽样时优先被抽到。 */
     @Test
     void reviewQueuePutsForgottenWordsFirst() throws Exception {
+        fakeVocabulary.selectTestBook(STUDENT_ID);
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
         fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
         fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
@@ -508,6 +512,7 @@ class VocabularyAuthorizationTest {
     /** 新词第一次答错（FSRS lapses 仍为 0）也要算「错过一次」，复习时排在没错过的词前面。 */
     @Test
     void reviewQueueCountsSingleMistakeOnNewWord() throws Exception {
+        fakeVocabulary.selectTestBook(STUDENT_ID);
         fakeVocabulary.seedWord(word(WORD_ONE_ID, "benefit"));
         fakeVocabulary.seedWord(word(WORD_TWO_ID, "climate"));
         fakeVocabulary.seedWord(word(WORD_THREE_ID, "sustainable"));
@@ -924,6 +929,7 @@ class VocabularyAuthorizationTest {
                             entry.source(),
                             entry.stage(),
                             entry.lastReviewedAt(),
+                            entry.lastReviewedAt(),
                             null,
                             null,
                             favoriteFolders.get(key(userId, entry.wordId())),
@@ -1181,7 +1187,7 @@ class VocabularyAuthorizationTest {
         private List<VocabularyBookDetailRow> findBookDetails() {
             if (books.isEmpty()) {
                 return List.of(new VocabularyBookDetailRow(
-                        BOOK_ID, "test-book", "测试词书", "内存词书", "B1", null, 10, true,
+                        BOOK_ID, "test-book", "测试词书", "内存词书", "IELTS", "B1", null, 10, true,
                         words.size(), Instant.EPOCH, Instant.EPOCH));
             }
             return books.values().stream()
@@ -1249,7 +1255,7 @@ class VocabularyAuthorizationTest {
             LinkedHashMap<UUID, Integer> members = bookWords.get(book.id());
             int count = members == null ? 0 : members.size();
             return new VocabularyBookDetailRow(
-                    book.id(), book.slug(), book.name(), book.description(), book.level(),
+                    book.id(), book.slug(), book.name(), book.description(), book.examType(), book.level(),
                     book.source(), book.sortOrder(), book.builtIn(), count,
                     book.createdAt(), book.updatedAt());
         }
@@ -1284,6 +1290,13 @@ class VocabularyAuthorizationTest {
         public List<VocabularySettingsRow> findUserSettings(UUID userId) {
             VocabularySettingsRow row = settings.get(userId);
             return row == null ? List.of() : List.of(row);
+        }
+        /** 测试用：把测试词书选中并设为 active，学习类接口才有有效词书可出题。 */
+        void selectTestBook(UUID userId) {
+            Instant now = Instant.now();
+            settings.put(userId, new VocabularySettingsRow(
+                    userId, BOOK_ID, 20, 200, 0.9, true, true,
+                    VocabularySettingsRow.SCOPE_ALL, true, now, now, now));
         }
 
         @Override
@@ -1323,9 +1336,11 @@ class VocabularyAuthorizationTest {
 
         @Override
         public List<VocabularyStudyWordRow> findReviewWords(
-                UUID userId, Instant now, long seed, int limit) {
+                UUID userId, List<UUID> bookIds, Instant now, long seed, int limit) {
+            Set<UUID> members = membersOf(bookIds);
             return reviews.values().stream()
                     .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
                     .filter(row -> words.containsKey(row.wordId()))
                     .sorted(Comparator
                             .comparing((VocabularyReviewRow row) -> row.dueAt().isAfter(now))
@@ -1385,10 +1400,11 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public List<VocabularyStateCountRow> countReviewsByState(UUID userId) {
+        public List<VocabularyStateCountRow> countReviewsByState(UUID userId, List<UUID> bookIds) {
             Map<String, Integer> counts = new LinkedHashMap<>();
+            Set<UUID> members = membersOf(bookIds);
             for (VocabularyReviewRow row : reviews.values()) {
-                if (row.userId().equals(userId)) {
+                if (row.userId().equals(userId) && members.contains(row.wordId())) {
                     counts.merge(row.state(), 1, Integer::sum);
                 }
             }
@@ -1398,7 +1414,7 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public List<VocabularyTopicStatRow> countTopicStats(UUID userId) {
+        public List<VocabularyTopicStatRow> countTopicStats(UUID userId, List<UUID> bookIds) {
             return List.of();
         }
 
@@ -1489,7 +1505,7 @@ class VocabularyAuthorizationTest {
         @Override
         public List<VocabularyBookRow> findBooks() {
             return List.of(new VocabularyBookRow(
-                    BOOK_ID, "测试词书", "内存词书", "B1", words.size()));
+                    BOOK_ID, "测试词书", "内存词书", "B1", "IELTS", null, true, words.size()));
         }
 
         @Override
@@ -1499,21 +1515,237 @@ class VocabularyAuthorizationTest {
 
         @Override
         public java.util.Optional<UUID> findActiveBookId(UUID userId) {
-            return java.util.Optional.of(BOOK_ID);
-        }
-
-        @Override
-        public java.util.Optional<UUID> findDefaultBookId() {
-            return java.util.Optional.of(BOOK_ID);
+            VocabularySettingsRow row = settings.get(userId);
+            return row == null || row.bookId() == null
+                    ? java.util.Optional.empty()
+                    : java.util.Optional.of(row.bookId());
         }
 
         @Override
         public java.util.Optional<UUID> findEffectiveBookId(UUID userId) {
-            return java.util.Optional.of(BOOK_ID);
+            // 与生产实现一致：只认已选且 active 的书，不回落默认词书。
+            return findActiveBookId(userId);
+        }
+
+        @Override
+        public List<UUID> findSelectedBookIds(UUID userId) {
+            List<UUID> ids = new ArrayList<>();
+            for (VocabularySettingsRow row : findUserSettings(userId)) {
+                ids.add(row.bookId());
+            }
+            return ids;
+        }
+
+        @Override
+        public List<VocabularyBookStatRow> findBookStats(
+                UUID userId, Instant now, double masteryStability) {
+            List<VocabularyBookStatRow> out = new ArrayList<>();
+            for (VocabularyBookRow book : findBooks()) {
+                Set<UUID> members = membersOf(book.id());
+                int learned = 0;
+                int mastered = 0;
+                int due = 0;
+                for (VocabularyReviewRow row : reviews.values()) {
+                    if (!row.userId().equals(userId) || !members.contains(row.wordId())) {
+                        continue;
+                    }
+                    learned++;
+                    if ("REVIEW".equals(row.state()) && row.stability() >= masteryStability) {
+                        mastered++;
+                    }
+                    if (!row.dueAt().isAfter(now)) {
+                        due++;
+                    }
+                }
+                out.add(new VocabularyBookStatRow(
+                        book.id(),
+                        book.name(),
+                        book.description(),
+                        book.level(),
+                        book.examType(),
+                        book.builtIn(),
+                        book.ownerUserId(),
+                        members.size(),
+                        learned,
+                        mastered,
+                        due));
+            }
+            return out;
+        }
+
+        @Override
+        public int countBookDayProgress(
+                UUID userId, UUID bookId, String kind, Instant dayStart, Instant dayEnd) {
+            Set<UUID> members = membersOf(bookId);
+            int count = 0;
+            for (VocabularyReviewRow row : reviews.values()) {
+                if (!row.userId().equals(userId) || !members.contains(row.wordId())) {
+                    continue;
+                }
+                Instant stamp = "NEW".equals(kind) ? row.createdAt() : row.lastReviewAt();
+                if (stamp == null) {
+                    continue;
+                }
+                if ("REVIEW".equals(kind) && !row.createdAt().isBefore(dayStart)) {
+                    // 今天才第一次学的词不算「复习」
+                    continue;
+                }
+                if (!stamp.isBefore(dayStart) && stamp.isBefore(dayEnd)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findDueReviewWordsInBooks(
+                UUID userId, List<UUID> bookIds, Instant now, int limit, boolean masteredOnly) {
+            Set<UUID> members = membersOf(bookIds);
+            return reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .filter(row -> !row.dueAt().isAfter(now))
+                    .filter(row -> !masteredOnly
+                            || ("REVIEW".equals(row.state()) && row.stability() >= 21.0))
+                    .sorted(Comparator.comparing(VocabularyReviewRow::dueAt))
+                    .limit(limit)
+                    .map(row -> toStudyWord(words.get(row.wordId()), row))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findNewStudyWordsInBooks(
+                UUID userId, List<UUID> bookIds, int limit, String scope) {
+            Set<UUID> members = membersOf(bookIds);
+            return words.values().stream()
+                    .filter(word -> members.contains(word.id()))
+                    .filter(word -> findReview(userId, word.id()).isEmpty())
+                    .filter(word -> !"FAVORITES".equals(scope)
+                            || favorites.contains(userId + ":" + word.id()))
+                    .sorted(Comparator.comparing(VocabularyWordRow::word)
+                            .thenComparing(VocabularyWordRow::id))
+                    .limit(limit)
+                    .map(word -> toStudyWord(word, null))
+                    .toList();
+        }
+
+        @Override
+        public List<VocabularyStudyWordRow> findMistakeWordsInBooks(
+                UUID userId, List<UUID> bookIds, Instant now, int limit) {
+            Set<UUID> members = membersOf(bookIds);
+            return reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .filter(row -> row.wrongCount() > 0)
+                    .filter(row -> row.dueAt().isAfter(now))
+                    .sorted(Comparator.comparingInt(VocabularyReviewRow::wrongCount).reversed())
+                    .limit(limit)
+                    .map(row -> toStudyWord(words.get(row.wordId()), row))
+                    .toList();
+        }
+
+        @Override
+        public int countNewStudyWordsInBooks(UUID userId, List<UUID> bookIds, String scope) {
+            return findNewStudyWordsInBooks(userId, bookIds, Integer.MAX_VALUE, scope).size();
+        }
+
+        @Override
+        public int countDueReviewsInBooks(UUID userId, List<UUID> bookIds, Instant now) {
+            return findDueReviewWordsInBooks(
+                    userId, bookIds, now, Integer.MAX_VALUE, false).size();
+        }
+
+        @Override
+        public int countMistakeWordsInBooks(UUID userId, List<UUID> bookIds) {
+            Set<UUID> members = membersOf(bookIds);
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .filter(row -> row.wrongCount() > 0)
+                    .count();
+        }
+
+        @Override
+        public int countWordsInBooks(List<UUID> bookIds) {
+            return membersOf(bookIds).size();
+        }
+
+        @Override
+        public int countLearnedInBooks(UUID userId, List<UUID> bookIds) {
+            Set<UUID> members = membersOf(bookIds);
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .count();
+        }
+
+        @Override
+        public int countMasteredInBooks(UUID userId, List<UUID> bookIds) {
+            Set<UUID> members = membersOf(bookIds);
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .filter(row -> "REVIEW".equals(row.state()) && row.stability() >= 21.0)
+                    .count();
+        }
+
+        @Override
+        public int countLearnedBetween(
+                UUID userId, List<UUID> bookIds, Instant start, Instant end) {
+            Set<UUID> members = membersOf(bookIds);
+            return (int) reviews.values().stream()
+                    .filter(row -> row.userId().equals(userId))
+                    .filter(row -> members.contains(row.wordId()))
+                    .filter(row -> !row.createdAt().isBefore(start) && row.createdAt().isBefore(end))
+                    .count();
+        }
+
+        @Override
+        public int deselectBooksExcept(UUID userId, List<UUID> bookIds) {
+            VocabularySettingsRow row = settings.get(userId);
+            if (row == null) {
+                return 0;
+            }
+            if (bookIds != null && bookIds.contains(row.bookId())) {
+                return 0;
+            }
+            settings.remove(userId);
+            return 1;
+        }
+
+        /** 词书成员；内存里只登记了一本测试词书，未登记的按「全部词」处理。 */
+        private Set<UUID> membersOf(UUID bookId) {
+            LinkedHashMap<UUID, Integer> members = bookWords.get(bookId);
+            return members == null ? words.keySet() : members.keySet();
+        }
+
+        private Set<UUID> membersOf(List<UUID> bookIds) {
+            Set<UUID> out = new LinkedHashSet<>();
+            for (UUID bookId : bookIds) {
+                out.addAll(membersOf(bookId));
+            }
+            return out;
         }
 
         @Override
         public int activateBook(UUID userId, UUID bookId) {
+            VocabularySettingsRow row = settings.get(userId);
+            if (row == null) {
+                return 0;
+            }
+            settings.put(userId, new VocabularySettingsRow(
+                    row.userId(),
+                    bookId,
+                    row.newPerDay(),
+                    row.reviewPerDay(),
+                    row.targetRetention(),
+                    row.listenEnabled(),
+                    row.spellingEnabled(),
+                    row.studyScope(),
+                    true,
+                    row.selectedAt(),
+                    row.createdAt(),
+                    row.updatedAt()));
             return 1;
         }
 

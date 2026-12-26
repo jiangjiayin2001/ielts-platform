@@ -42,10 +42,35 @@
 V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ### 学习数据
-- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`
-- `vocabulary_items(id, lemma, phonetic, definition, example, audio_object_key, license_status)`
-- `user_vocabulary(user_id, vocabulary_item_id, status, ease_factor, interval_days, due_at)`
+- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V13 已建，当前 0 行，接口未接）
+- 词汇模块的 12 张表已于 V14–V36 落地，见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
+
+### 3.1 词汇模块实际表结构（V36 实测，`information_schema` 核对）
+
+词书选择业务依赖下面 5 张表，其余 7 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags`）属于词库、生词本与标签，不在选择流程里改结构。
+
+- `vocab_books` — 词书
+  - `id`、`slug`（唯一）、`name`、`description`、`level`、`exam_type`（V36 加，默认 `IELTS`）、`source`、`sort_order`、`built_in`、`owner_user_id`（V36 加，`NULL` = 预设词书，非空 = 学员自建）
+  - 索引：`uk_vocab_books_slug(slug)`、`idx_vocab_books_sort(sort_order, name)`、`idx_vocab_books_owner(owner_user_id, created_at)`
+- `vocab_book_words(book_id, word_id)` — 词书与单词的 M:N 关联，同一个单词可以同时属于多本词书
+- `vocab_settings` — **每本词书一份学习计划**，不是每用户一份
+  - 主键 `(user_id, book_id)`：一个用户对一本书只有一行计划，重复写不会产生第二条
+  - `new_per_day`（默认 15，服务层 5–200）、`review_per_day`（默认 200，`CHECK 20–1000`）、`target_retention`（默认 0.9）、`listen_enabled`、`spelling_enabled`（默认 1）
+  - `study_scope`（V36 加，`CHECK IN ('ALL','UNLEARNED','FAVORITES')`，默认 `ALL`）
+  - `is_active`：仅表示「统计口径的默认书」，**不影响能不能学**；`selected_at`（V36 加）：本书记录被选中的时间
+- `vocab_reviews` — 用户单词学习状态（SM-2 风格调度）
+  - `UNIQUE(user_id, word_id)`：同一用户同一单词**只有一行**状态，因此不可能为同一个词生成两条学习记录
+  - `state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at`
+  - 索引：`uk_vocab_reviews_user_word(user_id, word_id)`、`idx_vocab_reviews_user_due(user_id, due_at)`
+- `vocab_progress` — **旧表，0 行，已被 `vocab_reviews` 取代**。`/vocabulary/progress`、`/vocabulary/today` 曾读这张表导致学习页进度恒 0%；现已改为读 `/entry` + `vocab_reviews`，这张表待确认后下线
+
+三条与业务强相关的口径（改动前先读）：
+
+1. **已掌握**只有一个定义：`stability >= 21.0` 天，由 `VocabularyMastery.STABILITY_DAYS` 单点提供，SQL 里不再写字面量 21。
+2. **取消选择 = 删该书的 `vocab_settings` 行**，`vocab_reviews` / `vocab_answer_logs` 不动，所以重新选回来进度还在；代价是再次选回时计划回到默认值（15/200/0.9），若产品要求"记住上次计划"，需要给计划行加软删除列而不是物理删除。
+3. **书级统计按并集算**：已学/已掌握/待复习都是 `vocab_reviews JOIN vocab_book_words WHERE book_id ∈ 所选书`，不是从 `is_active` 那一本单独算；因此多选词书时数字是合计，不会互相覆盖。
+
 
 ### 写作与 AI
 - `writing_submissions(id, user_id, task_type, prompt_id, body, status, created_at)`

@@ -4,9 +4,11 @@ import com.ielts.platform.business.admin.domain.AdminException;
 import com.ielts.platform.business.admin.domain.LikePattern;
 import com.ielts.platform.business.admin.dto.PageMetaDto;
 import com.ielts.platform.business.admin.practice.domain.AdminQuestionSetLevel;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookRequest;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminTagRequest;
@@ -93,6 +95,9 @@ public class AdminVocabularyService {
     private static final int MAX_BOOK_SORT_ORDER = 100_000;
     private static final int BOOK_SORT_ORDER_STEP = 10;
     private static final int MAX_BOOK_SLUG_LENGTH = 60;
+    /** 词书适用考试，与 {@code V36} 的 vocab_books.exam_type 口径一致。 */
+    private static final String DEFAULT_EXAM_TYPE = "IELTS";
+    private static final List<String> EXAM_TYPES = List.of("IELTS", "TOEFL", "GRE", "CET4", "CET6");
     private static final DateTimeFormatter UTC_SECONDS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 
@@ -467,7 +472,7 @@ public class AdminVocabularyService {
 
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public AdminVocabularyDeletedDto deleteTag(String rawTagId, String clientIp) {
+    public AdminTagDeletedDto deleteTag(String rawTagId, String clientIp) {
         UUID actorUserId = requireAdmin();
         UUID tagId = requireUuid(rawTagId, "tagId");
         vocabularyRepository.findTag(tagId).orElseThrow(AdminVocabularyService::tagNotFound);
@@ -475,7 +480,7 @@ public class AdminVocabularyService {
             throw tagNotFound();
         }
         recordAudit(ACTION_TAG_DELETE, actorUserId, clientIp, "tagId=" + tagId);
-        return new AdminVocabularyDeletedDto(tagId.toString());
+        return new AdminTagDeletedDto(tagId.toString());
     }
 
     // --- 词书 ---
@@ -501,6 +506,7 @@ public class AdminVocabularyService {
         }
         String name = requireBookName(request.name());
         String description = optionalText(request.description(), "description", MAX_BOOK_DESCRIPTION_LENGTH);
+        String examType = requireExamType(request.examType());
         String level = optionalText(request.level(), "level", MAX_BOOK_LEVEL_LENGTH);
         String source = optionalText(request.source(), "source", MAX_BOOK_SOURCE_LENGTH);
         int sortOrder = request.sortOrder() == null
@@ -511,7 +517,7 @@ public class AdminVocabularyService {
         String slug = uniqueBookSlug(name, bookId);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularyBookDetailRow row = new VocabularyBookDetailRow(
-                bookId, slug, name, description, level, source, sortOrder, false, 0, now, now);
+                bookId, slug, name, description, examType, level, source, sortOrder, false, 0, now, now);
         try {
             repository.createBook(row);
         } catch (DuplicateKeyException ex) {
@@ -539,6 +545,9 @@ public class AdminVocabularyService {
         String description = request.description() != null
                 ? optionalText(request.description(), "description", MAX_BOOK_DESCRIPTION_LENGTH)
                 : current.description();
+        String examType = request.examType() != null && !request.examType().isBlank()
+                ? requireExamType(request.examType())
+                : current.examType();
         String level = request.level() != null
                 ? optionalText(request.level(), "level", MAX_BOOK_LEVEL_LENGTH)
                 : current.level();
@@ -555,6 +564,7 @@ public class AdminVocabularyService {
                 current.slug(),
                 name,
                 description,
+                examType,
                 level,
                 source,
                 sortOrder,
@@ -573,7 +583,7 @@ public class AdminVocabularyService {
      */
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public AdminVocabularyDeletedDto deleteBook(String rawBookId, String clientIp) {
+    public AdminBookDeletedDto deleteBook(String rawBookId, String clientIp) {
         UUID actorUserId = requireAdmin();
         UUID bookId = requireUuid(rawBookId, "bookId");
         repository.findBook(bookId).orElseThrow(AdminVocabularyService::bookNotFound);
@@ -582,13 +592,14 @@ public class AdminVocabularyService {
                     VocabularyErrorCodes.ADMIN_BOOK_LAST,
                     VocabularyErrorCodes.MESSAGE_ADMIN_BOOK_LAST);
         }
+        // 只清掉指向这本书的学习计划行；vocab_reviews / vocab_answer_logs 是学员历史，保留不动。
         repository.clearBookSelection(bookId);
         int deleted = repository.deleteBook(bookId);
         if (deleted == 0) {
             throw bookNotFound();
         }
         recordAudit(ACTION_BOOK_DELETE, actorUserId, clientIp, "bookId=" + bookId);
-        return new AdminVocabularyDeletedDto(bookId.toString());
+        return new AdminBookDeletedDto(bookId.toString());
     }
 
     private static AdminBookDto toBookDto(VocabularyBookDetailRow row) {
@@ -597,6 +608,7 @@ public class AdminVocabularyService {
                 row.slug(),
                 row.name(),
                 row.description(),
+                row.examType(),
                 row.level(),
                 row.source(),
                 row.sortOrder(),
@@ -658,6 +670,20 @@ public class AdminVocabularyService {
             throw AuthException.validation("sortOrder", "排序值需要在 0–100000 之间。");
         }
         return sortOrder;
+    }
+
+    /** 词书适用的考试类型：学员端按它筛选词书，建书时必填项缺省为 IELTS。 */
+    private static String requireExamType(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return DEFAULT_EXAM_TYPE;
+        }
+        String upper = value.toUpperCase(java.util.Locale.ROOT);
+        if (!EXAM_TYPES.contains(upper)) {
+            throw AuthException.validation("examType",
+                    "适用考试只能是 " + String.join(" / ", EXAM_TYPES) + "。");
+        }
+        return upper;
     }
 
     /** Parses the optional {@code bookId} query filter of the word list. */

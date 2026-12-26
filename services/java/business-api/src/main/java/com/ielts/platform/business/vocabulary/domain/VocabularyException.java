@@ -64,9 +64,33 @@ public final class VocabularyException extends RuntimeException {
     }
 
     /**
-     * 生词本分类不存在，或不属于当前学员。两种情况共用 404，避免泄露别人有哪些分类。
+     * 入口校验失败：学员没有任何有效学习词书。返回 409 而不是 400，因为请求本身合法，
+     * 只是当前账号状态不允许开始学习；前端据此跳到词书选择页。
      */
-    public static VocabularyException folderNotFound() {
+    public static VocabularyException bookRequired() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.BOOK_REQUIRED,
+                VocabularyErrorCodes.MESSAGE_BOOK_REQUIRED, List.of());
+    }
+
+    /** 已选词书里没有任何单词，生成不出任务。 */
+    public static VocabularyException bookEmpty() {
+        return new VocabularyException(HttpStatus.CONFLICT,
+                VocabularyErrorCodes.BOOK_EMPTY,
+                VocabularyErrorCodes.MESSAGE_BOOK_EMPTY, List.of());
+    }
+
+    /** 学习计划参数非法：带上出错字段，前端可直接定位到输入框。 */
+    public static VocabularyException planInvalid(String field, String message) {
+        return new VocabularyException(HttpStatus.BAD_REQUEST,
+                VocabularyErrorCodes.PLAN_INVALID,
+                message,
+                List.of(new ApiError.FieldViolation(field, message)));
+    }
+
+    /**
+     * 生词本分类不存在，或不属于当前学员。两种情况共用 404，避免泄露别人有哪些分类。
+     */    public static VocabularyException folderNotFound() {
         return new VocabularyException(HttpStatus.NOT_FOUND,
                 VocabularyErrorCodes.FOLDER_NOT_FOUND,
                 VocabularyErrorCodes.MESSAGE_FOLDER_NOT_FOUND, List.of());

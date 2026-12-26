@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -70,6 +71,8 @@ class VocabularyStudyServiceTest {
     void setUp() {
         repository = mock(VocabularyRepository.class);
         service = new VocabularyStudyService(repository);
+        // 默认词书里有词，队列才可能生成任务；空词书场景由具体用例覆盖。
+        when(repository.countWordsInBooks(any())).thenReturn(100);
         authenticate(UserRole.STUDENT);
     }
 
@@ -83,12 +86,16 @@ class VocabularyStudyServiceTest {
     void queueReturnsDueThenNew() {
         when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(15, 0.9)));
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
-        when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(2);
-        when(repository.findDueReviewWords(eq(STUDENT_ID), any(), eq(3))).thenReturn(List.of(
-                studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0, Instant.now().minusSeconds(60))));
-        when(repository.findNewStudyWords(STUDENT_ID, 2, null)).thenReturn(List.of(
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
+        when(repository.countBookDayProgress(eq(STUDENT_ID), eq(BOOK_ID), any(), any(), any()))
+                .thenReturn(2);
+        when(repository.findDueReviewWordsInBooks(eq(STUDENT_ID), any(), any(), eq(3), anyBoolean()))
+                .thenReturn(List.of(
+                        studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0,
+                                Instant.now().minusSeconds(60))));
+        when(repository.findNewStudyWordsInBooks(
+                eq(STUDENT_ID), any(), eq(2), any())).thenReturn(List.of(
                 studyRow(NEW_WORD_ID, "benefit", null, null, null)));
-        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(5);
         when(repository.findDistractors(eq(DUE_WORD_ID), any(), any(), eq(3)))
                 .thenReturn(distractors());
         when(repository.findDistractors(eq(NEW_WORD_ID), any(), any(), eq(3)))
@@ -96,11 +103,14 @@ class VocabularyStudyServiceTest {
         when(repository.findTagNamesByWordIds(any()))
                 .thenReturn(Map.of(DUE_WORD_ID, List.of("社会")));
 
-        VocabularyQueueDataDto data = service.getQueue("3");
+        VocabularyQueueDataDto data = service.getQueue("3", null);
 
-        assertThat(data.dueCount()).isEqualTo(5);
+        assertThat(data.source()).isEqualTo("MIXED");
+        assertThat(data.dueCount()).isEqualTo(1);
         assertThat(data.newCount()).isEqualTo(1);
         assertThat(data.dailyNewLimit()).isEqualTo(15);
+        assertThat(data.dailyReviewLimit()).isEqualTo(200);
+        assertThat(data.newDoneToday()).isEqualTo(2);
         assertThat(data.items()).hasSize(2);
         assertThat(data.items().get(0).word()).isEqualTo("sustainable");
         assertThat(data.items().get(0).isNew()).isFalse();
@@ -108,53 +118,108 @@ class VocabularyStudyServiceTest {
         assertThat(data.items().get(0).distractors()).hasSize(3);
         assertThat(data.items().get(1).word()).isEqualTo("benefit");
         assertThat(data.items().get(1).isNew()).isTrue();
-        verify(repository).findNewStudyWords(STUDENT_ID, 2, null);
+        verify(repository).findNewStudyWordsInBooks(
+                eq(STUDENT_ID), eq(List.of(BOOK_ID)), eq(2), eq("ALL"));
     }
 
     @Test
-    @DisplayName("queue stops adding new words once the daily new quota is used up")
+    @DisplayName("queue refuses to start when the learner has not selected any word book")
+    void queueRequiresSelectedBook() {
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.empty());
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.getQueue(null, null))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> {
+                    VocabularyException vocabulary = (VocabularyException) ex;
+                    assertThat(vocabulary.code())
+                            .isEqualTo(VocabularyErrorCodes.BOOK_REQUIRED);
+                    assertThat(vocabulary.status().value()).isEqualTo(409);
+                });
+        verify(repository, never()).findNewStudyWordsInBooks(any(), any(), anyInt(), any());
+        verify(repository, never()).findDueReviewWordsInBooks(
+                any(), any(), any(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("queue refuses to generate tasks when the selected book has no word")
+    void queueRequiresNonEmptyBook() {
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.empty());
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
+        when(repository.countWordsInBooks(List.of(BOOK_ID))).thenReturn(0);
+
+        assertThatThrownBy(() -> service.getQueue(null, null))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> {
+                    VocabularyException vocabulary = (VocabularyException) ex;
+                    assertThat(vocabulary.code()).isEqualTo(VocabularyErrorCodes.BOOK_EMPTY);
+                    assertThat(vocabulary.status().value()).isEqualTo(409);
+                });
+        // 空词书不能"安静返回空队列"，也不能去查新词/复习。
+        verify(repository, never()).findNewStudyWordsInBooks(any(), any(), anyInt(), any());
+        verify(repository, never()).findDueReviewWordsInBooks(
+                any(), any(), any(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("queue stops adding new words once the daily new quota is used up but still reviews")
     void queueRespectsDailyNewQuota() {
         when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(15, 0.9)));
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
-        when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(15);
-        when(repository.findDueReviewWords(eq(STUDENT_ID), any(), eq(20))).thenReturn(List.of());
-        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(0);
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
+        // 新词 15 个已学满，复习一个都没做
+        when(repository.countBookDayProgress(eq(STUDENT_ID), eq(BOOK_ID), eq("NEW"), any(), any()))
+                .thenReturn(15);
+        when(repository.countBookDayProgress(
+                eq(STUDENT_ID), eq(BOOK_ID), eq("REVIEW"), any(), any())).thenReturn(0);
+        when(repository.findDueReviewWordsInBooks(eq(STUDENT_ID), any(), any(), eq(20), anyBoolean()))
+                .thenReturn(List.of());
 
-        VocabularyQueueDataDto data = service.getQueue(null);
+        VocabularyQueueDataDto data = service.getQueue(null, null);
 
-        assertThat(data.items()).isEmpty();
         assertThat(data.newCount()).isZero();
-        verify(repository, never()).findNewStudyWords(any(), anyInt(), any());
+        assertThat(data.source()).isEqualTo("NEW");
+        verify(repository, never()).findNewStudyWordsInBooks(any(), any(), anyInt(), any());
     }
 
     @Test
-    @DisplayName("queue without an explicit limit follows the learner's daily goal instead of a hard-coded 20")
-    void queueDefaultLimitFollowsDailyGoal() {
-        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(50, 0.9)));
+    @DisplayName("queue mode=REVIEW only generates reviews, mode=NEW only generates new words")
+    void queueModeSplitsSources() {
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(20, 0.9)));
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
-        when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(0);
-        when(repository.findDueReviewWords(eq(STUDENT_ID), any(), eq(50))).thenReturn(List.of());
-        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(0);
-        when(repository.findNewStudyWords(STUDENT_ID, 50, null)).thenReturn(List.of(
-                studyRow(NEW_WORD_ID, "benefit", null, null, null)));
-        when(repository.findDistractors(eq(NEW_WORD_ID), any(), any(), eq(3)))
-                .thenReturn(distractors());
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
+        when(repository.countBookDayProgress(any(), any(), any(), any(), any())).thenReturn(0);
+        when(repository.findDueReviewWordsInBooks(any(), any(), any(), eq(20), anyBoolean()))
+                .thenReturn(List.of());
+        when(repository.findNewStudyWordsInBooks(any(), any(), eq(20), any()))
+                .thenReturn(List.of(studyRow(NEW_WORD_ID, "benefit", null, null, null)));
+        when(repository.findDistractors(any(), any(), any(), anyInt())).thenReturn(distractors());
         when(repository.findTagNamesByWordIds(any())).thenReturn(Map.of());
 
-        VocabularyQueueDataDto data = service.getQueue(null);
+        VocabularyQueueDataDto reviewOnly = service.getQueue(null, "REVIEW");
+        assertThat(reviewOnly.items()).isEmpty();
+        assertThat(reviewOnly.newCount()).isZero();
+        // 显式要复习时来源必须是 REVIEW，不能因为今天没到期词就谎报成 NEW。
+        assertThat(reviewOnly.source()).isEqualTo("REVIEW");
+        verify(repository, never()).findNewStudyWordsInBooks(any(), any(), anyInt(), any());
 
-        assertThat(data.dailyNewLimit()).isEqualTo(50);
-        verify(repository).findDueReviewWords(eq(STUDENT_ID), any(), eq(50));
-        verify(repository).findNewStudyWords(STUDENT_ID, 50, null);
+        VocabularyQueueDataDto newOnly = service.getQueue(null, "NEW");
+        assertThat(newOnly.newCount()).isEqualTo(1);
+        assertThat(newOnly.items()).hasSize(1);
+        assertThat(newOnly.source()).isEqualTo("NEW");
     }
 
     @Test
     @DisplayName("review queue samples learned words and reports today's due count")
     void reviewQueueSamplesLearnedWords() {
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
-        when(repository.findReviewWords(eq(STUDENT_ID), any(), anyLong(), eq(10))).thenReturn(List.of(
-                studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0, Instant.now().minusSeconds(60)),
-                studyRow(NEW_WORD_ID, "benefit", "RELEARNING", 1.2, Instant.now().plusSeconds(3600))));
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
+        when(repository.findReviewWords(eq(STUDENT_ID), any(), any(), anyLong(), eq(10)))
+                .thenReturn(List.of(
+                        studyRow(DUE_WORD_ID, "sustainable", "REVIEW", 4.0,
+                                Instant.now().minusSeconds(60)),
+                        studyRow(NEW_WORD_ID, "benefit", "RELEARNING", 1.2,
+                                Instant.now().plusSeconds(3600))));
         when(repository.countReviews(STUDENT_ID)).thenReturn(42);
         when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(7);
         when(repository.findFavoritedWordIds(eq(STUDENT_ID), any())).thenReturn(java.util.Set.of(NEW_WORD_ID));
@@ -170,9 +235,10 @@ class VocabularyStudyServiceTest {
         // 复习的都是学过的词，不显示「新词」标记
         assertThat(data.items()).allMatch(item -> !item.isNew());
         assertThat(data.items().get(1).favorited()).isTrue();
-        // 种子按天固定，同一天多次打开顺序一致
+        // 种子按天固定，同一天多次打开顺序一致；抽词只在已选词书范围内
         long seed = LocalDate.now(ZoneOffset.UTC).toEpochDay();
-        verify(repository).findReviewWords(eq(STUDENT_ID), any(), eq(seed), eq(10));
+        verify(repository).findReviewWords(
+                eq(STUDENT_ID), eq(List.of(BOOK_ID)), any(), eq(seed), eq(10));
     }
 
     @Test
@@ -312,16 +378,17 @@ class VocabularyStudyServiceTest {
         Instant todayNoon = today.atTime(12, 0).toInstant(ZoneOffset.UTC);
         when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(20, 0.85)));
         when(repository.findUserTimezone(STUDENT_ID)).thenReturn("UTC");
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_ID));
         when(repository.findEffectiveBookId(STUDENT_ID)).thenReturn(Optional.of(BOOK_ID));
-        when(repository.countLibraryWords(null, null, null, BOOK_ID)).thenReturn(100L);
-        when(repository.countReviews(STUDENT_ID)).thenReturn(10);
-        when(repository.countMasteredReviews(STUDENT_ID)).thenReturn(4);
-        when(repository.countDueReviews(eq(STUDENT_ID), any())).thenReturn(3);
-        when(repository.countReviewsCreatedBetween(eq(STUDENT_ID), any(), any())).thenReturn(2);
-        when(repository.countReviewsByState(STUDENT_ID)).thenReturn(List.of(
+        when(repository.countWordsInBooks(List.of(BOOK_ID))).thenReturn(100);
+        when(repository.countLearnedInBooks(STUDENT_ID, List.of(BOOK_ID))).thenReturn(10);
+        when(repository.countMasteredInBooks(STUDENT_ID, List.of(BOOK_ID))).thenReturn(4);
+        when(repository.countDueReviewsInBooks(eq(STUDENT_ID), any(), any())).thenReturn(3);
+        when(repository.countLearnedBetween(eq(STUDENT_ID), any(), any(), any())).thenReturn(2);
+        when(repository.countReviewsByState(STUDENT_ID, List.of(BOOK_ID))).thenReturn(List.of(
                 new VocabularyStateCountRow("LEARNING", 2),
                 new VocabularyStateCountRow("REVIEW", 8)));
-        when(repository.countTopicStats(STUDENT_ID)).thenReturn(List.of(
+        when(repository.countTopicStats(STUDENT_ID, List.of(BOOK_ID))).thenReturn(List.of(
                 new VocabularyTopicStatRow("社会", 20, 5),
                 new VocabularyTopicStatRow("环境", 12, 3)));
         when(repository.findLastReviewTimes(STUDENT_ID)).thenReturn(List.of(
@@ -357,41 +424,64 @@ class VocabularyStudyServiceTest {
     @Test
     @DisplayName("settings validates the new-word quota and allowed target retentions")
     void settingsValidateBoundaries() {
-        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.empty());
-        when(repository.findEffectiveBookId(STUDENT_ID)).thenReturn(Optional.of(BOOK_ID));
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(15, 0.9)));
 
         assertThatThrownBy(() -> service.updateSettings(
-                new VocabularySettingsRequest(4, 0.9)))
-                .isInstanceOf(AuthException.class)
-                .satisfies(ex -> assertThat(((AuthException) ex).details())
-                        .extracting("field").contains("newPerDay"));
+                new VocabularySettingsRequest(4, 0.9, null, null, null, null)))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> assertThat(((VocabularyException) ex).code())
+                        .isEqualTo(VocabularyErrorCodes.PLAN_INVALID));
         assertThatThrownBy(() -> service.updateSettings(
-                new VocabularySettingsRequest(201, 0.9)))
-                .isInstanceOf(AuthException.class)
-                .satisfies(ex -> assertThat(((AuthException) ex).details())
-                        .extracting("field").contains("newPerDay"));
+                new VocabularySettingsRequest(201, 0.9, null, null, null, null)))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> assertThat(((VocabularyException) ex).code())
+                        .isEqualTo(VocabularyErrorCodes.PLAN_INVALID));
         assertThatThrownBy(() -> service.updateSettings(
-                new VocabularySettingsRequest(20, 0.75)))
-                .isInstanceOf(AuthException.class)
-                .satisfies(ex -> assertThat(((AuthException) ex).details())
-                        .extracting("field").contains("targetRetention"));
+                new VocabularySettingsRequest(20, 0.75, null, null, null, null)))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> assertThat(((VocabularyException) ex).code())
+                        .isEqualTo(VocabularyErrorCodes.PLAN_INVALID));
+        assertThatThrownBy(() -> service.updateSettings(
+                new VocabularySettingsRequest(20, 0.9, 10, null, null, null)))
+                .isInstanceOf(VocabularyException.class);
+        assertThatThrownBy(() -> service.updateSettings(
+                new VocabularySettingsRequest(20, 0.9, null, null, null, "SOME")))
+                .isInstanceOf(VocabularyException.class);
 
         VocabularySettingsDto saved = service.updateSettings(
-                new VocabularySettingsRequest(5, 0.85));
+                new VocabularySettingsRequest(5, 0.85, 50, false, true, "UNLEARNED"));
 
         assertThat(saved.newPerDay()).isEqualTo(5);
+        assertThat(saved.reviewPerDay()).isEqualTo(50);
         assertThat(saved.targetRetention()).isEqualTo(0.85);
+        assertThat(saved.listenEnabled()).isFalse();
+        assertThat(saved.studyScope()).isEqualTo("UNLEARNED");
         ArgumentCaptor<VocabularySettingsRow> captor =
                 ArgumentCaptor.forClass(VocabularySettingsRow.class);
         verify(repository).upsertSettings(captor.capture());
         assertThat(captor.getValue().userId()).isEqualTo(STUDENT_ID);
         assertThat(captor.getValue().newPerDay()).isEqualTo(5);
+        assertThat(captor.getValue().reviewPerDay()).isEqualTo(50);
         assertThat(captor.getValue().targetRetention()).isEqualTo(0.85);
 
-        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.of(settings(5, 0.85)));
+        when(repository.findSettings(STUDENT_ID))
+                .thenReturn(Optional.of(settings(5, 0.85)));
         VocabularySettingsDto loaded = service.getSettings();
         assertThat(loaded.newPerDay()).isEqualTo(5);
         assertThat(loaded.targetRetention()).isEqualTo(0.85);
+    }
+
+    @Test
+    @DisplayName("settings without a selected book returns BOOK_REQUIRED instead of inventing one")
+    void settingsRequireSelectedBook() {
+        when(repository.findSettings(STUDENT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.updateSettings(
+                new VocabularySettingsRequest(20, 0.9, null, null, null, null)))
+                .isInstanceOf(VocabularyException.class)
+                .satisfies(ex -> assertThat(((VocabularyException) ex).code())
+                        .isEqualTo(VocabularyErrorCodes.BOOK_REQUIRED));
+        verify(repository, never()).upsertSettings(any());
     }
 
     @Test
@@ -430,7 +520,7 @@ class VocabularyStudyServiceTest {
     void rejectsAdminCaller() {
         authenticate(UserRole.ADMIN);
 
-        assertThatThrownBy(() -> service.getQueue(null))
+        assertThatThrownBy(() -> service.getQueue(null, null))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(service::getStats)
                 .isInstanceOf(AccessDeniedException.class);
@@ -446,8 +536,13 @@ class VocabularyStudyServiceTest {
                 STUDENT_ID,
                 BOOK_ID,
                 newPerDay,
+                200,
                 retention,
                 true,
+                true,
+                VocabularySettingsRow.SCOPE_ALL,
+                true,
+                Instant.parse("2026-12-01T00:00:00Z"),
                 Instant.parse("2026-12-01T00:00:00Z"),
                 Instant.parse("2026-12-01T00:00:00Z"));
     }

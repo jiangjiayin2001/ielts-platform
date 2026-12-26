@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 
-import type { AdminVocabularyBook } from '../api/types'
+import type { AdminVocabularyBook, VocabularyExamType } from '../api/types'
 import {
   ADMIN_BOOK_DESCRIPTION_MAX_LENGTH,
+  ADMIN_BOOK_EXAM_TYPES,
   ADMIN_BOOK_LEVEL_MAX_LENGTH,
   ADMIN_BOOK_LEVEL_SUGGESTIONS,
   ADMIN_BOOK_NAME_MAX_LENGTH,
@@ -41,11 +42,13 @@ const emit = defineEmits<{
 }>()
 
 const nameId = useId()
+const examTypeId = useId()
 const levelId = useId()
 const sourceId = useId()
 const descriptionId = useId()
 
 const name = ref('')
+const examType = ref<VocabularyExamType>('IELTS')
 const level = ref('')
 const source = ref('')
 const description = ref('')
@@ -74,6 +77,7 @@ watch(
     if (!open) return
     const initial = props.initial
     name.value = initial?.name ?? ''
+    examType.value = initial?.examType ?? 'IELTS'
     level.value = initial?.level ?? ''
     source.value = initial?.source ?? ''
     description.value = initial?.description ?? ''
@@ -114,6 +118,7 @@ function onSubmit(): void {
 
   emit('submit', {
     name: trimmedName,
+    examType: examType.value,
     level: trimmedLevel,
     source: trimmedSource,
     description: trimmedDescription,
@@ -150,6 +155,23 @@ function onSubmit(): void {
       </div>
 
       <div class="dialog-grid">
+        <div class="dialog-field">
+          <label class="app-field__label" :for="examTypeId">
+            {{ ADMIN_VOCAB_TEXT.formBookExamType }}
+          </label>
+          <select
+            :id="examTypeId"
+            v-model="examType"
+            class="app-field__input"
+            name="examType"
+            data-testid="book-exam-type-select"
+          >
+            <option v-for="item in ADMIN_BOOK_EXAM_TYPES" :key="item" :value="item">
+              {{ item }}
+            </option>
+          </select>
+        </div>
+
         <div class="dialog-field" :class="{ 'app-field--invalid': Boolean(levelError) }">
           <label class="app-field__label" :for="levelId">
             {{ ADMIN_VOCAB_TEXT.formBookLevel }}

@@ -12,6 +12,7 @@ import com.ielts.platform.business.vocabulary.domain.FsrsState;
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyException;
+import com.ielts.platform.business.vocabulary.domain.VocabularyMastery;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
@@ -71,11 +72,8 @@ public class VocabularyStudyService {
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_KEYWORD_LENGTH = 100;
-    private static final int MIN_NEW_PER_DAY = 5;
-    private static final int MAX_NEW_PER_DAY = 200;
-    private static final double MASTERY_STABILITY_DAYS = 21.0;
+    private static final double MASTERY_STABILITY_DAYS = VocabularyMastery.STABILITY_DAYS;
     private static final int HEATMAP_DAYS = 30;
-    private static final double[] ALLOWED_RETENTIONS = {0.8, 0.85, 0.9, 0.95};
     private static final Set<String> VALID_CEFR = Set.of("A1", "A2", "B1", "B2", "C1", "C2");
     private static final long MILLIS_PER_DAY = 86_400_000L;
     private static final DateTimeFormatter UTC_SECONDS =
@@ -88,29 +86,51 @@ public class VocabularyStudyService {
         this.repository = repository;
     }
 
-    /** Daily study queue: due reviews first, then new words within the daily quota. */
+    /**
+     * 当日学习队列。
+     *
+     * <p>规则（对齐 Anki 的两道独立配额）：
+     * <ol>
+     *   <li>没有有效词书（未选择 / 全被删掉）直接抛 {@code VOCABULARY_BOOK_REQUIRED}，
+     *       由前端跳词书选择页，绝不擅自拿一本书出题；</li>
+     *   <li>到期复习只从「已选词书」范围内取，上限是 {@code reviewPerDay} 减今天已复习数；</li>
+     *   <li>新词只从「已选词书」范围内取，上限是 {@code newPerDay} 减今天已学新词数；</li>
+     *   <li>{@code mode} 可指定只学新词（NEW）或只做复习（REVIEW），用于「今天没新词了，只复习」。</li>
+     * </ol>
+     */
     @PreAuthorize("hasRole('STUDENT')")
-    public VocabularyQueueDataDto getQueue(String rawLimit) {
+    public VocabularyQueueDataDto getQueue(String rawLimit, String rawMode) {
         UUID userId = requireStudentId();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularySettingsRow settings = settingsOf(userId);
-        int limit = normalizeQueueLimit(rawLimit, settings.newPerDay());
+        List<UUID> bookIds = requireStudyableBooks(userId);
+        int limit = normalizeQueueLimit(rawLimit, settings.newPerDay() + settings.reviewPerDay());
+        String mode = normalizeQueueMode(rawMode);
 
-        List<VocabularyStudyWordRow> dueRows = repository.findDueReviewWords(userId, now, limit);
-        int remaining = limit - dueRows.size();
+        ZoneId zone = zoneOf(userId);
+        LocalDate today = LocalDate.ofInstant(now, zone);
+        Instant start = today.atStartOfDay(zone).toInstant();
+        Instant end = today.plusDays(1).atStartOfDay(zone).toInstant();
+
+        int newDone = 0;
+        int reviewDone = 0;
+        for (UUID bookId : bookIds) {
+            newDone += repository.countBookDayProgress(userId, bookId, "NEW", start, end);
+            reviewDone += repository.countBookDayProgress(userId, bookId, "REVIEW", start, end);
+        }
+        int newRemaining = Math.max(0, settings.newPerDay() - newDone);
+        int reviewRemaining = Math.max(0, settings.reviewPerDay() - reviewDone);
+
+        List<VocabularyStudyWordRow> dueRows = List.of();
+        if (!"NEW".equals(mode) && reviewRemaining > 0 && limit > 0) {
+            dueRows = repository.findDueReviewWordsInBooks(
+                    userId, bookIds, now, Math.min(limit, reviewRemaining), false);
+        }
         List<VocabularyStudyWordRow> newRows = List.of();
-        if (remaining > 0) {
-            ZoneId zone = zoneOf(userId);
-            LocalDate today = LocalDate.ofInstant(now, zone);
-            Instant start = today.atStartOfDay(zone).toInstant();
-            Instant end = today.plusDays(1).atStartOfDay(zone).toInstant();
-            int newToday = repository.countReviewsCreatedBetween(userId, start, end);
-            int availableNew = Math.max(0, settings.newPerDay() - newToday);
-            int newLimit = Math.min(remaining, availableNew);
-            if (newLimit > 0) {
-                UUID bookId = repository.findEffectiveBookId(userId).orElse(null);
-                newRows = repository.findNewStudyWords(userId, newLimit, bookId);
-            }
+        int newBudget = Math.min(newRemaining, limit - dueRows.size());
+        if (!"REVIEW".equals(mode) && newBudget > 0) {
+            newRows = repository.findNewStudyWordsInBooks(
+                    userId, bookIds, newBudget, settings.studyScope());
         }
 
         // 一次查清这批词里哪些已经在生词本，卡片直接显示收藏状态，避免逐张请求。
@@ -135,10 +155,23 @@ public class VocabularyStudyService {
                     favoritedIds.contains(row.wordId()),
                     tagNames.getOrDefault(row.wordId(), List.of())));
         }
+        // 任务来源必须说实话：显式指定 mode 时按 mode 回，MIXED 时按这批里实际有什么回。
+        String source;
+        if ("REVIEW".equals(mode)) {
+            source = "REVIEW";
+        } else if ("NEW".equals(mode)) {
+            source = "NEW";
+        } else {
+            source = dueRows.isEmpty() ? "NEW" : (newRows.isEmpty() ? "REVIEW" : "MIXED");
+        }
         return new VocabularyQueueDataDto(
-                repository.countDueReviews(userId, now),
+                source,
+                dueRows.size(),
                 newRows.size(),
                 settings.newPerDay(),
+                settings.reviewPerDay(),
+                newDone,
+                reviewDone,
                 items);
     }
 
@@ -149,11 +182,13 @@ public class VocabularyStudyService {
     @PreAuthorize("hasRole('STUDENT')")
     public VocabularyReviewQueueDataDto getReviewQueue(String rawLimit) {
         UUID userId = requireStudentId();
+        List<UUID> bookIds = requireStudyableBooks(userId);
         int limit = normalizeQueueLimit(rawLimit);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         long seed = LocalDate.ofInstant(now, zoneOf(userId)).toEpochDay();
 
-        List<VocabularyStudyWordRow> rows = repository.findReviewWords(userId, now, seed, limit);
+        List<VocabularyStudyWordRow> rows =
+                repository.findReviewWords(userId, bookIds, now, seed, limit);
         List<UUID> wordIds = new ArrayList<>(rows.size());
         rows.forEach(row -> wordIds.add(row.wordId()));
         Set<UUID> favoritedIds = wordIds.isEmpty()
@@ -267,17 +302,17 @@ public class VocabularyStudyService {
         Instant endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant();
         VocabularySettingsRow settings = settingsOf(userId);
 
-        // 「词库总词数」必须跟着当前词书走，否则学员选了 60 词的词书，统计里却显示全库 1.4 万词，
-        // 未学数量会虚高到离谱。已学超出当前词书（换过词书）时按 0 兜底。
+        // 统计口径跟着「已选词书」走：没选书时总量为 0、进度为 0，而不是把全库词数当成自己的。
+        List<UUID> bookIds = repository.findSelectedBookIds(userId);
         UUID bookId = repository.findEffectiveBookId(userId).orElse(null);
-        int totalWords = (int) repository.countLibraryWords(null, null, null, bookId);
-        int learned = repository.countReviews(userId);
-        int mastered = repository.countMasteredReviews(userId);
-        int dueToday = repository.countDueReviews(userId, now);
-        int newToday = repository.countReviewsCreatedBetween(userId, startOfDay, endOfDay);
+        int totalWords = bookIds.isEmpty() ? 0 : repository.countWordsInBooks(bookIds);
+        int learned = repository.countLearnedInBooks(userId, bookIds);
+        int mastered = repository.countMasteredInBooks(userId, bookIds);
+        int dueToday = repository.countDueReviewsInBooks(userId, bookIds, now);
+        int newToday = repository.countLearnedBetween(userId, bookIds, startOfDay, endOfDay);
 
         Map<String, Integer> stateCounts = new HashMap<>();
-        for (VocabularyStateCountRow row : repository.countReviewsByState(userId)) {
+        for (VocabularyStateCountRow row : repository.countReviewsByState(userId, bookIds)) {
             if (row.state() != null) {
                 stateCounts.put(row.state().toUpperCase(Locale.ROOT), row.count());
             }
@@ -292,7 +327,7 @@ public class VocabularyStudyService {
 
         // 话题掌握度改成按管理员可维护的标签聚合，顺序由标签的排序字段决定。
         List<VocabularyTopicStatDto> byTopic = new ArrayList<>();
-        for (VocabularyTopicStatRow row : repository.countTopicStats(userId)) {
+        for (VocabularyTopicStatRow row : repository.countTopicStats(userId, bookIds)) {
             byTopic.add(new VocabularyTopicStatDto(
                     row.topic(),
                     row.topic(),
@@ -341,43 +376,41 @@ public class VocabularyStudyService {
     public VocabularySettingsDto getSettings() {
         UUID userId = requireStudentId();
         VocabularySettingsRow settings = settingsOf(userId);
-        return new VocabularySettingsDto(settings.newPerDay(), settings.targetRetention());
+        return toSettingsDto(settings);
     }
 
+    /**
+     * 旧口径的「学习设置」入口：改当前 active 词书的计划。保留给既有前端调用，语义与新接口一致。
+     */
     @PreAuthorize("hasRole('STUDENT')")
     @Transactional
     public VocabularySettingsDto updateSettings(VocabularySettingsRequest request) {
         UUID userId = requireStudentId();
-        if (request == null || request.newPerDay() == null) {
-            throw AuthException.validation("newPerDay", "Must be between 5 and 200.");
-        }
-        int newPerDay = request.newPerDay();
-        if (newPerDay < MIN_NEW_PER_DAY || newPerDay > MAX_NEW_PER_DAY) {
-            throw AuthException.validation("newPerDay", "Must be between 5 and 200.");
-        }
-        Double requestedRetention = request.targetRetention();
-        if (requestedRetention == null || !isAllowedRetention(requestedRetention)) {
-            throw AuthException.validation(
-                    "targetRetention", "Must be one of 0.8, 0.85, 0.9 or 0.95.");
-        }
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        VocabularySettingsRow existing = repository.findSettings(userId).orElse(null);
-        UUID bookId = existing != null
-                ? existing.bookId()
-                : repository.findEffectiveBookId(userId).orElse(null);
+        VocabularySettingsRow existing = settingsOf(userId);
+        UUID bookId = existing.bookId();
         if (bookId == null) {
-            throw VocabularyException.bookNotFound();
+            throw VocabularyException.bookRequired();
         }
-        VocabularySettingsRow row = new VocabularySettingsRow(
-                userId,
-                bookId,
-                newPerDay,
-                requestedRetention,
-                true,
-                existing == null ? now : existing.createdAt(),
-                now);
+        VocabularySettingsRow row = applyPlan(userId, existing, request);
         repository.upsertSettings(row);
-        return new VocabularySettingsDto(row.newPerDay(), row.targetRetention());
+        return toSettingsDto(row);
+    }
+
+    /** 把请求体合并到已有计划上（规则集中在 {@link VocabularyPlanRules}）。 */
+    VocabularySettingsRow applyPlan(
+            UUID userId, VocabularySettingsRow existing, VocabularySettingsRequest request) {
+        return VocabularyPlanRules.merge(userId, existing, request);
+    }
+
+    private static VocabularySettingsDto toSettingsDto(VocabularySettingsRow row) {
+        return new VocabularySettingsDto(
+                row.bookId() == null ? null : row.bookId().toString(),
+                row.newPerDay(),
+                row.reviewPerDay(),
+                row.targetRetention(),
+                row.listenEnabled(),
+                row.spellingEnabled(),
+                row.studyScope());
     }
 
     /** Paginated word-bank browser of the selected book with the learner's mastery state. */
@@ -485,15 +518,60 @@ public class VocabularyStudyService {
                 tags);
     }
 
+    /**
+     * 当前学习计划。学员一本词书都没选时返回默认计划（bookId 为 null），而不是伪造一本书。
+     */
     private VocabularySettingsRow settingsOf(UUID userId) {
         return repository.findSettings(userId).orElseGet(() -> new VocabularySettingsRow(
                 userId,
                 null,
                 VocabularySettingsRow.DEFAULT_NEW_PER_DAY,
+                VocabularySettingsRow.DEFAULT_REVIEW_PER_DAY,
                 VocabularySettingsRow.DEFAULT_TARGET_RETENTION,
+                VocabularySettingsRow.DEFAULT_LISTEN_ENABLED,
+                VocabularySettingsRow.DEFAULT_SPELLING_ENABLED,
+                VocabularySettingsRow.SCOPE_ALL,
                 false,
                 null,
+                null,
                 null));
+    }
+
+    /** 已选择的词书；一本都没有就拒绝，让前端去词书选择页。 */
+    List<UUID> requireSelectedBooks(UUID userId) {
+        List<UUID> bookIds = repository.findSelectedBookIds(userId);
+        if (bookIds.isEmpty()) {
+            throw VocabularyException.bookRequired();
+        }
+        return bookIds;
+    }
+
+    /**
+     * 能生成学习任务的词书：先要有已选词书，再要这些书里至少有一个词。
+     *
+     * <p>选了空词书时不能"安静地返回空队列"——那样前端看起来像今天学完了，
+     * 用户会以为任务已清空，实际是书里没词。必须明确报 {@code VOCABULARY_BOOK_EMPTY}，
+     * 由前端给出"换一本词书"的出口。
+     */
+    List<UUID> requireStudyableBooks(UUID userId) {
+        List<UUID> bookIds = requireSelectedBooks(userId);
+        if (repository.countWordsInBooks(bookIds) == 0) {
+            throw VocabularyException.bookEmpty();
+        }
+        return bookIds;
+    }
+
+    /** 队列模式：MIXED（默认）/ NEW（只学新词）/ REVIEW（只做复习）。 */
+    private static String normalizeQueueMode(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) {
+            return "MIXED";
+        }
+        String upper = value.toUpperCase(Locale.ROOT);
+        if ("MIXED".equals(upper) || "NEW".equals(upper) || "REVIEW".equals(upper)) {
+            return upper;
+        }
+        throw AuthException.validation("mode", "Must be one of MIXED, NEW or REVIEW.");
     }
 
     private ZoneId zoneOf(UUID userId) {
@@ -552,15 +630,6 @@ public class VocabularyStudyService {
             return null;
         }
         return Math.min(raw, 86_400_000);
-    }
-
-    private static boolean isAllowedRetention(double value) {
-        for (double allowed : ALLOWED_RETENTIONS) {
-            if (Math.abs(allowed - value) < 1e-9) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String normalizeTag(String raw) {

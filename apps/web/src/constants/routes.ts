@@ -15,6 +15,8 @@ export const ROUTES = {
   STUDENT_PAPER_EXAM: '/app/papers/:paperId/:skill',
   STUDENT_PAPER_RESULT: '/app/papers/:paperId/:skill/result',
   STUDENT_VOCABULARY: '/app/vocabulary',
+  /** 词书选择：没选词书时词汇模块的入口，选书 + 确认学习计划。 */
+  STUDENT_VOCABULARY_BOOKS: '/app/vocabulary/books',
   STUDENT_VOCABULARY_LIBRARY: '/app/vocabulary/library',
   STUDENT_VOCABULARY_NOTEBOOK: '/app/vocabulary/notebook',
   /** 每日复习：从学过的词里抽一批，今天到期的优先。 */

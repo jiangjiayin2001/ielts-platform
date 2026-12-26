@@ -251,7 +251,7 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     expect(drawer.text()).toContain('bring benefits')
     expect(drawer.text()).toContain('Regular exercise has many benefits.')
 
-    await wrapper.get('[data-testid="library-add-favorite"]').trigger('click')
+    await wrapper.get('[data-testid="word-detail-favorite"]').trigger('click')
     await flushPromises()
     // 先亮出分类面板，还没落库
     expect(wrapper.findAll('[data-testid="favorite-folder-picker"]')).toHaveLength(1)
@@ -260,9 +260,9 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     await wrapper.get('[data-testid="favorite-folder-folder-writing"]').trigger('click')
     await flushPromises()
     expect(scenario.favoriteBodies).toEqual([{ folderId: 'folder-writing' }])
-    expect(wrapper.get('[data-testid="library-drawer"]').text()).toContain('写作高频')
+    expect(wrapper.get('[data-testid="library-toast"]').text()).toContain('写作高频')
 
-    await wrapper.get('[data-testid="library-drawer-close"]').trigger('click')
+    await wrapper.get('[data-testid="word-detail-close"]').trigger('click')
     expect(wrapper.findAll('[data-testid="library-drawer"]')).toHaveLength(0)
   })
 

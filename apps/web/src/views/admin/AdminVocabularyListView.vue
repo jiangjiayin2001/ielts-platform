@@ -218,6 +218,7 @@ function buildCreateBookPayload(value: VocabularyBookFormValue) {
   return {
     name: value.name,
     description: value.description || null,
+    examType: value.examType,
     level: value.level || null,
     source: value.source || null,
   }
@@ -228,6 +229,7 @@ function buildUpdateBookPayload(value: VocabularyBookFormValue) {
   return {
     name: value.name,
     description: value.description,
+    examType: value.examType,
     level: value.level,
     source: value.source,
   }

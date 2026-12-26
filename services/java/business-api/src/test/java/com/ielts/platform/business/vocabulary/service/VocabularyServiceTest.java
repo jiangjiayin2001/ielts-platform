@@ -498,6 +498,7 @@ class VocabularyServiceTest {
                 source,
                 stage,
                 Instant.parse(lastReviewedAt),
+                Instant.parse(lastReviewedAt),
                 null,
                 null,
                 null,

@@ -1,4 +1,4 @@
-import type { VocabularyLevel } from '../api/types'
+import type { VocabularyExamType, VocabularyLevel } from '../api/types'
 
 export interface VocabularyFormValue {
   word: string
@@ -19,9 +19,19 @@ export interface VocabularyFormValue {
 export interface VocabularyBookFormValue {
   name: string
   description: string
+  examType: VocabularyExamType
   level: string
   source: string
 }
+
+/** 建书时可选的适用考试；与后端 vocab_books.exam_type 的取值完全一致。 */
+export const ADMIN_BOOK_EXAM_TYPES: readonly VocabularyExamType[] = [
+  'IELTS',
+  'TOEFL',
+  'GRE',
+  'CET4',
+  'CET6',
+]
 
 /** 管理端词库管理的中文文案、限额与默认值，组件中不散落魔法数。 */
 export const ADMIN_VOCAB_LIMIT_OPTIONS = [20, 50, 100] as const
@@ -159,6 +169,7 @@ export const ADMIN_VOCAB_TEXT = {
   formBookNamePlaceholder: '例如 雅思听力场景词',
   formBookLevel: '难度标签（可选）',
   formBookLevelPlaceholder: '例如 A2-B2',
+  formBookExamType: '适用考试',
   formBookSource: '来源（可选）',
   formBookSourcePlaceholder: '例如 Ashore 自建',
   formBookDescription: '简介（可选）',

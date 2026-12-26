@@ -4,7 +4,7 @@ import com.ielts.platform.business.admin.domain.AdminException;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminBookRequest;
-import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyDeletedDto;
+import com.ielts.platform.business.admin.vocabulary.dto.AdminBookDeletedDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyListDataDto;
 import com.ielts.platform.business.admin.vocabulary.dto.AdminVocabularyWordDto;
 import com.ielts.platform.business.admin.vocabulary.dto.UpdateVocabularyWordRequest;
@@ -109,7 +109,7 @@ class AdminVocabularyBookServiceTest {
         when(repository.bookSlugExists(any())).thenReturn(false);
 
         AdminBookDto created = service.createBook(
-                new AdminBookRequest("  IELTS Writing 500  ", " 写作高频词 ", " B2 ", " Ashore 自建 ", null),
+                new AdminBookRequest("  IELTS Writing 500  ", " 写作高频词 ", "toefl", " B2 ", " Ashore 自建 ", null),
                 CLIENT_IP);
 
         ArgumentCaptor<VocabularyBookDetailRow> captor = ArgumentCaptor.forClass(VocabularyBookDetailRow.class);
@@ -117,6 +117,8 @@ class AdminVocabularyBookServiceTest {
         VocabularyBookDetailRow stored = captor.getValue();
         assertThat(stored.name()).isEqualTo("IELTS Writing 500");
         assertThat(stored.description()).isEqualTo("写作高频词");
+        assertThat(stored.examType()).isEqualTo("TOEFL");
+        assertThat(created.examType()).isEqualTo("TOEFL");
         assertThat(stored.level()).isEqualTo("B2");
         assertThat(stored.source()).isEqualTo("Ashore 自建");
         assertThat(stored.sortOrder()).isEqualTo(110);
@@ -138,7 +140,7 @@ class AdminVocabularyBookServiceTest {
         when(repository.findMaxSortOrder()).thenReturn(Optional.empty());
         when(repository.bookSlugExists(any())).thenReturn(false);
 
-        AdminBookDto created = service.createBook(new AdminBookRequest("雅思听力场景词", null, null, null, null), CLIENT_IP);
+        AdminBookDto created = service.createBook(new AdminBookRequest("雅思听力场景词", null, null, null, null, null), CLIENT_IP);
 
         assertThat(created.slug()).startsWith("book-");
         assertThat(created.slug().length()).isLessThanOrEqualTo(60);
@@ -150,7 +152,7 @@ class AdminVocabularyBookServiceTest {
     void rejectsDuplicateBookName() {
         when(repository.findAllBooks()).thenReturn(List.of(book(BOOK_A, "ielts-ecdict-a1b2", "雅思核心词库 · 学术版", 100, true, 5040)));
 
-        assertThatThrownBy(() -> service.createBook(new AdminBookRequest(" 雅思核心词库 · 学术版 ", null, null, null, null), CLIENT_IP))
+        assertThatThrownBy(() -> service.createBook(new AdminBookRequest(" 雅思核心词库 · 学术版 ", null, null, null, null, null), CLIENT_IP))
                 .isInstanceOf(AdminException.class)
                 .satisfies(ex -> {
                     AdminException adminEx = (AdminException) ex;
@@ -164,10 +166,48 @@ class AdminVocabularyBookServiceTest {
     @Test
     @DisplayName("createBook rejects a blank name with 400 VALIDATION_ERROR")
     void rejectsBlankBookName() {
-        assertThatThrownBy(() -> service.createBook(new AdminBookRequest("   ", null, null, null, null), CLIENT_IP))
+        assertThatThrownBy(() -> service.createBook(new AdminBookRequest("   ", null, null, null, null, null), CLIENT_IP))
                 .isInstanceOf(AuthException.class)
                 .satisfies(ex -> assertThat(((AuthException) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
         verify(repository, never()).createBook(any());
+    }
+
+    @Test
+    @DisplayName("createBook rejects an unsupported examType with 400 VALIDATION_ERROR")
+    void rejectsUnknownExamType() {
+        assertThatThrownBy(() -> service.createBook(
+                new AdminBookRequest("雅思口语高频词", null, "SAT", null, null, null), CLIENT_IP))
+                .isInstanceOf(AuthException.class)
+                .satisfies(ex -> assertThat(((AuthException) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(repository, never()).createBook(any());
+    }
+
+    @Test
+    @DisplayName("createBook defaults examType to IELTS when omitted")
+    void defaultsExamTypeToIelts() {
+        when(repository.findAllBooks()).thenReturn(List.of());
+        when(repository.findMaxSortOrder()).thenReturn(Optional.empty());
+        when(repository.bookSlugExists(any())).thenReturn(false);
+
+        AdminBookDto created = service.createBook(
+                new AdminBookRequest("雅思口语高频词", null, null, null, null, null), CLIENT_IP);
+
+        assertThat(created.examType()).isEqualTo("IELTS");
+    }
+
+    @Test
+    @DisplayName("updateBook keeps the stored examType when the patch omits or blanks it")
+    void updateBookKeepsExamType() {
+        VocabularyBookDetailRow current = book(BOOK_A, "ielts-ecdict-a1b2", "雅思核心词库 · 学术版", 100, true, 5040);
+        when(repository.findBook(BOOK_A)).thenReturn(Optional.of(current));
+        when(repository.findAllBooks()).thenReturn(List.of(current));
+
+        AdminBookDto updated = service.updateBook(
+                BOOK_A.toString(),
+                new AdminBookRequest(null, null, " ", null, null, null),
+                CLIENT_IP);
+
+        assertThat(updated.examType()).isEqualTo(current.examType());
     }
 
     @Test
@@ -179,7 +219,7 @@ class AdminVocabularyBookServiceTest {
 
         AdminBookDto updated = service.updateBook(
                 BOOK_A.toString(),
-                new AdminBookRequest("  雅思核心词库 · 学术版 2027 ", "", " ", null, null),
+                new AdminBookRequest("  雅思核心词库 · 学术版 2027 ", "", "", " ", null, null),
                 CLIENT_IP);
 
         ArgumentCaptor<VocabularyBookDetailRow> captor = ArgumentCaptor.forClass(VocabularyBookDetailRow.class);
@@ -208,7 +248,7 @@ class AdminVocabularyBookServiceTest {
         when(repository.findAllBooks()).thenReturn(List.of(
                 book(BOOK_A, "ielts-ecdict-a1b2", "雅思核心词库 · 学术版", 100, true, 5040), current));
 
-        assertThatThrownBy(() -> service.updateBook(BOOK_B.toString(), new AdminBookRequest("雅思核心词库 · 学术版", null, null, null, null), CLIENT_IP))
+        assertThatThrownBy(() -> service.updateBook(BOOK_B.toString(), new AdminBookRequest("雅思核心词库 · 学术版", null, null, null, null, null), CLIENT_IP))
                 .isInstanceOf(AdminException.class)
                 .satisfies(ex -> assertThat(((AdminException) ex).code()).isEqualTo(VocabularyErrorCodes.ADMIN_BOOK_EXISTS));
         verify(repository, never()).updateBook(any());
@@ -221,9 +261,9 @@ class AdminVocabularyBookServiceTest {
         when(repository.countBooks()).thenReturn(2L);
         when(repository.deleteBook(BOOK_B)).thenReturn(1);
 
-        AdminVocabularyDeletedDto deleted = service.deleteBook(BOOK_B.toString(), CLIENT_IP);
+        AdminBookDeletedDto deleted = service.deleteBook(BOOK_B.toString(), CLIENT_IP);
 
-        assertThat(deleted.wordId()).isEqualTo(BOOK_B.toString());
+        assertThat(deleted.bookId()).isEqualTo(BOOK_B.toString());
         verify(repository).clearBookSelection(BOOK_B);
         verify(repository).deleteBook(BOOK_B);
         ArgumentCaptor<AuditEntry> audit = ArgumentCaptor.forClass(AuditEntry.class);
@@ -335,7 +375,7 @@ class AdminVocabularyBookServiceTest {
             UUID id, String slug, String name, int sortOrder, boolean builtIn, int wordCount) {
         Instant created = Instant.parse("2026-01-01T00:00:00Z");
         return new VocabularyBookDetailRow(
-                id, slug, name, "简介", "IELTS", "ECDICT 开源词典（MIT）", sortOrder, builtIn, wordCount, created, created);
+                id, slug, name, "简介", "IELTS", "B2", "ECDICT 开源词典（MIT）", sortOrder, builtIn, wordCount, created, created);
     }
 
     private static void authenticateAdmin() {

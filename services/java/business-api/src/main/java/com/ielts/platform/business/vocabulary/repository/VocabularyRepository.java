@@ -2,6 +2,7 @@ package com.ielts.platform.business.vocabulary.repository;
 
 import com.ielts.platform.business.vocabulary.domain.VocabularyAnswerLogRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyBookRow;
+import com.ielts.platform.business.vocabulary.domain.VocabularyBookStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyDistractorRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteItemRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
@@ -138,10 +139,11 @@ public interface VocabularyRepository {
     List<VocabularyStudyWordRow> findNewStudyWords(UUID userId, int limit, UUID bookId);
 
     /**
-     * 每日复习抽词：已学过的词里先取今天到期的，其余按 {@code seed}（建议用当天的 epochDay）
-     * 打散，保证同一天重复打开拿到的是同一批词。
+     * 每日复习抽词（只在已选词书范围内）：已学过的词里先取今天到期的，其余按 {@code seed}
+     * （建议用当天的 epochDay）打散，保证同一天重复打开拿到的是同一批词。
      */
-    List<VocabularyStudyWordRow> findReviewWords(UUID userId, Instant now, long seed, int limit);
+    List<VocabularyStudyWordRow> findReviewWords(
+            UUID userId, List<UUID> bookIds, Instant now, long seed, int limit);
 
     /** Same-topic wrong words first, then other words, excluding the given ids. */
     List<VocabularyDistractorRow> findDistractors(
@@ -160,9 +162,11 @@ public interface VocabularyRepository {
 
     int countReviewsCreatedBetween(UUID userId, Instant start, Instant end);
 
-    List<VocabularyStateCountRow> countReviewsByState(UUID userId);
+    /** 按状态统计；bookIds 为已选词书范围，空集合表示没有可统计的范围（不跨书混淆）。 */
+    List<VocabularyStateCountRow> countReviewsByState(UUID userId, List<UUID> bookIds);
 
-    List<VocabularyTopicStatRow> countTopicStats(UUID userId);
+    /** 按标签统计掌握情况；bookIds 同上。 */
+    List<VocabularyTopicStatRow> countTopicStats(UUID userId, List<UUID> bookIds);
 
     List<Instant> findLastReviewTimes(UUID userId);
 
@@ -211,11 +215,51 @@ public interface VocabularyRepository {
     /** The book the learner is currently studying, if any. */
     Optional<UUID> findActiveBookId(UUID userId);
 
-    /** Fallback book for learners who never added one: lowest sort_order. */
-    Optional<UUID> findDefaultBookId();
-
-    /** The book a learner is studying: the active book, else the default book. */
+    /**
+     * 学员当前有效的学习词书：只认「已选择且被设为 active」的那本。
+     *
+     * <p>刻意不再回落到「sort_order 最小的词书」：没选书就该由上层返回 {@code NO_BOOK}
+     * 并把用户带到词书选择页，而不是擅自拿一本没选过的书开始出题。
+     */
     Optional<UUID> findEffectiveBookId(UUID userId);
+
+    /** 学员已选择（vocab_settings 有行）的全部词书，按选择时间升序。 */
+    List<UUID> findSelectedBookIds(UUID userId);
+
+    /** 每本书 + 该学员的累计进度（learned / mastered / due）。 */
+    List<VocabularyBookStatRow> findBookStats(UUID userId, Instant now, double masteryStability);
+
+    /** 某本书今天已消耗的配额：kind = NEW 数新学词，否则数复习词。 */
+    int countBookDayProgress(UUID userId, UUID bookId, String kind, Instant dayStart, Instant dayEnd);
+
+    /** 指定词书范围内的到期复习词。 */
+    List<VocabularyStudyWordRow> findDueReviewWordsInBooks(
+            UUID userId, List<UUID> bookIds, Instant now, int limit, boolean masteredOnly);
+
+    /** 指定词书范围内、该学员从未学过的词（按 scope 过滤）。 */
+    List<VocabularyStudyWordRow> findNewStudyWordsInBooks(
+            UUID userId, List<UUID> bookIds, int limit, String scope);
+
+    /** 指定词书范围内的错词（答错过且今天不到期，避免与复习队列重复）。 */
+    List<VocabularyStudyWordRow> findMistakeWordsInBooks(
+            UUID userId, List<UUID> bookIds, Instant now, int limit);
+
+    int countNewStudyWordsInBooks(UUID userId, List<UUID> bookIds, String scope);
+
+    int countDueReviewsInBooks(UUID userId, List<UUID> bookIds, Instant now);
+
+    int countMistakeWordsInBooks(UUID userId, List<UUID> bookIds);
+
+    int countLearnedInBooks(UUID userId, List<UUID> bookIds);
+
+    int countWordsInBooks(List<UUID> bookIds);
+
+    int countMasteredInBooks(UUID userId, List<UUID> bookIds);
+
+    int countLearnedBetween(UUID userId, List<UUID> bookIds, Instant start, Instant end);
+
+    /** 取消选择除 bookIds 之外的词书；不动学习流水。 */
+    int deselectBooksExcept(UUID userId, List<UUID> bookIds);
 
     /** Marks one added book as active and clears the flag on the learner's other books. */
     int activateBook(UUID userId, UUID bookId);

@@ -33,6 +33,11 @@ export type ApiErrorCode =
   | 'ADMIN_PRACTICE_PAPER_HAS_SESSIONS'
   | 'ADMIN_PRACTICE_QUESTION_SET_IN_PAPER'
   | 'VOCAB_WORD_NOT_FOUND'
+  | 'VOCABULARY_BOOK_NOT_FOUND'
+  | 'VOCABULARY_BOOK_NOT_ADDED'
+  | 'VOCABULARY_BOOK_REQUIRED'
+  | 'VOCABULARY_BOOK_EMPTY'
+  | 'VOCABULARY_PLAN_INVALID'
   | 'ADMIN_VOCAB_WORD_NOT_FOUND'
   | 'ADMIN_VOCAB_WORD_EXISTS'
   | 'ACCOUNT_NOT_FOUND'
@@ -837,6 +842,8 @@ export interface VocabularyNotebookItem {
   stage: number
   /** 最近一次复习时间；只收藏还没学过时为 null。 */
   lastReviewedAt?: string | null
+  /** 收藏（加入生词本）时间；服务端没返回时为 null。 */
+  favoritedAt?: string | null
   mastery?: VocabularyMastery
   /** 所属生词分类；未分类时为 null。 */
   folderId?: string | null
@@ -866,22 +873,84 @@ export interface VocabularyTagListData {
   items: VocabularyTag[]
 }
 
-/** 词书：同一批单词可分属多本词书，学员选一本作为新词来源。 */
-export interface VocabularyBook {
+/** 词书适用的考试类型，对应 vocab_books.exam_type（V36），建书时缺省 IELTS。 */
+export type VocabularyExamType = 'IELTS' | 'TOEFL' | 'GRE' | 'CET4' | 'CET6'
+
+/** 词书：同一批单词可分属多本词书，学员可以同时选多本，每本有自己的学习计划与进度。 */
+export interface VocabularyCatalogItem {
   bookId: string
   name: string
   description: string | null
   level: string | null
-  wordCount: number
-  added: boolean
+  examType: VocabularyExamType
+  /** 预设词书（后端内置）为 true，学员自建为 false。 */
+  preset: boolean
+  totalWords: number
+  learned: number
+  mastered: number
+  due: number
+  /** 后端算好的整数百分比，前端直接显示，避免各自四舍五入不一致。 */
+  progress: number
+  selected: boolean
+  /** 仅表示统计口径的默认书，不影响能不能学。 */
   active: boolean
   newPerDay: number | null
+  reviewPerDay: number | null
   targetRetention: number | null
+  listenEnabled: boolean | null
+  spellingEnabled: boolean | null
+  studyScope: VocabularyStudyScope | null
 }
 
-export interface VocabularyBookListData {
-  items: VocabularyBook[]
+/** 词汇模块入口状态：决定「能不能直接开始背单词」。 */
+export type VocabularyEntryState = 'NO_BOOK' | 'BOOK_EMPTY' | 'READY' | 'ALL_DONE'
+
+export interface VocabularyPlanSummary {
+  newPerDay: number
+  newDone: number
+  reviewPerDay: number
+  reviewDone: number
+  targetRetention: number
+  listenEnabled: boolean
+  spellingEnabled: boolean
+  studyScope: VocabularyStudyScope
+}
+
+export interface VocabularyAvailability {
+  newWords: number
+  dueReviews: number
+  mistakes: number
+  masteredDue: number
+}
+
+export interface VocabularyTotals {
+  totalWords: number
+  learned: number
+  mastered: number
+  dueToday: number
+}
+
+export interface VocabularyEntryData {
+  state: VocabularyEntryState
+  selectedBookIds: string[]
   activeBookId: string | null
+  activeBookName: string | null
+  plan: VocabularyPlanSummary | null
+  available: VocabularyAvailability | null
+  totals: VocabularyTotals
+}
+
+export interface VocabularyBookCatalogData {
+  items: VocabularyCatalogItem[]
+  activeBookId: string | null
+  selectedBookIds: string[]
+  state: VocabularyEntryState
+}
+
+/** PUT /v1/vocabulary/books：提交的集合就是最终选择，未提交的书会被取消选择。 */
+export interface VocabularyBookSelectionRequest {
+  bookIds: string[]
+  activeBookId?: string | null
 }
 
 export interface AdminVocabularyTag {
@@ -900,6 +969,7 @@ export interface AdminVocabularyBook {
   slug: string
   name: string
   description: string | null
+  examType: VocabularyExamType
   level: string | null
   wordCount: number
   source: string | null
@@ -917,6 +987,7 @@ export interface AdminVocabularyBookListData {
 export interface AdminVocabularyBookRequest {
   name?: string
   description?: string | null
+  examType?: VocabularyExamType | null
   level?: string | null
   source?: string | null
   sortOrder?: number | null
@@ -982,10 +1053,17 @@ export interface VocabularyStudyItem {
   tags?: string[]
 }
 
+/** 一次学习任务的来源：新词 / 到期复习 / 混排。错词强化与已掌握复习走各自的接口。 */
+export type VocabularyTaskSource = 'MIXED' | 'NEW' | 'REVIEW'
+
 export interface VocabularyQueueData {
+  source: VocabularyTaskSource
   dueCount: number
   newCount: number
   dailyNewLimit: number
+  dailyReviewLimit: number
+  newDoneToday: number
+  reviewDoneToday: number
   items: VocabularyStudyItem[]
 }
 
@@ -1040,9 +1118,28 @@ export interface VocabularyStatsData {
   heatmap: VocabularyHeatmapEntry[]
 }
 
+/** 学习范围：整本书 / 只学没学过的词 / 只学自己收藏的词。 */
+export type VocabularyStudyScope = 'ALL' | 'UNLEARNED' | 'FAVORITES'
+
+/** 一本词书的学习计划；字段都可选，未传的沿用原值。 */
 export interface VocabularySettings {
+  newPerDay?: number
+  reviewPerDay?: number
+  targetRetention?: number
+  listenEnabled?: boolean
+  spellingEnabled?: boolean
+  studyScope?: VocabularyStudyScope
+}
+
+/** 保存后的计划（后端返回完整字段）。 */
+export interface VocabularySettingsData {
+  bookId: string
   newPerDay: number
+  reviewPerDay: number
   targetRetention: number
+  listenEnabled: boolean
+  spellingEnabled: boolean
+  studyScope: VocabularyStudyScope
 }
 
 export interface VocabularyLibraryItem {

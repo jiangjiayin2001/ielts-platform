@@ -1,6 +1,5 @@
 import { request } from './http'
 import type {
-  AdminPracticeQuestionSetDetail,
   AdminPracticeSkill,
   AdminQuestionBody,
   AdminQuestionCreated,
@@ -9,7 +8,6 @@ import type {
   AdminQuestionSetItem,
   AdminQuestionSetLibraryDetail,
   AdminQuestionSetPageData,
-  CreateAdminQuestionSetRequest,
   CreateQuestionSetWithQuestionsRequest,
   PatchAdminQuestionSetRequest,
 } from './types'
@@ -67,16 +65,6 @@ export async function patchAdminQuestionSet(
     body,
   })
   return envelope.data
-}
-
-export async function createAdminQuestionSet(
-  body: CreateAdminQuestionSetRequest,
-): Promise<AdminPracticeQuestionSetDetail> {
-  const envelope = await request<{ questionSet: AdminPracticeQuestionSetDetail }>(
-    '/v1/admin/practice/question-sets',
-    { method: 'POST', body },
-  )
-  return envelope.data.questionSet
 }
 
 export async function getAdminQuestionSet(
@@ -142,16 +130,4 @@ export async function deleteLibraryQuestion(
     { method: 'DELETE' },
   )
   return envelope.data
-}
-
-export const adminQuestionSetsApi = {
-  listAdminQuestionSets,
-  createAdminQuestionSet,
-  getAdminQuestionSet,
-  patchAdminQuestionSet,
-  deleteAdminQuestionSet,
-  createLibraryQuestionSet,
-  addLibraryQuestion,
-  updateLibraryQuestion,
-  deleteLibraryQuestion,
 }

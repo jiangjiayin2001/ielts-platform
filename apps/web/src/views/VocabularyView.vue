@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiClientError } from '../api/http'
 import type {
   FsrsRating,
+  VocabularyEntryData,
   VocabularySettings,
   VocabularyStatsData,
   VocabularyStudyItem,
   VocabularyStudyMode,
+  VocabularyTaskSource,
   VocabularyTopicStat,
 } from '../api/types'
 import {
   answerVocabularyStudy,
+  getVocabularyEntry,
   getVocabularyMistakeQueue,
   getVocabularySettings,
   getVocabularyStats,
@@ -23,10 +26,15 @@ import {
 } from '../api/vocabulary'
 import AppButton from '../components/AppButton.vue'
 import FavoriteFolderPicker from '../components/FavoriteFolderPicker.vue'
-import VocabularyBookSelect from '../components/VocabularyBookSelect.vue'
+import WordDetailDrawer from '../components/WordDetailDrawer.vue'
 import { ERROR_CODES, formatErrorMessage } from '../constants/errorCodes'
 import { ROUTES } from '../constants/routes'
-import { canPronounce, playWordPronunciation, stopPronunciation } from '../utils/pronunciation'
+import {
+  canPronounce,
+  dictionaryAudioUrl,
+  playWordPronunciation,
+  stopPronunciation,
+} from '../utils/pronunciation'
 import { buildCloze, isClozeCorrect, type ClozeBlank } from '../utils/cloze'
 
 interface ChoiceOption {
@@ -94,6 +102,8 @@ const clozeChecked = ref(false)
 const clozeCorrect = ref<boolean | null>(null)
 const clozeInputRef = ref<HTMLInputElement | null>(null)
 const revealed = ref(false)
+/** 单词卡翻面后学员的选择：true=记住了，false=没记住（决定这次按 GOOD 还是 AGAIN 记）。 */
+const flashKnown = ref(true)
 const cardStartedAt = ref(Date.now())
 /** 每张卡（按下标）对应的题型，加载队列时排好；答错插回来的重练卡会换一个题型。 */
 const cardModes = ref<VocabularyStudyMode[]>([])
@@ -118,9 +128,34 @@ const collectDeclined = ref(false)
 /** 当前这张卡的发音一个地址都播不出来（离线或网络受限）时置真，听音卡据此提示换题型。 */
 const audioUnavailable = ref(false)
 
+/** 顶部进度用的词库名与「今日复习」进度；取不到不打断背词流程。 */
+const activeBookName = ref('')
+const reviewProgress = ref<{ reviewed: number; due: number }>({ reviewed: 0, due: 0 })
+/**
+ * 入口状态：NO_BOOK 时不能背单词（直接去词书选择页），BOOK_EMPTY 时提示换书，
+ * ALL_DONE 时结束语改成「这本书学完了」。state 由后端算，前端不自己拼。
+ */
+const entry = ref<VocabularyEntryData | null>(null)
+const bookEmpty = ref(false)
+/** 本次队列的任务来源与配额使用情况，用来在页面上说清「这批卡从哪来」。 */
+const queueMeta = ref<{
+  source: VocabularyTaskSource
+  dueCount: number
+  newCount: number
+  dailyNewLimit: number
+  dailyReviewLimit: number
+  newDoneToday: number
+  reviewDoneToday: number
+} | null>(null)
+/** 单词详情抽屉：从反馈区点「查看详细释义」打开。 */
+const detailOpen = ref(false)
+/** 话题掌握条默认收起：首屏留给卡片，想看再展开。 */
+const topicOpen = ref(false)
+
 const props = withDefaults(defineProps<{ mode?: 'study' | 'review' | 'mistakes' }>(), {
   mode: 'study',
 })
+const router = useRouter()
 /** 同一套学习卡三种用途：背新词、每日复习、错词重练。 */
 const isReviewMode = computed(() => props.mode === 'review')
 const isMistakesMode = computed(() => props.mode === 'mistakes')
@@ -136,7 +171,45 @@ const reviewMeta = ref<{ learnedCount: number; dueCount: number } | null>(null)
 const dueReviewCount = computed(() => reviewMeta.value?.dueCount ?? stats.value.dueToday)
 const finishedTitle = computed(() => {
   if (isMistakesMode.value) return '这一轮错词重练完成'
-  return isReviewMode.value ? '这一轮复习完成，记得很稳' : '今日任务完成，明天再来'
+  if (isReviewMode.value) return '这一轮复习完成，记得很稳'
+  // 情况 C：整本（或已选词书）全部学完、今天也没有到期复习。
+  if (entry.value?.state === 'ALL_DONE') return '这些词书已经学完了'
+  return '今日任务完成，明天再来'
+})
+
+/** 本次任务的来源标签：新词、到期复习，还是两者混排。 */
+const sourceLabel = computed(() => {
+  const source = queueMeta.value?.source
+  if (!source) return ''
+  if (source === 'NEW') return '只学新词'
+  if (source === 'REVIEW') return '只做到期复习'
+  return '到期复习 + 新词'
+})
+
+/** 「本次 复习 2 · 新词 4（今日新词 11/20，复习 1/200）」，把任务来源与配额都摆出来。 */
+const quotaHint = computed(() => {
+  const meta = queueMeta.value
+  if (!meta) return ''
+  const parts = [`本次 ${sourceLabel.value}`]
+  if (meta.dueCount > 0) parts.push(`到期复习 ${meta.dueCount} 个`)
+  if (meta.newCount > 0) parts.push(`新词 ${meta.newCount} 个`)
+  parts.push(
+    `今日新词 ${meta.newDoneToday}/${meta.dailyNewLimit}、复习 ${meta.reviewDoneToday}/${meta.dailyReviewLimit}`,
+  )
+  return parts.join(' · ')
+})
+
+/** 入口卡片提示：还没开始学、已掌握待复习、错词待强化，都在这里说清下一步点哪。 */
+const entryHint = computed(() => {
+  const data = entry.value
+  if (!data?.available) return ''
+  const bits: string[] = []
+  if (data.available.newWords === 0 && data.available.dueReviews === 0) {
+    bits.push('今天的任务已经清空')
+  }
+  if (data.available.masteredDue > 0) bits.push(`已掌握待复习 ${data.available.masteredDue} 个`)
+  if (data.available.mistakes > 0) bits.push(`错词待强化 ${data.available.mistakes} 个`)
+  return bits.join(' · ')
 })
 
 /** 复习模式的进度按「本轮已完成张数 / 本轮总张数」算，不跟每日新词目标混在一起。 */
@@ -323,10 +396,58 @@ const selectedCorrect = computed(() => {
   return selectedOption.value === item.wordId
 })
 
+/** 今日新词进度：以后端 plan.newDone 为准（/entry 已扣掉今天用掉的配额），没有就用统计兜底。 */
 const progressPercent = computed(() => {
-  const target = Math.max(1, settings.value.newPerDay)
-  return Math.min(100, Math.round((stats.value.newToday / target) * 100))
+  const plan = entry.value?.plan
+  const done = plan ? plan.newDone : stats.value.newToday
+  const target = Math.max(1, plan ? plan.newPerDay : (settings.value.newPerDay ?? 15))
+  return Math.min(100, Math.round((done / target) * 100))
 })
+
+/** 「今日复习」进度：已复习 / 今天到期；到期数为 0 时避免除零。 */
+const todayReviewPercent = computed(() => {
+  const due = Math.max(1, reviewProgress.value.due)
+  return Math.min(100, Math.round((reviewProgress.value.reviewed / due) * 100))
+})
+
+/** 当前这张卡是「新词」还是「复习」：还没学过的词算新词，其余算复习。 */
+const currentStageLabel = computed(() => {
+  const item = currentItem.value
+  if (!item) return ''
+  return item.isNew ? '新词' : '复习'
+})
+
+/**
+ * 什么时候把词形摆到卡片最上面：单词卡一直摆着；其余题型只在答对后摆，
+ * 答错时词形放进反馈区的「正确答案」里，避免同一张卡上出现两遍。
+ */
+const showWordFace = computed(() => {
+  if (currentMode.value === 'FLASHCARD') return true
+  return hasAnswered.value && selectedCorrect.value
+})
+
+/** 题面已经给过中文释义的题型，反馈里不再重复一遍；听音辨词看不到释义，所以要保留。 */
+const showFeedbackMeaning = computed(() => currentMode.value === 'LISTEN_CHOICE')
+
+/** 答错后逐格标红：只有填了字母且和正确答案对不上才算错。 */
+function letterMismatch(letter: string, index: number, answer: string): boolean {
+  if (!letter) return false
+  return letter.toLowerCase() !== (answer[index] ?? '').toLowerCase()
+}
+
+function openDetail(): void {
+  if (!currentItem.value) return
+  detailOpen.value = true
+}
+
+/** 详情抽屉里的发音：整词 / 英音 / 美音都走同一套兜底。 */
+function onDetailSpeak(accent: 'word' | 'uk' | 'us'): void {
+  if (accent === 'word') {
+    playAudio()
+    return
+  }
+  playAccent(accent)
+}
 
 const accuracyPercent = computed(() => {
   if (answeredCount.value === 0) return 0
@@ -349,8 +470,10 @@ function resetCardState(): void {
   revealed.value = false
   favoriteNotice.value = ''
   favoritePickerOpen.value = false
+  detailOpen.value = false
   collectDeclined.value = false
   audioUnavailable.value = false
+  flashKnown.value = true
   cardStartedAt.value = Date.now()
   if (currentMode.value === 'SPELLING') {
     void nextTick(() => spellingInputRef.value?.focus())
@@ -415,9 +538,26 @@ async function refreshStats(): Promise<void> {
   }
 }
 
-/** 换词书后重拉队列：新词改为从新词书里出，统计也跟着刷新。 */
-function onBookChanged(): void {
-  void loadQueue()
+/** 每答完一张就重拉入口状态：今日新词/复习的已用量以后端为准。 */
+async function refreshEntry(): Promise<void> {
+  try {
+    applyEntry(await getVocabularyEntry())
+  } catch {
+    // 入口状态刷新失败不影响本轮，下一次操作会再拉。
+  }
+}
+
+/**
+ * 顶部词库名与今日进度全部来自 /entry：词书名、每日配额、今天已学多少都由后端算，
+ * 不再调 /progress 那个读旧表的接口，避免进度条永远 0。
+ */
+function applyEntry(data: VocabularyEntryData): void {
+  entry.value = data
+  activeBookName.value = data.activeBookName ?? ''
+  reviewProgress.value = {
+    reviewed: data.plan?.reviewDone ?? 0,
+    due: (data.plan?.reviewDone ?? 0) + (data.available?.dueReviews ?? 0),
+  }
 }
 
 /** 队列容量：至少 20 张，随每日新词目标放大，单次不超过后端上限 100。 */
@@ -433,7 +573,9 @@ async function loadMoreIfNeeded(): Promise<void> {
   if (isReviewMode.value || isMistakesMode.value) return
   const seen = new Set(items.value.map((item) => item.wordId))
   try {
-    const queue = await getVocabularyStudyQueue(queueLimit(settings.value.newPerDay))
+    const queue = await getVocabularyStudyQueue({
+      limit: queueLimit(settings.value.newPerDay ?? 15),
+    })
     const fresh = (queue.items ?? []).filter((item) => !seen.has(item.wordId))
     if (fresh.length === 0) return
     const offset = Math.floor(Math.random() * MODE_ORDER.length)
@@ -454,25 +596,61 @@ async function loadMoreIfNeeded(): Promise<void> {
 async function loadQueue(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
+  bookEmpty.value = false
   actionError.value = ''
   try {
+    // 第一步永远先问后端「现在能不能学」：没选词书就不出题，直接去词书选择页。
+    const entryData = await getVocabularyEntry()
+    applyEntry(entryData)
+    if (entryData.state === 'NO_BOOK') {
+      await router.replace({
+        path: ROUTES.STUDENT_VOCABULARY_BOOKS,
+        query: { reason: 'no-book' },
+      })
+      return
+    }
+
     const reviewMode = isReviewMode.value
     const mistakesMode = isMistakesMode.value
-    const settingsData = await getVocabularySettings()
-    settings.value = settingsData
-    settingsForm.value = {
-      newPerDay: settingsData.newPerDay,
-      targetRetention: settingsData.targetRetention,
+    if (!reviewMode && !mistakesMode) {
+      // 学习计划以服务端为准（每本书一份），前端只读不猜。
+      const settingsData = await getVocabularySettings()
+      settings.value = {
+        newPerDay: settingsData.newPerDay,
+        targetRetention: settingsData.targetRetention,
+      }
+      settingsForm.value = {
+        newPerDay: settingsData.newPerDay,
+        targetRetention: settingsData.targetRetention,
+      }
     }
+    if (entryData.state === 'BOOK_EMPTY') {
+      bookEmpty.value = true
+      items.value = []
+      return
+    }
+
     const limit =
-      reviewMode || mistakesMode ? REVIEW_QUEUE_LIMIT : queueLimit(settingsData.newPerDay)
+      reviewMode || mistakesMode ? REVIEW_QUEUE_LIMIT : queueLimit(settings.value.newPerDay ?? 15)
     const queueRequest = mistakesMode
       ? getVocabularyMistakeQueue(limit)
       : reviewMode
         ? getVocabularyReviewQueue(limit)
-        : getVocabularyStudyQueue(limit)
+        : getVocabularyStudyQueue({ limit })
     const [queue, statsData] = await Promise.all([queueRequest, getVocabularyStats()])
     items.value = queue.items ?? []
+    queueMeta.value =
+      'source' in queue
+        ? {
+            source: queue.source,
+            dueCount: queue.dueCount,
+            newCount: queue.newCount,
+            dailyNewLimit: queue.dailyNewLimit,
+            dailyReviewLimit: queue.dailyReviewLimit,
+            newDoneToday: queue.newDoneToday,
+            reviewDoneToday: queue.reviewDoneToday,
+          }
+        : null
     reviewMeta.value =
       'learnedCount' in queue
         ? { learnedCount: queue.learnedCount, dueCount: queue.dueCount }
@@ -493,6 +671,21 @@ async function loadQueue(): Promise<void> {
     })
     resetCardState()
   } catch (error) {
+    if (error instanceof ApiClientError) {
+      // 后端业务校验兜底：前端守卫漏了也不会在没词书时出题。
+      if (error.code === 'VOCABULARY_BOOK_REQUIRED') {
+        await router.replace({
+          path: ROUTES.STUDENT_VOCABULARY_BOOKS,
+          query: { reason: 'no-book' },
+        })
+        return
+      }
+      if (error.code === 'VOCABULARY_BOOK_EMPTY') {
+        bookEmpty.value = true
+        items.value = []
+        return
+      }
+    }
     loadError.value = toErrorMessage(error)
   } finally {
     isLoading.value = false
@@ -534,6 +727,22 @@ function playAudio(): void {
     onUnavailable: () => {
       if (currentItem.value?.wordId === item.wordId) audioUnavailable.value = true
     },
+  })
+}
+
+/** 单词主体里的英音 / 美音分口：优先词库自带音频，没有就走在线词典对应口音。 */
+function playAccent(accent: 'uk' | 'us'): void {
+  const item = currentItem.value
+  if (!item) return
+  stopPronunciation()
+  const url =
+    accent === 'uk'
+      ? (item.audioUkUrl ?? dictionaryAudioUrl(item.word, 'uk'))
+      : (item.audioUsUrl ?? dictionaryAudioUrl(item.word, 'us'))
+  const audio = new Audio(url)
+  void audio.play().catch(() => {
+    // 单独口音放不出来就退回整词发音，尽量别让按钮变成「点了没反应」。
+    playWordPronunciation(item)
   })
 }
 
@@ -582,13 +791,20 @@ function scheduleRetry(item: VocabularyStudyItem, usedMode: VocabularyStudyMode)
   }
 }
 
-/** 一个按钮走到底：客观题答对＝记得，答错＝忘了；单词卡翻面后点「记住了」即为记得。 */
-const answerRating = computed<FsrsRating>(() =>
-  currentMode.value === 'FLASHCARD' || selectedCorrect.value ? 'GOOD' : 'AGAIN',
-)
+/** 客观题答对＝记得，答错＝忘了；单词卡翻面后由学员自己点「记住了 / 没记住」。 */
+const answerRating = computed<FsrsRating>(() => {
+  if (currentMode.value === 'FLASHCARD') return flashKnown.value ? 'GOOD' : 'AGAIN'
+  return selectedCorrect.value ? 'GOOD' : 'AGAIN'
+})
 const nextButtonLabel = computed(() =>
   currentMode.value === 'FLASHCARD' || selectedCorrect.value ? '记住了' : '下一个',
 )
+
+/** 单词卡的两个出口：记住按 GOOD、没记住按 AGAIN，别让「翻面即记得」污染正确率。 */
+async function advanceFlash(known: boolean): Promise<void> {
+  flashKnown.value = known
+  await advance()
+}
 
 async function advance(): Promise<void> {
   const item = currentItem.value
@@ -598,7 +814,7 @@ async function advance(): Promise<void> {
   const mode = currentMode.value
   const rating = answerRating.value
   const elapsedMs = Math.max(0, Date.now() - cardStartedAt.value)
-  const correct = mode === 'FLASHCARD' || selectedCorrect.value
+  const correct = rating === 'GOOD'
   try {
     await answerVocabularyStudy({ wordId: item.wordId, rating, mode, elapsedMs })
     answeredCount.value += 1
@@ -611,6 +827,7 @@ async function advance(): Promise<void> {
     currentIndex.value += 1
     resetCardState()
     await refreshStats()
+    void refreshEntry()
     if (currentIndex.value >= items.value.length) {
       await loadMoreIfNeeded()
     }
@@ -637,7 +854,7 @@ function onNewPerDayChoiceChange(): void {
 
 function openSettings(): void {
   settingsForm.value = { ...settings.value }
-  syncNewPerDayChoice(settingsForm.value.newPerDay)
+  syncNewPerDayChoice(settingsForm.value.newPerDay ?? 15)
   settingsError.value = ''
   settingsOpen.value = true
 }
@@ -722,7 +939,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="study-page">
     <header class="study-header">
-      <div>
+      <div class="study-header__titles">
         <p class="auth-eyebrow">学员空间</p>
         <h1 class="auth-title">{{ pageTitle }}</h1>
         <p v-if="pageHint" class="study-header__hint" data-testid="study-header-hint">
@@ -740,7 +957,7 @@ onBeforeUnmount(() => {
         </RouterLink>
         <RouterLink
           v-else-if="stats.learned > 0"
-          class="study-header__link study-header__link--accent"
+          class="study-header__link study-header__link--primary"
           :to="ROUTES.STUDENT_VOCABULARY_REVIEW"
           data-testid="study-review-link"
         >
@@ -770,6 +987,14 @@ onBeforeUnmount(() => {
         >
           词库
         </RouterLink>
+        <RouterLink
+          v-if="!isMistakesMode"
+          class="study-header__link"
+          :to="ROUTES.STUDENT_VOCABULARY_BOOKS"
+          data-testid="study-books-link"
+        >
+          我的词书
+        </RouterLink>
         <button
           v-if="!isMistakesMode"
           type="button"
@@ -782,52 +1007,96 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <VocabularyBookSelect v-if="!isReviewMode && !isMistakesMode" @changed="onBookChanged" />
+    <!-- 顶部进度：词书名 + 管理入口 + 阶段/序号 + 新词与复习两条独立进度，整体压在一张卡里。 -->
+    <section class="study-progress" aria-label="今日进度">
+      <div class="study-progress__head">
+        <span class="study-progress__book-wrap">
+          <span class="study-progress__book-label">词书</span>
+          <span v-if="activeBookName" class="study-progress__book" data-testid="study-book-name">{{
+            activeBookName
+          }}</span>
+          <RouterLink
+            v-if="!isReviewMode && !isMistakesMode"
+            class="study-progress__book-link"
+            :to="ROUTES.STUDENT_VOCABULARY_BOOKS"
+            data-testid="study-book-manage"
+          >
+            更换
+          </RouterLink>
+        </span>
+        <span v-if="currentItem" class="study-progress__stage">{{ currentStageLabel }}</span>
+        <span v-if="items.length && !isFinished" class="study-progress__order">
+          第 {{ currentIndex + 1 }} / {{ items.length }} 个
+        </span>
+        <span v-if="isReviewMode || isMistakesMode" class="study-progress__percent">
+          {{ reviewProgressPercent }}%
+        </span>
+      </div>
 
-    <section class="study-progress-card" aria-label="今日进度">
-      <div class="study-progress-card__row">
-        <span v-if="isMistakesMode" data-testid="study-progress-text">
-          <template v-if="items.length"
-            >本轮已练 {{ answeredCount }} / {{ items.length }} 张</template
-          >
-          <template v-else>错词重练准备中…</template>
-        </span>
-        <span v-else-if="isReviewMode" data-testid="study-progress-text">
-          <template v-if="items.length"
-            >本轮已复习 {{ answeredCount }} / {{ items.length }} 张</template
-          >
-          <template v-else>今日复习任务准备中…</template>
-        </span>
-        <span v-else data-testid="study-progress-text">
-          今日已学 {{ stats.newToday }} / 目标 {{ settings.newPerDay }}
-        </span>
-        <span
-          v-if="(!isReviewMode && !isMistakesMode) || items.length"
-          class="study-progress-card__percent"
-        >
-          {{ isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent }}%
-        </span>
+      <div v-if="isReviewMode || isMistakesMode" class="study-progress__lines">
+        <div class="study-progress__line">
+          <span class="study-progress__label">{{ isMistakesMode ? '本轮错词' : '本轮复习' }}</span>
+          <span class="study-progress__track">
+            <span
+              class="study-progress__fill"
+              :style="{ width: `${reviewProgressPercent}%` }"
+            ></span>
+          </span>
+          <span class="study-progress__value" data-testid="study-progress-text">
+            <template v-if="items.length">
+              本轮已{{ isMistakesMode ? '练' : '复习' }} {{ answeredCount }} / {{ items.length }} 张
+            </template>
+            <template v-else>{{
+              isMistakesMode ? '错词重练准备中…' : '今日复习任务准备中…'
+            }}</template>
+          </span>
+        </div>
       </div>
-      <div
-        class="study-progress-bar"
-        role="progressbar"
-        :aria-valuenow="isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <span
-          class="study-progress-bar__fill"
-          :style="{
-            width: `${isReviewMode || isMistakesMode ? reviewProgressPercent : progressPercent}%`,
-          }"
-        ></span>
+      <div v-else class="study-progress__lines">
+        <div class="study-progress__line">
+          <span class="study-progress__label">今日新词</span>
+          <span class="study-progress__track">
+            <span class="study-progress__fill" :style="{ width: `${progressPercent}%` }"></span>
+          </span>
+          <span class="study-progress__value" data-testid="study-progress-text">
+            {{ entry?.plan?.newDone ?? stats.newToday }} / {{ entry?.plan?.newPerDay ?? 15 }}
+          </span>
+        </div>
+        <div class="study-progress__line">
+          <span class="study-progress__label">今日复习</span>
+          <span class="study-progress__track">
+            <span
+              class="study-progress__fill study-progress__fill--review"
+              :style="{ width: `${todayReviewPercent}%` }"
+            ></span>
+          </span>
+          <span class="study-progress__value"
+            >{{ reviewProgress.reviewed }} / {{ reviewProgress.due }}</span
+          >
+        </div>
       </div>
+
       <p
         v-if="isReviewMode && reviewPoolHint"
-        class="study-progress-card__hint"
+        class="study-progress__hint"
         data-testid="study-review-pool"
       >
         {{ reviewPoolHint }}
+      </p>
+      <!-- 任务来源与配额：这批卡是新词、到期复习还是混排，说清楚，别让人以为是一条随机队列。 -->
+      <p
+        v-if="!isReviewMode && !isMistakesMode && quotaHint"
+        class="study-progress__hint"
+        data-testid="study-source-hint"
+      >
+        {{ quotaHint }}
+      </p>
+      <p
+        v-if="!isReviewMode && !isMistakesMode && entryHint"
+        class="study-progress__hint study-progress__hint--soft"
+        data-testid="study-entry-hint"
+      >
+        {{ entryHint }}
       </p>
     </section>
 
@@ -852,6 +1121,21 @@ onBeforeUnmount(() => {
         >
           重试
         </AppButton>
+      </div>
+
+      <!-- 情况 B：选了词书，但书里一个词都没有，生成不了任务，只能换书。 -->
+      <div v-else-if="bookEmpty" class="study-state" data-testid="study-book-empty">
+        <p class="study-state__title">这本词书里还没有单词</p>
+        <p class="study-state__text">换一本词书就能继续背，之前学到哪都还在。</p>
+        <div class="study-finished__actions">
+          <RouterLink
+            class="study-link-button study-link-button--primary"
+            :to="ROUTES.STUDENT_VOCABULARY_BOOKS"
+            data-testid="study-book-empty-link"
+          >
+            换一本词书
+          </RouterLink>
+        </div>
       </div>
 
       <div v-else-if="isFinished" class="study-state" data-testid="study-finished">
@@ -899,36 +1183,28 @@ onBeforeUnmount(() => {
       <template v-else-if="currentItem">
         <article
           class="study-card"
+          :class="`study-card--${currentMode.toLowerCase()}`"
           :data-testid="`study-card-${currentMode.toLowerCase()}`"
           :data-mode="currentMode"
         >
-          <div class="study-card__meta">
-            <span class="study-card__badge">{{ currentModeLabel }}</span>
-            <span
-              v-for="name in currentItem.tags ?? []"
-              :key="name"
-              class="study-card__badge study-card__badge--soft"
-            >
-              {{ name }}
-            </span>
-            <span v-if="currentItem.cefr" class="study-card__badge study-card__badge--soft">
-              难度 {{ currentItem.cefr }}
-            </span>
-            <span
-              v-if="isRetryCard"
-              class="study-card__badge study-card__badge--retry"
-              data-testid="study-retry-badge"
-            >
+          <header class="card-bar">
+            <span class="card-bar__mode">{{ currentModeLabel }}</span>
+            <span v-if="isRetryCard" class="card-bar__retry" data-testid="study-retry-badge">
               再练一次
             </span>
-            <span class="study-card__counter" data-testid="study-counter">
+            <span v-for="name in currentItem.tags ?? []" :key="name" class="card-bar__tag">
+              {{ name }}
+            </span>
+            <span v-if="currentItem.cefr" class="card-bar__tag">{{ currentItem.cefr }}</span>
+            <span class="card-bar__spacer"></span>
+            <span class="card-bar__counter" data-testid="study-counter">
               第 {{ currentIndex + 1 }} / {{ items.length }} 张
             </span>
-            <div class="study-card__favorite-slot">
+            <div class="card-bar__favorite">
               <button
                 type="button"
-                class="study-card__favorite"
-                :class="{ 'study-card__favorite--on': currentFavorited }"
+                class="favorite-button"
+                :class="{ 'favorite-button--on': currentFavorited }"
                 :disabled="favoriteBusy"
                 :aria-pressed="currentFavorited ? 'true' : 'false'"
                 :aria-label="currentFavorited ? '从生词本移除' : '加入生词本'"
@@ -946,27 +1222,68 @@ onBeforeUnmount(() => {
                 @close="favoritePickerOpen = false"
               />
             </div>
-          </div>
+          </header>
 
           <p
             v-if="favoriteNotice"
-            class="study-card__favorite-notice"
+            class="card-notice"
             role="status"
             data-testid="study-favorite-notice"
           >
             {{ favoriteNotice }}
           </p>
 
+          <!-- 单词主体：词形只在「不会被提前泄题」的时机出现，答错时正确答案放进反馈区。 -->
+          <div v-if="showWordFace" class="word-face">
+            <div class="word-face__line">
+              <h2 class="word-face__word" data-testid="study-word">{{ currentItem.word }}</h2>
+              <button
+                type="button"
+                class="word-face__speak"
+                aria-label="播放单词发音"
+                data-testid="study-speak"
+                @click="playAudio"
+              >
+                <span aria-hidden="true">🔊</span>
+              </button>
+            </div>
+            <div class="word-face__meta">
+              <button
+                v-if="currentItem.phoneticUk"
+                type="button"
+                class="accent-button"
+                aria-label="播放英式发音"
+                data-testid="study-speak-uk"
+                @click="playAccent('uk')"
+              >
+                <span class="accent-button__tag">英</span>
+                <span class="accent-button__ipa">{{ currentItem.phoneticUk }}</span>
+              </button>
+              <button
+                v-if="currentItem.phoneticUs"
+                type="button"
+                class="accent-button"
+                aria-label="播放美式发音"
+                data-testid="study-speak-us"
+                @click="playAccent('us')"
+              >
+                <span class="accent-button__tag">美</span>
+                <span class="accent-button__ipa">{{ currentItem.phoneticUs }}</span>
+              </button>
+              <span v-if="currentItem.partOfSpeech" class="word-face__pos">
+                {{ currentItem.partOfSpeech }}
+              </span>
+            </div>
+          </div>
+
           <section
             v-if="currentMode === 'MEANING_CHOICE'"
-            class="study-prompt"
+            class="prompt prompt--lead"
             data-testid="study-meaning-choice"
           >
-            <p class="study-prompt__label">看中文释义，选出对应的单词</p>
-            <p class="study-prompt__meaning" data-testid="study-meaning-cn">
-              {{ currentItem.meaningCn }}
-            </p>
-            <div class="study-options">
+            <p class="prompt__label">看中文释义，选出对应的单词</p>
+            <p class="prompt__lead" data-testid="study-meaning-cn">{{ currentItem.meaningCn }}</p>
+            <div class="options">
               <button
                 v-for="option in choiceOptions"
                 :key="option.wordId"
@@ -992,13 +1309,13 @@ onBeforeUnmount(() => {
 
           <section
             v-else-if="currentMode === 'LISTEN_CHOICE'"
-            class="study-prompt"
+            class="prompt"
             data-testid="study-listen-choice"
           >
-            <p class="study-prompt__label">听发音，选出你听到的单词</p>
+            <p class="prompt__label">听发音，选出你听到的单词</p>
             <button
               type="button"
-              class="study-speak"
+              class="listen-button"
               aria-label="播放单词发音"
               data-testid="study-speak"
               @click="playAudio"
@@ -1008,21 +1325,21 @@ onBeforeUnmount(() => {
             </button>
             <div
               v-if="audioUnavailable"
-              class="study-audio-fallback"
+              class="audio-warn"
               role="alert"
               data-testid="study-audio-unavailable"
             >
-              <p class="study-audio-fallback__text">发音加载失败，可能是网络不通。</p>
+              <p class="audio-warn__text">发音加载失败，可能是网络不通。</p>
               <button
                 type="button"
-                class="study-collect__skip"
+                class="ghost-button"
                 data-testid="study-switch-meaning"
                 @click="switchToMeaningChoice"
               >
                 换成看义选词
               </button>
             </div>
-            <div class="study-options">
+            <div class="options">
               <button
                 v-for="option in choiceOptions"
                 :key="option.wordId"
@@ -1046,44 +1363,32 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <section
-            v-else-if="currentMode === 'CLOZE'"
-            class="study-prompt"
-            data-testid="study-cloze"
-          >
-            <p class="study-prompt__label">读句子，结合中文释义把句子里缺的词填出来</p>
-            <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
-            <p class="study-cloze-sentence" data-testid="study-cloze-sentence">
+          <section v-else-if="currentMode === 'CLOZE'" class="prompt" data-testid="study-cloze">
+            <p class="prompt__label">读句子，结合中文释义把句子里缺的词填出来</p>
+            <p class="prompt__sentence" data-testid="study-cloze-sentence">
               <template v-if="currentCloze">
                 {{ currentCloze.before
                 }}<span
-                  class="study-cloze-blank"
+                  class="cloze-blank"
                   :class="{
-                    'study-cloze-blank--correct': clozeChecked && selectedCorrect,
-                    'study-cloze-blank--wrong': clozeChecked && !selectedCorrect,
+                    'cloze-blank--correct': clozeChecked && selectedCorrect,
+                    'cloze-blank--wrong': clozeChecked && !selectedCorrect,
                   }"
                   data-testid="study-cloze-blank"
                   >{{ clozeChecked ? currentCloze.answer : '____' }}</span
                 >{{ currentCloze.after }}
               </template>
             </p>
-            <p class="study-prompt__hint" data-testid="study-cloze-hint">{{ clozeHint }}</p>
-            <form
-              class="study-spelling-form"
-              data-testid="study-cloze-form"
-              @submit.prevent="checkCloze"
-            >
+            <p class="prompt__gloss">{{ currentItem.meaningCn }}</p>
+            <p class="prompt__hint" data-testid="study-cloze-hint">{{ clozeHint }}</p>
+            <form class="answer-line" data-testid="study-cloze-form" @submit.prevent="checkCloze">
               <div
-                class="study-spelling-field"
-                :class="{ 'study-spelling-field--checked': clozeChecked }"
+                class="answer-line__field"
+                :class="{ 'answer-line__field--checked': clozeChecked }"
                 data-testid="study-cloze-field"
                 @click="focusClozeInput"
               >
-                <div
-                  class="study-spelling-slots"
-                  data-testid="study-cloze-slots"
-                  aria-hidden="true"
-                >
+                <div class="slots" data-testid="study-cloze-slots" aria-hidden="true">
                   <span
                     v-for="(letter, index) in clozeSlots"
                     :key="index"
@@ -1092,6 +1397,10 @@ onBeforeUnmount(() => {
                       'study-spelling-slot--filled': Boolean(letter),
                       'study-spelling-slot--hint': index === 0 && !letter,
                       'study-spelling-slot--caret': index === clozeCaretIndex,
+                      'study-spelling-slot--wrong':
+                        clozeChecked &&
+                        !selectedCorrect &&
+                        letterMismatch(letter, index, clozeAnswer),
                     }"
                   >
                     {{ letter || (index === 0 ? clozeAnswer.slice(0, 1) : '') }}
@@ -1101,7 +1410,7 @@ onBeforeUnmount(() => {
                   ref="clozeInputRef"
                   :value="clozeInput"
                   type="text"
-                  class="study-spelling-capture"
+                  class="slots__capture"
                   :disabled="clozeChecked"
                   placeholder="在这里填入句子里缺的词"
                   aria-label="填入句子里缺的词"
@@ -1127,24 +1436,20 @@ onBeforeUnmount(() => {
 
           <section
             v-else-if="currentMode === 'SPELLING'"
-            class="study-prompt"
+            class="prompt"
             data-testid="study-spelling"
           >
-            <p class="study-prompt__label">根据中文释义和首字母拼写单词</p>
-            <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
-            <p class="study-prompt__hint" data-testid="study-spelling-hint">{{ spellingHint }}</p>
-            <form class="study-spelling-form" @submit.prevent="checkSpelling">
+            <p class="prompt__label">根据中文释义和首字母拼写单词</p>
+            <p class="prompt__gloss">{{ currentItem.meaningCn }}</p>
+            <p class="prompt__hint" data-testid="study-spelling-hint">{{ spellingHint }}</p>
+            <form class="answer-line study-spelling-form" @submit.prevent="checkSpelling">
               <div
-                class="study-spelling-field"
-                :class="{ 'study-spelling-field--checked': spellingChecked }"
+                class="answer-line__field"
+                :class="{ 'answer-line__field--checked': spellingChecked }"
                 data-testid="study-spelling-field"
                 @click="focusSpellingInput"
               >
-                <div
-                  class="study-spelling-slots"
-                  data-testid="study-spelling-slots"
-                  aria-hidden="true"
-                >
+                <div class="slots" data-testid="study-spelling-slots" aria-hidden="true">
                   <span
                     v-for="(letter, index) in spellingSlots"
                     :key="index"
@@ -1153,6 +1458,10 @@ onBeforeUnmount(() => {
                       'study-spelling-slot--filled': Boolean(letter),
                       'study-spelling-slot--hint': index === 0 && !letter,
                       'study-spelling-slot--caret': index === spellingCaretIndex,
+                      'study-spelling-slot--wrong':
+                        spellingChecked &&
+                        !selectedCorrect &&
+                        letterMismatch(letter, index, currentItem.word),
                     }"
                   >
                     {{ letter || (index === 0 ? currentItem.word.slice(0, 1) : '') }}
@@ -1162,7 +1471,7 @@ onBeforeUnmount(() => {
                   ref="spellingInputRef"
                   :value="spellingInput"
                   type="text"
-                  class="study-spelling-capture"
+                  class="slots__capture"
                   :disabled="spellingChecked"
                   placeholder="在这里输入整个单词"
                   aria-label="输入完整单词"
@@ -1186,90 +1495,91 @@ onBeforeUnmount(() => {
             </form>
           </section>
 
-          <section v-else class="study-prompt" data-testid="study-flashcard">
-            <p class="study-prompt__label">先回忆，再翻面查看</p>
-            <div class="study-card__word-row">
-              <p class="study-card__word" data-testid="study-word">{{ currentItem.word }}</p>
-              <button
-                type="button"
-                class="study-speak study-speak--icon"
-                aria-label="播放单词发音"
-                data-testid="study-speak"
-                @click="playAudio"
-              >
-                <span aria-hidden="true">🔊</span>
-              </button>
-            </div>
-            <p v-if="currentItem.phoneticUs || currentItem.phoneticUk" class="study-card__phonetic">
-              {{ currentItem.phoneticUs || currentItem.phoneticUk }}
-            </p>
-            <div v-if="!revealed" class="study-card__actions">
-              <AppButton
-                type="button"
-                class="study-inline-button"
-                data-testid="study-reveal"
-                @click="revealCard"
-              >
+          <section v-else class="prompt prompt--flash" data-testid="study-flashcard">
+            <p v-if="!revealed" class="prompt__label">先回忆，再翻面查看</p>
+            <div v-if="!revealed" class="prompt__center">
+              <AppButton type="button" data-testid="study-reveal" @click="revealCard">
                 翻面查看释义
               </AppButton>
             </div>
-            <div v-else class="study-flashcard-back" data-testid="study-flashcard-back">
-              <p class="study-prompt__meaning">{{ currentItem.meaningCn }}</p>
-              <p v-if="currentItem.meaningEn" class="study-card__sub">
-                {{ currentItem.meaningEn }}
+            <div v-else class="flash" data-testid="study-flashcard-back">
+              <p class="flash__meaning">{{ currentItem.meaningCn }}</p>
+              <p v-if="currentItem.meaningEn" class="flash__en">{{ currentItem.meaningEn }}</p>
+              <p v-if="currentItem.collocation" class="flash__collocation">
+                搭配 · {{ currentItem.collocation }}
               </p>
-              <p v-if="currentItem.collocation" class="study-card__collocation">
-                搭配：{{ currentItem.collocation }}
-              </p>
-              <p v-if="currentItem.exampleSentence" class="study-card__example">
-                {{ currentItem.exampleSentence }}
-              </p>
-              <p v-if="currentItem.exampleTranslation" class="study-card__example-cn">
-                {{ currentItem.exampleTranslation }}
-              </p>
+              <div v-if="currentItem.exampleSentence" class="example">
+                <p class="example__en">{{ currentItem.exampleSentence }}</p>
+                <p v-if="currentItem.exampleTranslation" class="example__cn">
+                  {{ currentItem.exampleTranslation }}
+                </p>
+              </div>
             </div>
           </section>
 
+          <!-- 反馈：答对只留一条轻状态 + 例句；答错把正确答案分层摆出来，不用整块红底压过来。 -->
           <div
             v-if="hasAnswered && currentMode !== 'FLASHCARD'"
-            class="study-feedback"
-            :class="{
-              'study-feedback--correct': selectedCorrect,
-              'study-feedback--wrong': !selectedCorrect,
-            }"
+            class="result"
+            :class="selectedCorrect ? 'result--ok' : 'result--no'"
             data-testid="study-feedback"
           >
-            <p class="study-feedback__result">{{ selectedCorrect ? '答对了' : '答错了' }}</p>
-            <p v-if="!selectedCorrect" class="study-feedback__retry" data-testid="study-retry-hint">
+            <p class="result__status">
+              <span class="result__dot" aria-hidden="true"></span>
+              {{ selectedCorrect ? '答对了' : '答错了' }}
+            </p>
+            <p v-if="!selectedCorrect" class="result__note" data-testid="study-retry-hint">
               这个词稍后会换一种题型再考一次
             </p>
-            <p class="study-feedback__meaning">
-              {{ currentItem.word }} · {{ currentItem.meaningCn }}
+
+            <div v-if="!selectedCorrect" class="result__answer">
+              <p class="result__word">{{ currentItem.word }}</p>
+              <p v-if="currentItem.phoneticUk || currentItem.phoneticUs" class="result__phonetic">
+                {{ currentItem.phoneticUs || currentItem.phoneticUk }}
+              </p>
+              <p v-if="currentItem.partOfSpeech" class="result__pos">
+                {{ currentItem.partOfSpeech }}
+              </p>
+            </div>
+            <p v-if="showFeedbackMeaning" class="result__meaning">{{ currentItem.meaningCn }}</p>
+
+            <div v-if="currentItem.exampleSentence" class="example">
+              <p class="example__en">{{ currentItem.exampleSentence }}</p>
+              <p v-if="currentItem.exampleTranslation" class="example__cn">
+                {{ currentItem.exampleTranslation }}
+              </p>
+            </div>
+
+            <div class="result__actions">
               <button
+                v-if="!selectedCorrect"
                 type="button"
-                class="study-speak study-speak--icon"
+                class="ghost-button"
                 aria-label="播放单词发音"
                 data-testid="study-feedback-speak"
                 @click="playAudio"
               >
-                <span aria-hidden="true">🔊</span>
+                <span aria-hidden="true">🔊</span> 播放发音
               </button>
-            </p>
-            <p v-if="currentItem.exampleSentence" class="study-feedback__example">
-              {{ currentItem.exampleSentence }}
-            </p>
-            <p v-if="currentItem.exampleTranslation" class="study-feedback__example-cn">
-              {{ currentItem.exampleTranslation }}
-            </p>
+              <button
+                type="button"
+                class="ghost-button"
+                data-testid="study-open-detail"
+                @click="openDetail"
+              >
+                查看详细释义
+              </button>
+            </div>
+
             <div
               v-if="showCollectPrompt"
-              class="study-collect"
+              class="collect"
               role="group"
               aria-label="是否加入生词本"
               data-testid="study-collect-prompt"
             >
-              <p class="study-collect__text">这个词要加入生词本吗？</p>
-              <div class="study-collect__actions">
+              <p class="collect__text">这个词要加入生词本吗？</p>
+              <div class="collect__actions">
                 <AppButton
                   type="button"
                   class="study-inline-button"
@@ -1281,7 +1591,7 @@ onBeforeUnmount(() => {
                 </AppButton>
                 <button
                   type="button"
-                  class="study-collect__skip"
+                  class="ghost-button"
                   data-testid="study-collect-decline"
                   @click="declineCollect"
                 >
@@ -1291,14 +1601,25 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="hasAnswered" class="study-actions" data-testid="study-actions">
+          <div v-if="hasAnswered" class="card-next" data-testid="study-actions">
+            <!-- 单词卡自己不知道学员记没记住：给两个出口，别一律按「记得」记账。 -->
+            <button
+              v-if="currentMode === 'FLASHCARD'"
+              type="button"
+              class="ghost-button card-next__forgot"
+              :disabled="isSubmitting"
+              data-testid="study-flash-forgot"
+              @click="advanceFlash(false)"
+            >
+              没记住
+            </button>
             <AppButton
               type="button"
-              class="study-next-button"
+              class="next-button"
               :loading="isSubmitting"
               :disabled="isSubmitting"
               data-testid="study-next"
-              @click="advance"
+              @click="currentMode === 'FLASHCARD' ? advanceFlash(true) : advance()"
             >
               {{ nextButtonLabel }}
             </AppButton>
@@ -1316,28 +1637,44 @@ onBeforeUnmount(() => {
       </template>
     </section>
 
+    <!-- 统计只留一行数字；话题掌握条默认收起，不跟卡片抢首屏。 -->
     <section class="study-stats" aria-label="学习统计" data-testid="vocab-stats">
       <div class="study-stat-grid">
         <article class="study-stat">
-          <p class="study-stat__label">已学</p>
-          <p class="study-stat__value" data-testid="stat-learned">{{ stats.learned }}</p>
+          <span class="study-stat__label">已学</span>
+          <span class="study-stat__value" data-testid="stat-learned">{{ stats.learned }}</span>
         </article>
         <article class="study-stat">
-          <p class="study-stat__label">已掌握</p>
-          <p class="study-stat__value" data-testid="stat-mastered">{{ stats.mastered }}</p>
+          <span class="study-stat__label">已掌握</span>
+          <span class="study-stat__value" data-testid="stat-mastered">{{ stats.mastered }}</span>
         </article>
         <article class="study-stat">
-          <p class="study-stat__label">今日到期</p>
-          <p class="study-stat__value" data-testid="stat-due">{{ stats.dueToday }}</p>
+          <span class="study-stat__label">今日到期</span>
+          <span class="study-stat__value" data-testid="stat-due">{{ stats.dueToday }}</span>
         </article>
         <article class="study-stat">
-          <p class="study-stat__label">连续天数</p>
-          <p class="study-stat__value" data-testid="stat-streak">{{ stats.streakDays }}</p>
+          <span class="study-stat__label">连续天数</span>
+          <span class="study-stat__value" data-testid="stat-streak">{{ stats.streakDays }}</span>
         </article>
       </div>
 
-      <div v-if="!isReviewMode" class="study-panel" data-testid="stats-topic-bars">
-        <h2 class="study-panel__title">话题掌握情况</h2>
+      <div
+        v-if="!isReviewMode"
+        class="study-panel"
+        :class="{ 'study-panel--open': topicOpen }"
+        data-testid="stats-topic-bars"
+      >
+        <button
+          type="button"
+          class="study-panel__toggle"
+          :aria-expanded="topicOpen ? 'true' : 'false'"
+          @click="topicOpen = !topicOpen"
+        >
+          <span class="study-panel__title">话题掌握情况</span>
+          <span class="study-panel__chevron" aria-hidden="true">{{
+            topicOpen ? '收起' : '展开'
+          }}</span>
+        </button>
         <ul class="topic-bars">
           <li v-for="topic in stats.byTopic" :key="topic.topic" class="topic-bars__item">
             <span class="topic-bars__label">{{ topic.label }}</span>
@@ -1349,6 +1686,16 @@ onBeforeUnmount(() => {
         </ul>
       </div>
     </section>
+
+    <WordDetailDrawer
+      v-if="detailOpen && currentItem"
+      :detail="currentItem"
+      :favorited="currentFavorited"
+      :busy="favoriteBusy"
+      @close="detailOpen = false"
+      @speak="onDetailSpeak"
+      @favorite="toggleFavorite"
+    />
 
     <div
       v-if="settingsOpen"
@@ -1426,12 +1773,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 学习页：内容居中但不满屏，纵向按「标题 → 进度 → 卡片」三段排。 */
 .study-page {
   display: grid;
-  gap: var(--space-5);
-  width: min(100%, 60rem);
+  gap: var(--space-3);
+  width: min(100%, 66rem);
   margin: 0 auto;
-  padding: clamp(1rem, 4vw, 2.5rem);
+  padding: clamp(0.8rem, 1.8vw, 1.35rem) clamp(1rem, 3vw, 2rem) var(--space-6);
 }
 
 .study-header {
@@ -1441,44 +1789,37 @@ onBeforeUnmount(() => {
   justify-content: space-between;
 }
 
-.study-header__actions {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  flex-wrap: wrap;
-}
-
 .study-header__hint {
   margin: 0.35rem 0 0;
   color: var(--color-text-muted);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
 }
 
-.study-header__link--accent {
-  color: #fff;
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
-  border-color: transparent;
-}
-
-.study-header__link--accent:hover {
-  color: #fff;
-  background: linear-gradient(135deg, #2f6fed, #4f46e5);
-  border-color: transparent;
+.study-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 
 .study-header__link,
 .study-header__button {
   display: inline-flex;
   align-items: center;
-  padding: 0.45rem 0.9rem;
+  padding: 0.4rem 0.85rem;
   color: var(--color-text-muted);
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: 999px;
-  font-size: 0.86rem;
+  font-family: inherit;
+  font-size: 0.85rem;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .study-header__link:hover,
@@ -1488,48 +1829,178 @@ onBeforeUnmount(() => {
   border-color: var(--color-primary);
 }
 
-.study-progress-card {
+.study-header__link--primary {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+}
+
+/* 手机竖屏：五个入口收一档宽度，避免「设置」被挤到第二行孤零零一个。 */
+@media (max-width: 430px) {
+  .study-header__actions {
+    gap: 0.35rem;
+  }
+
+  .study-header__link,
+  .study-header__button {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.78rem;
+  }
+}
+
+/* 顶部进度：一张卡里放「词书 + 管理」+ 两条进度，窄屏两行、宽屏并排。 */
+.study-progress {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  gap: 0.45rem;
+  padding: 0.6rem var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
-.study-progress-card__row {
+.study-progress__head {
   display: flex;
-  justify-content: space-between;
-  color: var(--color-text-muted);
-  font-size: 0.92rem;
+  flex-wrap: wrap;
+  gap: 0.4rem var(--space-2);
+  align-items: center;
+  font-size: 0.85rem;
   font-weight: 600;
 }
 
-.study-progress-card__hint {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.82rem;
+.study-progress__book-wrap {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.study-progress-bar {
+.study-progress__book-label {
+  flex: 0 0 auto;
+  color: var(--color-text-subtle);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.study-progress__book {
+  color: var(--color-text);
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「更换」词书：一个小圆角链接，点进词书选择页，不再弹管理弹窗。 */
+.study-progress__book-link {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.55rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.study-progress__book-link:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.study-progress__stage,
+.study-progress__order {
+  flex: 0 0 auto;
+  padding: 0.05rem 0.5rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.study-progress__percent {
+  margin-left: auto;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.study-progress__lines {
+  display: grid;
+  gap: 0.4rem var(--space-5);
+}
+
+.study-progress__line {
+  display: grid;
+  grid-template-columns: 4rem minmax(3rem, 1fr) 4.4rem;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+/* 宽屏两条进度并排，省下一整行高度。 */
+@media (min-width: 1000px) {
+  .study-progress__lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .study-progress__line:only-child {
+    grid-column: 1 / -1;
+    max-width: 32rem;
+  }
+}
+
+.study-progress__label {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 进度条加粗一档，0/N 时也要看得见轨道。 */
+.study-progress__track {
   height: 0.5rem;
   overflow: hidden;
-  background: var(--color-surface-muted);
+  background: color-mix(in srgb, var(--color-border-strong) 55%, transparent);
   border-radius: 999px;
 }
 
-.study-progress-bar__fill {
+.study-progress__fill {
   display: block;
   height: 100%;
   background: var(--color-primary);
   border-radius: 999px;
+  transition: width 0.28s ease;
+}
+
+.study-progress__fill--review {
+  background: #0f766e;
+}
+
+.study-progress__value {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.study-progress__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
+}
+
+/* 入口提示（已掌握待复习 / 错词待强化）比任务来源弱一级。 */
+.study-progress__hint--soft {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
 }
 
 .study-stage {
   display: grid;
-  gap: var(--space-4);
-  align-content: start;
-  place-items: center;
+  gap: var(--space-3);
+  justify-items: center;
 }
 
 .study-state {
@@ -1541,8 +2012,8 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-md);
+  box-shadow: 0 0.75rem 2rem rgba(15, 23, 42, 0.06);
   text-align: center;
 }
 
@@ -1554,7 +2025,7 @@ onBeforeUnmount(() => {
 .study-state__title {
   margin: 0;
   color: var(--color-success);
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 
@@ -1574,13 +2045,13 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.65rem 1.3rem;
+  padding: 0.6rem 1.25rem;
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   font-family: inherit;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -1596,207 +2067,297 @@ onBeforeUnmount(() => {
   border-color: var(--color-primary);
 }
 
+/* 学习卡片：按题型给不同宽度——选择类更宽好读，拼写/单词卡收紧居中。 */
 .study-card {
   display: grid;
-  gap: var(--space-4);
-  width: min(100%, 40rem);
-  padding: clamp(1.25rem, 4vw, 2.25rem);
+  gap: 0.75rem;
+  width: min(100%, 45rem);
+  padding: clamp(0.85rem, 1.6vw, 1.25rem) clamp(1rem, 2vw, 1.5rem);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-md);
+  box-shadow: 0 0.75rem 2rem rgba(15, 23, 42, 0.06);
 }
 
-.study-card__meta {
+.study-card--meaning_choice,
+.study-card--listen_choice {
+  width: min(100%, 49rem);
+}
+
+.study-card--spelling,
+.study-card--cloze {
+  width: min(100%, 44rem);
+}
+
+.study-card--flashcard {
+  width: min(100%, 40rem);
+}
+
+.card-bar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.study-card__badge {
-  padding: 0.15rem 0.55rem;
+.card-bar__mode {
   color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 700;
 }
 
-.study-card__badge--soft {
-  color: var(--color-text-muted);
-  background: var(--color-surface-muted);
-}
-
-/* 答错后重新出现的重练卡标记。 */
-.study-card__badge--retry {
+.card-bar__retry {
+  padding: 0.05rem 0.45rem;
   color: var(--color-warning);
   background: var(--color-warning-soft);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
-.study-card__counter {
-  margin-left: auto;
+.card-bar__tag {
+  color: var(--color-text-subtle);
+  font-size: 0.75rem;
+}
+
+.card-bar__spacer {
+  flex: 1;
+}
+
+.card-bar__counter {
+  color: var(--color-text-subtle);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-bar__favorite {
+  position: relative;
+  display: inline-flex;
+}
+
+.favorite-button {
+  display: inline-flex;
+  gap: 0.2rem;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.favorite-button:hover:not(:disabled) {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.favorite-button--on {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.favorite-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.card-notice {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+/* 单词主体：英文单词最大，音标与口音排在下一层。 */
+.word-face {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 3.5rem;
+  animation: fade-in 0.16s ease-out;
+}
+
+.word-face__line {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.word-face__word {
+  margin: 0;
+  font-size: clamp(1.7rem, 3.2vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.word-face__speak {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border: none;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.word-face__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.accent-button {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.1rem 0.35rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.accent-button:hover {
+  color: var(--color-primary);
+}
+
+.accent-button__tag {
+  padding: 0.02rem 0.3rem;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.accent-button__ipa {
+  font-variant-numeric: tabular-nums;
+}
+
+.word-face__pos {
+  color: var(--color-text-subtle);
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
+/* 答题区：按题型各自排版，不再所有题型共用一套居中大卡。 */
+.prompt {
+  display: grid;
+  gap: 0.6rem;
+  animation: fade-in 0.16s ease-out;
+}
+
+.prompt--lead,
+.prompt--flash {
+  justify-items: center;
+  text-align: center;
+}
+
+.prompt__label {
+  margin: 0;
   color: var(--color-text-subtle);
   font-size: 0.82rem;
   font-weight: 600;
 }
 
-.study-card__favorite-slot {
-  position: relative;
-  display: inline-flex;
-}
-
-.study-card__favorite {
-  display: inline-flex;
-  gap: 0.25rem;
-  align-items: center;
-  padding: 0.3rem 0.75rem;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font-size: 0.8rem;
+.prompt__lead {
+  margin: 0;
+  font-size: clamp(1.4rem, 2.6vw, 1.85rem);
   font-weight: 700;
-  cursor: pointer;
+  line-height: 1.4;
 }
 
-.study-card__favorite:hover:not(:disabled) {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.study-card__favorite--on {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.study-card__favorite:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.study-card__favorite-notice {
-  margin: 0.5rem 0 0;
-  color: var(--color-success);
-  font-size: 0.84rem;
-  font-weight: 600;
-}
-
-.study-collect {
-  display: grid;
-  gap: 0.6rem;
-  justify-items: center;
-  width: 100%;
-  margin-top: 0.75rem;
-  padding: 0.85rem 1rem;
-  background: var(--color-primary-soft);
-  border-radius: var(--radius-md);
-}
-
-.study-collect__text {
+.prompt__gloss {
   margin: 0;
   color: var(--color-text);
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 600;
 }
 
-.study-collect__actions {
+.prompt__center {
   display: flex;
-  gap: 0.6rem;
-  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) 0;
 }
 
-.study-collect__skip {
-  padding: 0.45rem 0.9rem;
-  color: var(--color-text-muted);
-  background: transparent;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.study-prompt {
-  display: grid;
-  gap: var(--space-3);
-  justify-items: center;
-  text-align: center;
-}
-
-.study-prompt__label {
+.prompt__sentence {
   margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.86rem;
-  font-weight: 600;
-}
-
-.study-prompt__meaning {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.study-prompt__hint {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-/* 语境填词：把例句里的目标词挖空，答完把正确形式填回去并标色。 */
-.study-cloze-sentence {
-  margin: 0;
-  padding: 0.85rem 1rem;
+  padding: 0.7rem 0.95rem;
   color: var(--color-text);
   background: var(--color-surface-muted);
   border-radius: var(--radius-sm);
   font-size: 1.02rem;
-  line-height: 1.8;
+  line-height: 1.7;
 }
 
-.study-cloze-blank {
+.prompt__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+}
+
+.cloze-blank {
   display: inline-block;
-  min-width: 3.5rem;
-  padding: 0 0.35rem;
+  min-width: 3.2rem;
+  padding: 0 0.3rem;
   color: var(--color-primary);
   border-bottom: 2px solid var(--color-primary);
   font-weight: 700;
   text-align: center;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
 }
 
-.study-cloze-blank--correct {
+.cloze-blank--correct {
   color: var(--color-success);
   border-bottom-color: var(--color-success);
 }
 
-.study-cloze-blank--wrong {
+.cloze-blank--wrong {
   color: var(--color-danger);
   border-bottom-color: var(--color-danger);
 }
 
-.study-options {
+/* 选项：桌面两列、手机一列，间距一致。 */
+.options {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
   width: 100%;
-  margin-top: var(--space-2);
 }
 
 .study-option {
-  width: 100%;
   padding: 0.85rem 1rem;
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  font-family: inherit;
   font-size: 1.05rem;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .study-option:hover:not(:disabled) {
@@ -1826,136 +2387,131 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
-.study-speak {
+.listen-button {
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
-  padding: 0.75rem 1.4rem;
+  justify-self: start;
+  padding: 0.55rem 1.1rem;
   color: var(--color-primary);
   background: var(--color-primary-soft);
-  border: 1px solid var(--color-primary);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
   border-radius: 999px;
-  font-size: 1rem;
+  font-family: inherit;
+  font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
-.study-speak:hover {
+.listen-button:hover {
   background: var(--color-surface-muted);
 }
 
-/* 单词旁边的小喇叭：只放图标，别再摆一排大按钮抢「记住了」的位置。 */
-.study-speak--icon {
-  padding: 0.25rem;
-  font-size: 1.15rem;
-  line-height: 1;
-  background: transparent;
-  border-color: transparent;
-  border-radius: 999px;
-  vertical-align: middle;
-}
-
-button.study-speak--icon {
-  display: inline-flex;
-  min-width: 2rem;
-  min-height: 2rem;
-  justify-content: center;
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: transparent;
-}
-
-.study-card__word-row {
+.audio-warn {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  justify-content: center;
-}
-
-.study-audio-fallback {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: center;
-  padding: 0.5rem 0.9rem;
-  color: var(--color-danger);
-  background: var(--color-danger-soft);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
   border-radius: var(--radius-sm);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 
-.study-audio-fallback__text {
+.audio-warn__text {
   margin: 0;
 }
 
-.study-spelling-form {
-  display: flex;
-  gap: var(--space-2);
+/* 拼写 / 语境填词的字母格子：格子在上、检查按钮在下，别挤成一行。 */
+.answer-line {
+  display: grid;
+  gap: 0.6rem;
   width: 100%;
-  align-items: center;
+  justify-items: start;
 }
 
-.study-spelling-field {
+.answer-line__field {
   position: relative;
-  flex: 1;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
-  padding: 0.35rem 0.5rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
+  padding: 0.1rem;
   border-radius: var(--radius-sm);
   cursor: text;
 }
 
-.study-spelling-field:focus-within {
-  border-color: var(--color-primary);
+.answer-line__field:focus-within {
   box-shadow: 0 0 0 3px var(--color-primary-soft);
 }
 
-.study-spelling-field--checked {
-  background: var(--color-surface-muted);
-  border-color: var(--color-primary);
-}
-
-.study-spelling-slots {
+.slots {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
   align-items: center;
-  justify-content: flex-start;
-  padding: 0.2rem 0 0.2rem 0.15rem;
+}
+
+/* 窄屏字母格按可用宽度等比缩小，长词不会只剩一个格子孤零零换行。 */
+@media (max-width: 560px) {
+  .slots {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+  }
+
+  .study-spelling-slot {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    height: 2.2rem;
+    font-size: 0.95rem;
+  }
 }
 
 .study-spelling-slot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.9rem;
-  height: 2.3rem;
+  width: 2rem;
+  height: 2.5rem;
   color: var(--color-text);
-  background: var(--color-surface-muted);
-  border-bottom: 2px solid var(--color-border-strong);
-  border-radius: var(--radius-xs, 4px);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
   font-size: 1.15rem;
-  font-weight: 700;
+  font-weight: 600;
   text-transform: lowercase;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .study-spelling-slot--filled {
-  background: var(--color-primary-soft);
-  border-bottom-color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
 }
 
 .study-spelling-slot--hint {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
+  color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
 }
 
 .study-spelling-slot--caret {
-  border-bottom-color: var(--color-primary);
-  box-shadow: inset 0 -2px 0 var(--color-primary);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
 }
 
-.study-spelling-capture {
+/* 答错后逐个字母标出填错的位置：浅红底 + 红色下划线，比只变红字清楚。 */
+.study-spelling-slot--wrong {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 18%, #fff);
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
+  border-bottom: 3px solid var(--color-danger);
+  font-weight: 700;
+}
+
+.slots__capture {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1969,196 +2525,319 @@ button.study-speak--icon {
   font-size: 1rem;
 }
 
-.study-spelling-capture::placeholder {
+.slots__capture::placeholder {
   color: transparent;
 }
 
 .study-inline-button {
   width: auto;
-  padding: 0.6rem 1.2rem;
+  padding: 0.55rem 1.15rem;
   white-space: nowrap;
 }
 
-.study-card__word {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 2.8rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.study-card__phonetic {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: 1rem;
-}
-
-.study-card__sub {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.94rem;
-}
-
-.study-card__collocation {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.study-card__example {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.6;
-}
-
-.study-card__example-cn {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  line-height: 1.6;
-}
-
-.study-card__actions {
-  display: grid;
-  justify-items: center;
-  margin-top: var(--space-2);
-}
-
-.study-flashcard-back {
+/* 单词卡翻面。 */
+.flash {
   display: grid;
   gap: var(--space-2);
   width: 100%;
   padding: var(--space-4);
   background: var(--color-surface-muted);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.study-feedback {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   text-align: left;
+  animation: fade-in 0.16s ease-out;
 }
 
-.study-feedback--correct {
-  background: var(--color-success-soft);
-  border-color: var(--color-success-border);
-}
-
-.study-feedback--wrong {
-  background: var(--color-danger-soft);
-  border-color: var(--color-danger-border);
-}
-
-.study-feedback__result {
+.flash__meaning {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   font-weight: 700;
 }
 
-.study-feedback--correct .study-feedback__result {
+.flash__en {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.flash__collocation {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.example {
+  display: grid;
+  gap: 0.15rem;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border);
+}
+
+.example__en {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.example__cn {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+/* 反馈：只用一条左侧色条和一行状态，不再整块铺色。 */
+.result {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.55rem 0 0 var(--space-4);
+  border-left: 3px solid var(--color-border-strong);
+  animation: fade-in 0.16s ease-out;
+}
+
+.result--ok {
+  border-left-color: var(--color-success);
+}
+
+.result--no {
+  border-left-color: var(--color-danger);
+}
+
+.result__status {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.result--ok .result__status {
   color: var(--color-success);
 }
 
-.study-feedback--wrong .study-feedback__result {
+.result--no .result__status {
   color: var(--color-danger);
 }
 
-/* 答错后的提醒：这个词稍后会换题型再考一次，让学员知道还没过关。 */
-.study-feedback__retry {
+.result__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  background: currentcolor;
+  border-radius: 999px;
+}
+
+.result__note {
   margin: 0;
   color: var(--color-warning);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.result__answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.55rem;
+  align-items: baseline;
+}
+
+/* 正确答案明显压过释义与例句：整张卡里字号最大的一行。 */
+.result__word {
+  margin: 0;
+  font-size: clamp(1.7rem, 3.2vw, 2.05rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.result__phonetic {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.85rem;
+}
+
+.result__pos {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.result__meaning {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.result__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ghost-button {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.35rem 0.75rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.ghost-button:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.collect {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-sm);
+}
+
+.collect__text {
+  margin: 0;
+  color: var(--color-text);
   font-size: 0.85rem;
   font-weight: 600;
 }
 
-.study-feedback__meaning {
-  margin: 0;
-  font-weight: 600;
+.collect__actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
 }
 
-.study-feedback__example {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.6;
+/* 下一题：单一主操作，限宽居中，不再通栏。 */
+.card-next {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: center;
+  padding-top: var(--space-1);
 }
 
-.study-feedback__example-cn {
-  margin: 0;
+/* 单词卡的「没记住」：比主按钮轻，但必须一眼看到。 */
+.card-next__forgot {
+  padding: 0.55rem 1.2rem;
   color: var(--color-text-muted);
-  font-size: 0.88rem;
-  line-height: 1.6;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
 }
 
-.study-actions {
-  display: grid;
-}
-
-/* 一个按钮走到底：答完就点它进下一张。 */
-.study-next-button {
-  width: 100%;
-  min-height: 2.9rem;
-  font-size: 1rem;
+.next-button {
+  min-width: 11rem;
+  width: auto;
+  padding: 0.6rem 2.2rem;
+  font-size: 0.95rem;
   font-weight: 700;
 }
 
 .study-action-error {
-  width: min(100%, 40rem);
+  width: min(100%, 44rem);
 }
 
+/* 统计：一行四个数字，不铺卡片、不占高度。 */
 .study-stats {
   display: grid;
-  gap: var(--space-4);
+  gap: 0.5rem;
 }
 
 .study-stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-2);
+  padding: 0.55rem var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
 }
 
 .study-stat {
-  padding: var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  text-align: center;
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  justify-content: center;
 }
 
 .study-stat__label {
   margin: 0;
   color: var(--color-text-subtle);
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .study-stat__value {
-  margin: 0.35rem 0 0;
-  color: var(--color-primary);
-  font-size: 1.6rem;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .study-panel {
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  gap: 0.45rem;
+  padding: 0.4rem var(--space-4) 0.6rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
+}
+
+.study-panel__toggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.1rem 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: none;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .study-panel__title {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.8rem;
+}
+
+.study-panel__chevron {
+  color: var(--color-text-subtle);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+/* 收起时不渲染高度，展开才把话题条推出来。 */
+.study-panel:not(.study-panel--open) .topic-bars {
+  display: none;
 }
 
 .topic-bars {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2166,10 +2845,10 @@ button.study-speak--icon {
 
 .topic-bars__item {
   display: grid;
-  grid-template-columns: 4rem 1fr 4rem;
-  gap: var(--space-2);
+  grid-template-columns: 3.6rem 1fr 3.6rem;
+  gap: 0.4rem;
   align-items: center;
-  font-size: 0.85rem;
+  font-size: 0.76rem;
 }
 
 .topic-bars__label {
@@ -2178,7 +2857,7 @@ button.study-speak--icon {
 }
 
 .topic-bars__track {
-  height: 0.5rem;
+  height: 0.35rem;
   overflow: hidden;
   background: var(--color-surface-muted);
   border-radius: 999px;
@@ -2236,7 +2915,7 @@ button.study-speak--icon {
 }
 
 .study-field__hint {
-  color: var(--color-text-subtle, var(--color-text-muted));
+  color: var(--color-text-subtle);
   font-size: 0.8rem;
   font-weight: 500;
 }
@@ -2247,13 +2926,89 @@ button.study-speak--icon {
   gap: var(--space-3);
 }
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-face,
+  .prompt,
+  .flash,
+  .result,
+  .study-progress__fill {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* 中等屏幕：卡片少留白，进度条更紧凑。 */
+@media (max-width: 900px) {
+  .study-card,
+  .study-card--meaning_choice,
+  .study-card--listen_choice,
+  .study-card--spelling,
+  .study-card--cloze,
+  .study-card--flashcard {
+    width: 100%;
+  }
+
+  .study-progress__line {
+    grid-template-columns: 3.8rem minmax(3rem, 1fr) 4.2rem;
+  }
+}
+
 @media (max-width: 720px) {
-  .study-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .study-page {
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-3) var(--space-6);
   }
 
   .study-header {
     flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .study-header__actions {
+    width: 100%;
+  }
+
+  .options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .study-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .topic-bars {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prompt__sentence {
+    padding: var(--space-3);
+    font-size: 1rem;
+  }
+
+  .study-spelling-slot {
+    width: 1.7rem;
+    height: 2.1rem;
+    font-size: 1rem;
+  }
+
+  .next-button {
+    width: 100%;
+  }
+
+  .word-face__word {
+    font-size: 1.75rem;
   }
 }
 </style>

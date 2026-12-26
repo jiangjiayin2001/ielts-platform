@@ -102,6 +102,7 @@ public interface AdminVocabularyMapper {
             @Param("slug") String slug,
             @Param("name") String name,
             @Param("description") String description,
+            @Param("examType") String examType,
             @Param("level") String level,
             @Param("source") String source,
             @Param("sortOrder") int sortOrder,
@@ -114,13 +115,19 @@ public interface AdminVocabularyMapper {
             @Param("id") String id,
             @Param("name") String name,
             @Param("description") String description,
+            @Param("examType") String examType,
             @Param("level") String level,
             @Param("source") String source,
             @Param("sortOrder") int sortOrder,
             @Param("updatedAt") Instant updatedAt
     );
 
-    /** Learners whose chosen book is being deleted fall back to the default book. */
+    /**
+     * Drops the per-book study plans when the book itself is deleted.
+     *
+     * <p>{@code vocab_settings} 的主键是 {@code (user_id, book_id)}，book_id 不能置 NULL，
+     * 只能整行删除；学习流水（vocab_reviews / vocab_answer_logs）保持不动。
+     */
     int clearBookSelection(@Param("bookId") String bookId);
 
     int deleteBook(@Param("bookId") String bookId);

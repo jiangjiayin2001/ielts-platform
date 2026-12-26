@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  VocabularyEntryState,
   VocabularyFolder,
   VocabularyLibraryItem,
   VocabularySettings,
@@ -9,8 +10,16 @@ import type {
   VocabularyStudyItem,
 } from '../api/types'
 import { ERROR_CODES } from '../constants/errorCodes'
+import { ROUTES } from '../constants/routes'
 import VocabularyView from '../views/VocabularyView.vue'
 import { errorEnvelope, mockResponse, stubFetch, successEnvelope } from './helpers/mockFetch'
+
+/** 学习页只用 router.replace 做「没选词书 → 去词书选择页」，这里接管掉真实路由。 */
+const routerMock = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return { ...actual, useRouter: () => routerMock }
+})
 
 /** 收藏面板里出现的分类。 */
 const FOLDER: VocabularyFolder = { id: 'folder-writing', name: '写作高频', wordCount: 3 }
@@ -116,6 +125,13 @@ function setupFetch(
     settings?: VocabularySettings
     libraryItems?: VocabularyLibraryItem[]
     failQueue?: boolean
+    /** 入口状态：默认 READY（已选词书、有可学任务）。 */
+    entryState?: VocabularyEntryState
+    newDone?: number
+    reviewDone?: number
+    dueReviews?: number
+    /** 队列直接返回业务错误码，用来验证前端兜底（后端 409 时也不能出题）。 */
+    queueErrorCode?: string
   } = {},
 ) {
   const scenario: StudyScenario = {
@@ -147,12 +163,61 @@ function setupFetch(
       if (options.failQueue) {
         return mockResponse({ status: 500, body: errorEnvelope(ERROR_CODES.INTERNAL_ERROR) })
       }
+      if (options.queueErrorCode) {
+        return mockResponse({ status: 409, body: errorEnvelope(options.queueErrorCode) })
+      }
+      const dueCount = options.dueReviews ?? 4
       return mockResponse({
         body: successEnvelope({
-          dueCount: 1,
+          source: dueCount > 0 ? 'MIXED' : 'NEW',
+          dueCount,
           newCount: scenario.items.length,
           dailyNewLimit: scenario.settings.newPerDay,
+          dailyReviewLimit: 200,
+          newDoneToday: options.newDone ?? 2,
+          reviewDoneToday: options.reviewDone ?? 5,
           items: scenario.items,
+        }),
+      })
+    }
+    if (url.includes('/api/v1/vocabulary/entry')) {
+      const state = options.entryState ?? 'READY'
+      if (state === 'NO_BOOK') {
+        return mockResponse({
+          body: successEnvelope({
+            state,
+            selectedBookIds: [],
+            activeBookId: null,
+            activeBookName: null,
+            plan: null,
+            available: null,
+            totals: { totalWords: 0, learned: 0, mastered: 0, dueToday: 0 },
+          }),
+        })
+      }
+      return mockResponse({
+        body: successEnvelope({
+          state,
+          selectedBookIds: [BOOK_ID],
+          activeBookId: BOOK_ID,
+          activeBookName: '雅思核心词 · 精讲 60 词',
+          plan: {
+            newPerDay: scenario.settings.newPerDay,
+            newDone: options.newDone ?? 2,
+            reviewPerDay: 200,
+            reviewDone: options.reviewDone ?? 5,
+            targetRetention: scenario.settings.targetRetention,
+            listenEnabled: true,
+            spellingEnabled: true,
+            studyScope: 'ALL',
+          },
+          available: {
+            newWords: options.entryState === 'ALL_DONE' ? 0 : 9,
+            dueReviews: options.dueReviews ?? 4,
+            mistakes: 7,
+            masteredDue: 0,
+          },
+          totals: { totalWords: 60, learned: 12, mastered: 4, dueToday: 9 },
         }),
       })
     }
@@ -188,46 +253,6 @@ function setupFetch(
         return mockResponse({ body: successEnvelope(scenario.settings) })
       }
       return mockResponse({ body: successEnvelope(scenario.settings) })
-    }
-    if (url.includes('/api/v1/vocabulary/books') && method === 'GET') {
-      return mockResponse({
-        body: successEnvelope({
-          items: [
-            {
-              bookId: BOOK_ID,
-              name: '雅思核心词 · 精讲 60 词',
-              description: null,
-              level: 'B2',
-              wordCount: scenario.items.length,
-              added: true,
-              active: true,
-              newPerDay: 15,
-              targetRetention: 0.9,
-            },
-          ],
-          activeBookId: BOOK_ID,
-        }),
-      })
-    }
-    if (url.includes('/api/v1/vocabulary/books/') && method === 'PUT') {
-      return mockResponse({
-        body: successEnvelope({
-          items: [
-            {
-              bookId: BOOK_ID,
-              name: '雅思核心词 · 精讲 60 词',
-              description: null,
-              level: 'B2',
-              wordCount: scenario.items.length,
-              added: true,
-              active: true,
-              newPerDay: 15,
-              targetRetention: 0.9,
-            },
-          ],
-          activeBookId: BOOK_ID,
-        }),
-      })
     }
     if (url.includes('/api/v1/vocabulary/library')) {
       const items = options.libraryItems ?? [makeLibraryItem()]
@@ -334,6 +359,8 @@ describe('今日学习页 VocabularyView', () => {
   beforeEach(() => {
     window.localStorage.clear()
     FakeAudio.reset()
+    routerMock.replace.mockClear()
+    routerMock.push.mockClear()
     vi.stubGlobal('Audio', FakeAudio)
   })
 
@@ -874,7 +901,7 @@ describe('今日学习页 VocabularyView', () => {
     expect(scenario.settingsBodies).toHaveLength(1)
     expect(scenario.settingsBodies[0]).toEqual({ newPerDay: 20, targetRetention: 0.85 })
     expect(wrapper.findAll('[data-testid="study-settings-dialog"]')).toHaveLength(0)
-    expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain('目标 20')
+    expect(wrapper.get('[data-testid="study-progress-text"]').text()).toContain('2 / 20')
   })
 
   it('每日新词数量是档位选择，选自定义才出现手填框', async () => {
@@ -951,5 +978,170 @@ describe('今日学习页 VocabularyView', () => {
 
     expect(wrapper.get('[data-testid="study-error"]').text()).toContain('服务暂时不可用')
     expect(wrapper.findAll('[data-testid="study-retry"]')).toHaveLength(1)
+  })
+
+  it('顶部同时给出当前词书、今日新词与今日复习两条进度', async () => {
+    stubRandom(0)
+    setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('.study-progress__book').text()).toContain('精讲 60 词')
+    const lines = wrapper.findAll('.study-progress__line')
+    expect(lines).toHaveLength(2)
+    // 新词进度按「今日已学 / 每日目标」，复习进度按「今日已复习 / 今天到期」，互不混算。
+    expect(lines[0].text()).toContain('今日新词')
+    expect(lines[0].text()).toContain('2 / 15')
+    expect(lines[1].text()).toContain('今日复习')
+    expect(lines[1].text()).toContain('5 / 9')
+  })
+
+  it('答错时词形只出现在反馈区的正确答案里，答对才把单词摆到卡片顶部', async () => {
+    stubRandom(0)
+    setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-word"]')).toHaveLength(0)
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="study-word"]')).toHaveLength(0)
+    const feedback = wrapper.get('[data-testid="study-feedback"]')
+    expect(feedback.text()).toContain('benefit')
+    expect(feedback.text()).toContain('/ˈbenɪfɪt/')
+    expect(feedback.text()).toContain('n.')
+
+    await wrapper.get('[data-testid="study-next"]').trigger('click')
+    await flushPromises()
+    // 第二张是同一个词的重练卡（拼写），答对后词形出现在顶部。
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('benefit')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+    expect(wrapper.findAll('[data-testid="study-word"]')).toHaveLength(1)
+  })
+
+  it('反馈区可以打开单词详情抽屉，抽屉里给英/美发音、释义、例句与搭配', async () => {
+    stubRandom(0)
+    setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-choice-d-1"]').trigger('click')
+    await wrapper.get('[data-testid="study-open-detail"]').trigger('click')
+
+    const drawer = wrapper.get('[data-testid="word-detail"]')
+    expect(drawer.text()).toContain('benefit')
+    expect(drawer.get('[data-testid="word-detail-meaning"]').text()).toContain('益处；好处')
+    expect(drawer.get('[data-testid="word-detail-en"]').text()).toContain('an advantage')
+    expect(drawer.get('[data-testid="word-detail-example"]').text()).toContain(
+      'Regular exercise has many benefits.',
+    )
+    expect(drawer.get('[data-testid="word-detail-collocation"]').text()).toContain('bring benefits')
+    expect(wrapper.findAll('[data-testid="word-detail-speak-uk"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="word-detail-speak-us"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="word-detail-close"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="word-detail"]')).toHaveLength(0)
+  })
+
+  it('拼错时逐个字母标出填错的位置', async () => {
+    stubRandom(0.6)
+    setupFetch([makeItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="study-spelling-input"]').setValue('benifit')
+    await wrapper.get('.study-spelling-form').trigger('submit')
+
+    const slots = wrapper
+      .get('[data-testid="study-spelling-slots"]')
+      .findAll('.study-spelling-slot')
+    const wrong = slots.filter((slot) => slot.classes().includes('study-spelling-slot--wrong'))
+    expect(wrong.length).toBeGreaterThan(0)
+    expect(wrong[0].text()).toBe('i')
+  })
+})
+
+describe('学习页的词书入口守卫', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    FakeAudio.reset()
+    routerMock.replace.mockClear()
+    routerMock.push.mockClear()
+    vi.stubGlobal('Audio', FakeAudio)
+  })
+
+  afterEach(() => {
+    window.localStorage.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('情况 A：没选词书时不背单词，直接跳到词书选择页', async () => {
+    const { scenario } = setupFetch([makeItem()], { entryState: 'NO_BOOK' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(routerMock.replace).toHaveBeenCalledWith({
+      path: ROUTES.STUDENT_VOCABULARY_BOOKS,
+      query: { reason: 'no-book' },
+    })
+    // 一张卡都不许出，也不能去拉队列。
+    expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="study-flashcard"]')).toHaveLength(0)
+    expect(scenario.queueRequests).toBe(0)
+  })
+
+  it('情况 B：词书为空时提示该词书暂无单词，并给换书入口', async () => {
+    const { scenario } = setupFetch([], { entryState: 'BOOK_EMPTY' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="study-book-empty"]').text()).toContain('这本词书里还没有单词')
+    expect(wrapper.findAll('[data-testid="study-book-empty-link"]')).toHaveLength(1)
+    expect(scenario.queueRequests).toBe(0)
+  })
+
+  it('情况 C：全部学完时显示学完状态，而不是「明天再来」', async () => {
+    setupFetch([], { entryState: 'ALL_DONE', dueReviews: 0 })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="study-finished"]').text()).toContain('这些词书已经学完了')
+    // 学完给的是复习与换书出口，不再给「再练一轮」。
+    expect(wrapper.get('[data-testid="study-finished-library-link"]').text()).toContain(
+      '再复习一轮',
+    )
+    expect(wrapper.findAll('[data-testid="study-practice-again"]')).toHaveLength(0)
+  })
+
+  it('后端 409 兜底：队列返回词书校验错误时同样跳回词书选择页', async () => {
+    setupFetch([makeItem()], { queueErrorCode: ERROR_CODES.VOCABULARY_BOOK_REQUIRED })
+    mountView()
+    await flushPromises()
+
+    expect(routerMock.replace).toHaveBeenCalledWith({
+      path: ROUTES.STUDENT_VOCABULARY_BOOKS,
+      query: { reason: 'no-book' },
+    })
+  })
+
+  it('队列返回「词书为空」错误码时显示空词书态，不显示英文错误', async () => {
+    setupFetch([makeItem()], { queueErrorCode: ERROR_CODES.VOCABULARY_BOOK_EMPTY })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="study-book-empty"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="study-error"]')).toHaveLength(0)
+  })
+
+  it('情况 E：只有新词没有到期复习时，只学新词并标注任务来源', async () => {
+    stubRandom(0)
+    setupFetch([makeItem()], { dueReviews: 0, newDone: 0, reviewDone: 0 })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const hint = wrapper.get('[data-testid="study-source-hint"]').text()
+    expect(hint).toContain('只学新词')
+    expect(hint).toContain('今日新词 0/15')
+    expect(wrapper.findAll('[data-testid="study-meaning-choice"]')).toHaveLength(1)
   })
 })
