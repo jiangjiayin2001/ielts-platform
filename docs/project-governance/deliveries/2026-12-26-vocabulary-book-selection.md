@@ -63,7 +63,7 @@
 
 - **学员自建词书**：`vocab_books.owner_user_id` 已预留、前端有「自建」徽章，但没有创建/编辑接口。
 - **取消后记住原计划**：取消选择会删计划行，重选回落默认 15/200；若要记住需加 `is_selected` 软删除列。
-- **管理端题库两套前缀**：旧前缀 `/v1/admin/practice/question-sets` 仍在用（题目读写），已在契约标 `deprecated: true`，未合并 DAO。
+- **管理端题库两套前缀**：旧前缀 `/v1/admin/practice/question-sets` 仍在用（题目读写），已在契约标 `deprecated: true`，未合并 DAO。 **已于 2026-12-26 关闭（T84）**：旧前缀整体下线，统一到 `/api/v1/admin/question-sets`，见 `deliveries/2026-12-26-t84-question-set-consolidation.md`。
 - `V34` 单文件约 1MB DML 未拆分；`V18`/`V19` 迁移号缺失是历史空号。
 
 ## 七、复现命令

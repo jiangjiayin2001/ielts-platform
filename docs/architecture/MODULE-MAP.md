@@ -2,7 +2,8 @@
 
 > 状态：有效
 > 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/**`、`apps/web/src/**`、Flyway 迁移、`contracts/openapi/platform.yaml`
-> 最后核对：2026-12-26 · 代码量按文件计数
+> 最后核对：2026-12-26（T84 之后重算）· 代码量按文件计数
+> 重算命令：`Get-ChildItem <pkg> -Recurse -File -Filter *.java | Measure-Object`（前端同法按 `.vue` / `.ts` / `.spec.ts` 计）
 
 ## 1. 服务拓扑（实况）
 
@@ -21,9 +22,9 @@
 
 | 模块 | 包 | 文件数 | 主要职责 | 数据表 | 文档 |
 |---|---|---|---|---|---|
-| admin | `business.admin` | 126 | 学员管理、题库/试卷 CRUD、词书/标签/单词 CRUD、审计导出 | `users`、`user_profiles`、`audit_logs`、`question_sets`、`questions`、`exam_papers`、`vocab_*` | `05-API-CONTRACTS` |
-| vocabulary | `business.vocabulary` | 100 | 词书选择、学习队列、FSRS 复习、收藏/生词本/文件夹、词库、统计与洞察 | `vocab_books`、`vocab_book_words`、`vocab_words`、`vocab_reviews`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_settings`、`vocab_tags`、`vocab_word_tags`（11 张；`vocab_progress` 为 V16 旧表，自 V27 起不写入） | `docs/modules/vocabulary.md` |
-| practice | `business.practice` | 71 | 题库、开练、交卷、判分、历史、错题/强化、机考 | `question_sets`、`questions`、`practice_sessions`、`practice_answers` | `05-API-CONTRACTS` |
+| admin | `business.admin` | 112 | 学员管理、题库/试卷 CRUD、词书/标签/单词 CRUD、审计导出 | `users`、`user_profiles`、`audit_logs`、`question_sets`、`questions`、`exam_papers`、`vocab_*` | `05-API-CONTRACTS` |
+| vocabulary | `business.vocabulary` | 104 | 词书选择、学习队列、FSRS 复习、收藏/生词本/文件夹、词库、统计与洞察 | `vocab_books`、`vocab_book_words`、`vocab_words`、`vocab_reviews`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_settings`、`vocab_tags`、`vocab_word_tags`（11 张；`vocab_progress` 为 V16 旧表，自 V27 起不写入） | `docs/modules/vocabulary.md` |
+| practice | `business.practice` | 70 | 题库、开练、交卷、判分、历史、错题/强化、机考 | `question_sets`、`questions`、`practice_sessions`、`practice_answers` | `05-API-CONTRACTS` |
 | identity | `business.identity` | 47 | 注册/登录/刷新/登出/`/me`、令牌轮换、限流 | `users`、`refresh_tokens`、`user_profiles` | `06-SECURITY` |
 | ops | `business.ops` | 47 | 运营事件查询与导出 | `ops_events` | `05-API-CONTRACTS` |
 | writing | `business.writing` | 30 | 作文提交、规则引擎评分、报告 | `writing_reviews` | `09-ASYNC-AI-WORKFLOWS`（规划） |
@@ -42,16 +43,16 @@
 | 层 | 目录 | 规模 | 说明 |
 |---|---|---|---|
 | 视图 | `views/` | 38 个 `.vue`（含 `views/admin/`） | 学员端 + 管理端 |
-| 组件 | `components/` | 17 个 `.vue` | 通用组件（AppButton、WordDetailDrawer 等） |
-| 请求 | `api/` | 17 个 `.ts` | 与契约一一对应，路径常量集中 |
+| 组件 | `components/` | 33 个 `.vue` | 通用组件（AppButton、WordDetailDrawer 等） |
+| 请求 | `api/` | 16 个 `.ts` | 与契约一一对应，路径常量集中 |
 | 常量 | `constants/` | 路由、错误码、枚举、（历史）模块常量 | 路由唯一源 `constants/routes.ts` |
 | 状态 | `stores/` | Pinia | `auth` 为主 |
 | 测试 | `tests/` | 46 个 `.spec.ts` | Vitest + jsdom + Vue Test Utils |
 
 ## 4. 数据与迁移
 
-- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，V1–V36（`V18`/`V19` 历史空号，不得补）。
-- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V36 词汇为主（V20、V21、V23–V26 为题库/运营/账户/资产）。
+- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，当前最大 **V37**（`V18`/`V19` 历史空号，不得补；下一个可用号 V38）。
+- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V37 词汇为主（V20、V21、V23–V26 为题库/运营/账户/资产）。
 - 表清单与访问边界：`docs/04-DATABASE-DESIGN.md`；`AGENTS.md` §5 的分段表已于 2026-12-26 按实际占用重写。
 
 ## 5. 部署与基础设施

@@ -72,7 +72,7 @@
 ## 7. 前端测试标识（data-testid）
 
 - 格式：`<页面或组件>-<元素>`，全小写 kebab。
-- 词书页固定前缀 `vocabulary-books-`（交付脚本与 E2E 依赖，改名必须同步 `scripts/e2e/vocabulary-books.ps1` 与 `ielts-vocab-ui-polish/scripts/books.mjs`）。
+- 词书页固定前缀 `vocabulary-books-`（交付脚本与 E2E 依赖，改名必须同步 `scripts/e2e/vocabulary-books.ps1` 与仓库外的 `../ielts-vocab-ui-polish/scripts/books.mjs`）。
 - 详情面板内元素用 `<父>-<子>`，例 `vocabulary-book-detail-panel`。
 
 ## 8. 历史例外登记（冻结，不再扩散）

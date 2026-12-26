@@ -17,6 +17,7 @@
    10. 契约中已弃用的 operation（提示，不判错）
    11. 前端 components/ 下未被任何文件引用的组件（需人工确认动态引用）
    12. 后端零引用类（已排除 @RestController/@Configuration/@Mapper 等 Spring 装配类型）
+   13. 构建产物残留（target/classes 里有、src/main/resources 里已没有的资源；反过来的陈旧 class）
 
   输出：ERROR（必须修）/ WARN（应确认）/ INFO（知会）。
   退出码：有 ERROR 为 1，否则 0。
@@ -272,6 +273,72 @@ if (Test-Path $javaMain) {
         }
         if (-not $hit) {
             Add-Finding 'WARN' ("后端疑似零引用类（非 Spring 组件，需人工确认）：" + $j.FullName.Replace($root + '\', ''))
+        }
+    }
+}
+
+# ---------- 13. 构建产物残留 ----------
+# 背景：删除 src/main/resources 下的 mapper XML 后，mvn package（非 clean）不会清理
+# target/classes，旧 XML 会被打进 jar，启动时 MyBatis 解析报 ClassNotFoundException。
+# 这里把「target/classes 有、src 无」的资源直接判 ERROR，把陈旧 class 判 WARN。
+foreach ($mod in (Get-ChildItem (Join-Path $root 'services\java') -Directory -ErrorAction SilentlyContinue)) {
+    $classes = Join-Path $mod.FullName 'target\classes'
+    $res = Join-Path $mod.FullName 'src\main\resources'
+    if (-not (Test-Path $classes)) { continue }
+    $resFiles = @{}
+    if (Test-Path $res) {
+        foreach ($f in (Get-ChildItem $res -Recurse -File)) {
+            $resFiles[$f.FullName.Substring($res.Length).TrimStart('\')] = $true
+        }
+    }
+    foreach ($f in (Get-ChildItem $classes -Recurse -File | Where-Object { $_.Extension -in '.xml', '.sql', '.yaml', '.yml', '.properties', '.json' })) {
+        $rel = $f.FullName.Substring($classes.Length).TrimStart('\')
+        if (-not $resFiles.ContainsKey($rel)) {
+            Add-Finding 'ERROR' ("构建产物残留（资源已从 src/main/resources 删除，仍留在 target/classes，会被打进 jar）：" + $mod.Name + "/target/classes/" + $rel + " —— 请执行 mvnw clean package")
+        }
+    }
+    $javaNames = @{}
+    $srcJava = Join-Path $mod.FullName 'src\main\java'
+    if (Test-Path $srcJava) {
+        foreach ($j in (Get-ChildItem $srcJava -Recurse -File -Filter '*.java')) { $javaNames[$j.BaseName] = $true }
+    }
+    foreach ($c in (Get-ChildItem $classes -Recurse -File -Filter '*.class')) {
+        $name = $c.BaseName
+        if ($name -match '\$') { continue }          # 内部类/匿名类跟随外部类
+        if ($name -in 'module-info', 'package-info') { continue }
+        if (-not $javaNames.ContainsKey($name)) {
+            Add-Finding 'WARN' ("构建产物残留（class 无对应源码，建议 mvnw clean）：" + $mod.Name + "/target/classes/" + $c.FullName.Substring($classes.Length).TrimStart('\'))
+        }
+    }
+}
+
+# ---------- 14. 文档引用的仓库路径是否存在 ----------
+# 只检查「现状类」文档（README / AGENTS / docs 顶层 / architecture / modules / standards）。
+# 历史记录（archive / milestones / adr / backlog / deliverables / AUDIT-*）会合法地提到已删文件，不参与检查。
+$docScope = @(Get-ChildItem (Join-Path $root 'docs') -File -Filter '*.md')
+foreach ($sub in 'architecture', 'modules', 'standards') {
+    $d = Join-Path $root ('docs\' + $sub)
+    if (Test-Path $d) { $docScope += @(Get-ChildItem $d -Recurse -File -Filter '*.md') }
+}
+$docScope += @((Get-Item (Join-Path $root 'README.md')), (Get-Item (Join-Path $root 'AGENTS.md')))
+$docScope = @($docScope | Where-Object { $_ -and $_.Name -notmatch '^(AUDIT-|.*-DELIVERY)' })
+$nameIndex = @{}
+foreach ($f in $tracked) { $nameIndex[[IO.Path]::GetFileName($f)] = $true }
+$pathExt = '\.(md|ts|vue|java|xml|ya?ml|sql|json|ps1|mjs|sh)$'
+foreach ($doc in $docScope) {
+    $rel0 = $doc.FullName.Replace($root + '\', '')
+    $lines = Get-Content $doc.FullName -Encoding UTF8
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        foreach ($m in [regex]::Matches($lines[$i], '`([A-Za-z0-9_\-\./\\]+)`')) {
+            $token = $m.Groups[1].Value
+            if ($token -notmatch $pathExt) { continue }
+            if ($token -notmatch '[/\\]') { continue }            # 只查「看起来是路径」的引用
+            if ($token -match '(xxx|NN-|\{|\*|<)') { continue }    # 跳过占位符
+            $rel = $token.Replace('\', '/')
+            if (Test-Path -LiteralPath (Join-Path $root $rel)) { continue }
+            $base = [IO.Path]::GetFileName($rel)
+            if ($nameIndex.ContainsKey($base)) { continue }
+            Add-Finding 'WARN' ("文档引用了不存在的路径（" + $rel0 + " 第 " + ($i + 1) + " 行）：" + $token)
         }
     }
 }

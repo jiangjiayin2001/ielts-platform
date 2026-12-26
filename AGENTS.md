@@ -121,6 +121,10 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 
 未实际运行的命令，不得写「通过」。
 
+### 6.1 打包前必须 clean
+
+删除或改名 `src/main/resources` 下的任何资源（`mappers/**/*.xml`、`*.sql`、`*.yaml`）后，必须用 `mvnw -o -B -q clean package` 打包，不能用裸 `package`：增量打包不会清理 `target/classes`，已删的 XML 会被打进 jar，运行期 MyBatis 解析时报 `ClassNotFoundException`（2026-12-26 T84 真实事故）。`check-project.ps1` 第 13 项会把这类残留判 ERROR。
+
 ---
 
 ## 7. 每次开发后的自查（十问）
@@ -128,11 +132,11 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 1. 有没有产生重复文件或重复文档？
 2. 有没有创建不必要的文档？
 3. 有没有破坏目录规范或命名规范？
-4. 有没有留下未使用代码/未用导出/未被引用的组件？（`check-project.ps1` 第 9/11/12 项会报；报出来也要人工确认动态引用再删）
+4. 有没有留下未使用代码/未用导出/未被引用的组件？（`check-project.ps1` 第 9/11/12/13 项会报；报出来也要人工确认动态引用再删）
 5. 有没有改 API 契约？契约改了没？
 6. 有没有新增迁移？空库能跑吗？
 7. 文档是否需要更新？更新了吗？
-8. 构建通过了吗？
+8. 构建通过了吗？（删过 `resources` 下的文件就必须 `clean package`，见 §6.1）
 9. 相关测试跑了吗？数字是多少？
 10. 有没有未解决问题需要写进 `TASK_REGISTRY.md`？
 

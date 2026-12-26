@@ -466,7 +466,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\db\backup-mysq
 ## 13 — 分支模型、环境与发布规范
 
 > 目标：单人 + 多 agent 也能按企业标准交付：谁能改哪个分支、代码怎么从开发走到生产、每个环境用什么数据，都有明确规则。
-> 相关：`AGENTS.md`（agent 写权限）、`docs/12-MULTI-AGENT-WORKFLOW.md`（协作流程）、`docs/10-TESTING-QUALITY.md`（质量门禁）。
+> 相关：`AGENTS.md`（协作流程与写权限、质量门禁的唯一权威；原 `10-TESTING-QUALITY.md` 与 `12-MULTI-AGENT-WORKFLOW.md` 已于 2026-12-24 合并进 `AGENTS.md` 与本文，原文件已删）。
 
 ---
 
@@ -577,7 +577,7 @@ main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
 | `.github/workflows/ci.yml` | PR 到 `main`/`develop`；push 到 `main`/`develop`/`release/**`/`hotfix/**`；可被复用 | Web / Java / Python / OpenAPI 四段检查；同分支新提交自动取消旧运行 |
 | `.github/workflows/release.yml` | push 标签 `v*.*.*` | 先复用 CI，再创建 GitHub Release（自动生成说明） |
 
-门禁即合并条件（与 `docs/10-TESTING-QUALITY.md` 一致）：
+门禁即合并条件（与 `AGENTS.md` §6 一致；原 `10-TESTING-QUALITY.md` 已并入）：
 
 - Web：类型检查、ESLint、Prettier、Vitest、生产构建。
 - Java：Maven Wrapper 多模块 `verify`。
