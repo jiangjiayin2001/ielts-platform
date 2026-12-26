@@ -125,6 +125,12 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 
 删除或改名 `src/main/resources` 下的任何资源（`mappers/**/*.xml`、`*.sql`、`*.yaml`）后，必须用 `mvnw -o -B -q clean package` 打包，不能用裸 `package`：增量打包不会清理 `target/classes`，已删的 XML 会被打进 jar，运行期 MyBatis 解析时报 `ClassNotFoundException`（2026-12-26 T84 真实事故）。`check-project.ps1` 第 13 项会把这类残留判 ERROR。
 
+### 6.2 治理自检的口径（读报告前先看这条）
+
+- 脚本只**报告**，不删除、不改写任何文件；`ERROR` 才让脚本 exit 1。
+- 第 4 项重复文件检测对**已知成对副本**判 `INFO`：`infra/helm/ielts-platform/files/{mysql-init.sh,redis-start-secure.sh}` 与其 `infra/` 源文件必需同内容（Helm chart 要自带副本才能独立部署），一致性由第 5 项守护；其余任何同内容文件仍判 `WARN`，新增副本不要靠「改一行注释」绕过。
+- 「工作区有 N 项未提交改动」在开发中是正常态，交付前应提交或说明。
+
 ---
 
 ## 7. 每次开发后的自查（十问）

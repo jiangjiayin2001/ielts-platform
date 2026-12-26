@@ -115,6 +115,22 @@ if (-not $SkipHash) {
         $known = @($group | Where-Object { $_ -notmatch '^infra/helm/ielts-platform/files/' })
         if ($known.Count -eq 0) {
             Add-Finding 'INFO' ("Helm files/ 副本（预期成对）：" + ($group -join ' | '))
+            continue
+        }
+        # 已知成对副本：Helm chart 必须自带脚本副本才能独立部署，漂移由第 5 项校验，
+        # 因此内容相同时不算 WARN，只记 INFO，避免淹没真正的重复。
+        $expectedCopy = $false
+        foreach ($p in @(
+                @{ Helm = 'mysql-init.sh'; Infra = 'infra/mysql/init/01-create-database-and-accounts.sh' },
+                @{ Helm = 'redis-start-secure.sh'; Infra = 'infra/redis/redis-start-secure.sh' }
+            )) {
+            $helmCopy = "infra/helm/ielts-platform/files/" + $p.Helm
+            if (($group -contains $helmCopy) -and ($group -contains $p.Infra) -and $group.Count -eq 2) {
+                $expectedCopy = $true
+            }
+        }
+        if ($expectedCopy) {
+            Add-Finding 'INFO' ("已知副本（Helm files/ 与 infra 源一致，漂移由第 5 项守护）：" + ($group -join ' | '))
         } else {
             Add-Finding 'WARN' ("内容完全相同的文件：" + ($group -join ' | '))
         }
