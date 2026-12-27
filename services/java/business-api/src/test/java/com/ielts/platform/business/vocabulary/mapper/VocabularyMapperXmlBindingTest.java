@@ -17,7 +17,9 @@ import org.springframework.util.StreamUtils;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,6 +95,39 @@ class VocabularyMapperXmlBindingTest {
             String xml = StreamUtils.copyToString(in, StandardCharsets.UTF_8);
             assertThat(xml).doesNotContain("${");
         }
+    }
+
+    /**
+     * 词库检索排序必须「完全匹配 → 词首匹配 → 其余」，否则搜 {@code ani} 时 {@code companion}
+     * 会排在 {@code animal} 前面（学员看到的首屏像没配图）。这里渲染动态 SQL 断言排序子句真的生效，
+     * 而不是只改注释。
+     */
+    @Test
+    void librarySearchRanksPrefixMatchesBeforeContainsMatches() {
+        MappedStatement statement =
+                sqlSessionFactory.getConfiguration().getMappedStatement(NAMESPACE + ".selectLibraryWords");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("pattern", "%ani%");
+        params.put("tag", null);
+        params.put("cefr", null);
+        params.put("userId", null);
+        params.put("bookId", null);
+        params.put("limit", 20);
+        params.put("offset", 0L);
+
+        String sql = statement.getBoundSql(params).getSql().replaceAll("\\s+", " ");
+
+        assertThat(sql).contains("ORDER BY CASE");
+        assertThat(sql).contains("LOWER(w.word) = LOWER(SUBSTRING(?");
+        assertThat(sql).contains("LIKE CONCAT(SUBSTRING(?");
+        assertThat(sql).contains("ESCAPE '!'");
+        assertThat(sql).contains("END ASC, w.word ASC, w.id ASC");
+
+        params.put("pattern", null);
+        String unfilteredSql = statement.getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertThat(unfilteredSql).doesNotContain("ORDER BY CASE");
+        assertThat(unfilteredSql).contains("ORDER BY w.word ASC, w.id ASC");
     }
 
     private static void assertStatement(Configuration configuration, String id, SqlCommandType expected) {

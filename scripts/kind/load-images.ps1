@@ -8,7 +8,7 @@ Set-KindContext
 $images = @(
     'ielts-web:m0-80',
     'ielts-api-gateway:m0-9',
-    'ielts-business-api:m0-59',
+    'ielts-business-api:m0-60',
     'ielts-ai-service:m0-11'
 )
 

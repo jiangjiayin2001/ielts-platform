@@ -231,19 +231,19 @@ Business API 的默认配置依赖 Compose 服务名 `mysql` 和容器内 `/run/
 
 ### 5.1 新增迁移后必须重建镜像（血泪教训）
 
-`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-59`，镜像内已打包 `db/migration/*.sql`。
+`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-60`，镜像内已打包 `db/migration/*.sql`。
 **只改仓库里的 SQL、不重建镜像，`db-migrate` 跑的还是旧 jar 里的旧迁移**——看起来"迁移已执行"，实际新版本根本没进库。
 
 新增/修改迁移后的正确流程：
 
 ```powershell
 # 1. 重建镜像（构建上下文是 services/java，不是 business-api 子目录）
-docker build -t ielts-business-api:m0-59 -f services/java/business-api/Dockerfile services/java
+docker build -t ielts-business-api:m0-60 -f services/java/business-api/Dockerfile services/java
 
 # 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
 #     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
 #     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
-#     docker build -t ielts-business-api:m0-59 _local\docker-ctx
+#     docker build -t ielts-business-api:m0-60 _local\docker-ctx
 
 # 2. 起库并执行迁移
 docker compose up -d mysql
@@ -304,6 +304,18 @@ pwsh scripts/e2e/writing-review.ps1 -StudentEmail ui.check.1225@example.com -Stu
 ```
 
 该脚本每次用唯一正文避开同文去重，结束会按 `reviewId` 精确删除自己产生的记录（`-KeepData` 可保留，`-SkipDbCheck` 可跳过 `model_id` 校验）。
+
+词汇链路验收（脚本参数是强制项，少传会直接报「缺少 Mandatory 参数」）：
+
+```powershell
+# 生词本解析字段 9 项（只读，可反复跑；需要学员 + 管理员两个账号，管理员用来验 403）
+pwsh scripts/e2e/vocabulary-notebook.ps1 `
+  -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass' `
+  -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+
+# 词书/计划/自建词书 70 项（会自建 e2e 词书，结束时清理自己建的数据）
+pwsh scripts/e2e/vocabulary-books.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+```
 
 Web 代理链路：
 

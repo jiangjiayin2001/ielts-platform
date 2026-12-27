@@ -863,7 +863,29 @@
             ON r.word_id = w.id
            AND r.user_id = #{userId, jdbcType=CHAR}
         <include refid="Library_Filters"/>
-        ORDER BY w.word ASC, w.id ASC
+        <!--
+          检索排序：完全匹配 → 词首匹配 → 其余（释义命中或词中间命中），同级再按字母序。
+          原来是纯字母序，搜 `ani` 时 `companion`、`examine` 这类词中命中会排在 `animal` 前面，
+          学员看到的首屏像「没有配图」。`pattern` 由 `LikePattern.containsPattern` 生成，
+          形如 `%ani%`：去掉首尾各一个 `%` 即转义后的字面量，可直接当词首前缀用（`ESCAPE '!'` 与过滤器一致）。
+        -->
+        <choose>
+            <when test="pattern != null">
+                ORDER BY
+                    CASE
+                        WHEN LOWER(w.word) = LOWER(SUBSTRING(#{pattern, jdbcType=VARCHAR}, 2,
+                            CHAR_LENGTH(#{pattern, jdbcType=VARCHAR}) - 2)) THEN 0
+                        WHEN LOWER(w.word) LIKE CONCAT(SUBSTRING(#{pattern, jdbcType=VARCHAR}, 2,
+                            CHAR_LENGTH(#{pattern, jdbcType=VARCHAR}) - 2), '%') ESCAPE '!' THEN 1
+                        ELSE 2
+                    END ASC,
+                    w.word ASC,
+                    w.id ASC
+            </when>
+            <otherwise>
+                ORDER BY w.word ASC, w.id ASC
+            </otherwise>
+        </choose>
         LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
     </select>
 

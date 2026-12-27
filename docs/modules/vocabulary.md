@@ -89,6 +89,8 @@
 
 ## 7. 已知限制
 
+- **检索排序（T97）**：`/vocabulary/library` 仍是包含匹配（词形或中文释义），但排序改为「完全匹配 → 词首匹配 → 其余」，同级按字母序；无关键词时仍是纯字母序。没有相关性打分、没有命中高亮；`LIKE '%x%'` 不走索引，词库上万级要换全文索引或 ngram。
+
 - **词条字段覆盖率（T94 实测，5057 词）**：`audio_uk_url` 5054、`audio_us_url` 5054、`phonetic_uk` 5006、`phonetic_us` 5025、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 60、`illustration_url` 261（T95/T96）。缺的主要是复数/连字符/词组（`libraries`、`open-book`、`account for`）和 3 个 e2e 残留词（`e2etoken*`）；缺音标时前端显示「暂无音标」、缺美音时退回单音标，不编造。
 - **插图只覆盖具体名词**（T95 起步）：`illustration_url` **261 条**（261/5057 ≈ 5.2%，`V40` 225 + `V41` 36），全部是词库里含义单一、画得出来的具体名词（`airport`、`ambulance`、`animal`、`zoo`…）。图源是 **Twemoji 15.1.0（CC-BY 4.0）**，SVG 随 web 镜像发布在 `/illustrations/<码位>.svg`；词库卡片、单词详情抽屉、背单词卡（词形旁 38px 缩略图）与生词本展开行（22px 缩略图）、错词本列表（词前 30px 缩略图）都会显示，映射表在 `tools/vocab-illustrations/emoji_map.json`，重跑 `fetch_illustrations.py` 可再生成、再由 `V40`/`V41` 那种 `UPDATE … WHERE illustration_url IS NULL` 回填（`V41` 的词用 emoji 官方名与词条逐字匹配筛出，避免 `nail → nail polish` 这类偏差）。
   - 为什么不全量：`allocate`、`inevitable`、`subsidy` 这类抽象词硬配图只会误导；多义词（`spring`、`paper`、`table`）一图一义也会错。**配错图比没图更糟**，所以宁缺勿滥。

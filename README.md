@@ -54,6 +54,7 @@
 - 学习模式 5 种：单词卡、看义选词、听音辨词、语境填词、拼写
 - 复习调度：FSRS（`V27`），掌握口径唯一（`stability >= 21 天`）
 - 发音：英音 5054 条、美音 5054 条本地 mp3（`/audio/uk|us/<word>.mp3`），英/美音标 5006 / 5025 条（T94）
+- 词库检索：包含匹配（词形或中文释义），排序为**完全匹配 → 词首匹配 → 其余**（T97，搜 `port` 时 `port` 不再被 `airport` 挤到后面）
 - 生词本、错词本、学习报告（周报/月报）、学习洞察（薄弱话题与最易错词）
 - 管理端：单词增删改与批量导入、标签字典、词书维护（含适用考试）
 
@@ -175,7 +176,7 @@ corepack pnpm check:openapi
 corepack pnpm check:python
 ```
 
-当前基线（2026-12-27 实测，T95 之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 339** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-80`、`ielts-business-api:m0-59`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
+当前基线（2026-12-27 实测，T97 之后）：Java **539** 例通过（`business-api` 520 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 339** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-80`、`ielts-business-api:m0-60`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 
