@@ -21,16 +21,6 @@ import { playWordPronunciation } from '../utils/pronunciation'
 type FolderScope = 'ALL' | 'NONE' | string
 type SortKey = 'recent' | 'added' | 'alpha'
 
-const STAGE_OPTIONS = [
-  { value: 'ALL', label: '全部阶段' },
-  { value: '0', label: '未开始' },
-  { value: '1', label: '阶段 1' },
-  { value: '2', label: '阶段 2' },
-  { value: '3', label: '阶段 3' },
-  { value: '4', label: '阶段 4' },
-  { value: '5', label: '阶段 5' },
-]
-
 const items = ref<VocabularyNotebookItem[]>([])
 const folders = ref<VocabularyFolder[]>([])
 const folderScope = ref<FolderScope>('ALL')
@@ -49,7 +39,6 @@ const manageOpen = ref(false)
 
 /** 列表内的筛选与排序都在本地做：生词本一次最多 200 条，够快也不用来回请求。 */
 const keywordInput = ref('')
-const stageFilter = ref('ALL')
 const sortBy = ref<SortKey>('recent')
 /** 展开看了用法的行（例句、搭配默认收起，列表才能保持紧凑）。 */
 const expandedIds = ref<string[]>([])
@@ -96,9 +85,7 @@ function relativeDay(value?: string | null): string {
 
 const searchedItems = computed(() => {
   const keyword = keywordInput.value.trim().toLowerCase()
-  const stage = stageFilter.value
   return items.value.filter((item) => {
-    if (stage !== 'ALL' && String(item.stage) !== stage) return false
     if (!keyword) return true
     return [item.word, item.meaningZh, item.meaningEn ?? '', item.collocation ?? ''].some((field) =>
       field.toLowerCase().includes(keyword),
@@ -154,7 +141,6 @@ function toggleBatch(): void {
 
 function resetFilters(): void {
   keywordInput.value = ''
-  stageFilter.value = 'ALL'
 }
 
 async function loadFolders(): Promise<void> {
@@ -492,7 +478,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 工具条：搜索、阶段筛选、排序都放在一行，列表紧跟其后，不再堆大标题。 -->
+    <!-- 工具条：搜索与排序放在一行，列表紧跟其后，不再堆大标题。 -->
     <section class="notebook-toolbar" aria-label="筛选与排序">
       <input
         v-model="keywordInput"
@@ -502,14 +488,6 @@ onMounted(() => {
         aria-label="搜索单词或释义"
         data-testid="notebook-search-input"
       />
-      <label class="notebook-toolbar__field">
-        <span>阶段</span>
-        <select v-model="stageFilter" data-testid="notebook-stage-filter">
-          <option v-for="option in STAGE_OPTIONS" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </option>
-        </select>
-      </label>
       <label class="notebook-toolbar__field">
         <span>排序</span>
         <select v-model="sortBy" data-testid="notebook-sort">
@@ -690,7 +668,6 @@ onMounted(() => {
             >
               {{ item.folderName }}
             </span>
-            <span class="notebook-row__stage">阶段 {{ item.stage }} / 5</span>
             <span class="notebook-row__time">{{ relativeDay(item.lastReviewedAt) }}</span>
           </div>
 
@@ -1339,14 +1316,6 @@ onMounted(() => {
   background: var(--color-primary-soft);
   border-radius: 999px;
   font-weight: 700;
-}
-
-.notebook-row__stage {
-  padding: 0.05rem 0.45rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-weight: 600;
 }
 
 .notebook-row__actions {

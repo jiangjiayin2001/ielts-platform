@@ -36,7 +36,6 @@ public record VocabularyNotebookRow(
         String topic,
         String tags,
         String source,
-        int stage,
         Instant lastReviewedAt,
         Instant favoritedAt,
         String state,

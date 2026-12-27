@@ -715,45 +715,6 @@ export interface AdminPaperPackage {
 export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'
 export type ReviewResult = 'KNOWN' | 'UNSURE' | 'FORGOT'
 
-export interface VocabularyItem {
-  wordId: string
-  word: string
-  phonetic: string | null
-  partOfSpeech: string | null
-  meaningCn: string
-  meaningEn: string | null
-  exampleSentence: string | null
-  exampleTranslation: string | null
-  tags: string | null
-  level: VocabularyLevel | null
-  stage: number
-  dueNow: boolean
-  favorited: boolean
-}
-
-export interface VocabularyTodayData {
-  items: VocabularyItem[]
-  dueCount: number
-  newCount: number
-  learnedCount: number
-}
-
-export interface VocabularyReviewData {
-  wordId: string
-  stage: number
-  nextReviewAt: string
-  correctCount: number
-  wrongCount: number
-}
-
-export interface VocabularyProgressData {
-  totalWords: number
-  learningCount: number
-  masteredCount: number
-  dueCount: number
-  todayReviewedCount: number
-}
-
 export interface VocabularyFavorite {
   id: string
   wordId: string
@@ -810,7 +771,6 @@ export interface VocabularyNotebookItem {
   /** 词条标签，管理端维护，可能为空数组。 */
   tags?: string[]
   source: VocabularyNotebookSource
-  stage: number
   /** 最近一次复习时间；只收藏还没学过时为 null。 */
   lastReviewedAt?: string | null
   /** 收藏（加入生词本）时间；服务端没返回时为 null。 */

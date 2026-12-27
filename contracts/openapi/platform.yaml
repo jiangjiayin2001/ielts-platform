@@ -3768,62 +3768,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /api/v1/vocabulary/today:
-    get:
-      tags:
-        - Vocabulary
-      operationId: getVocabularyToday
-      deprecated: true
-      summary: "[Deprecated] Read today's vocabulary study batch"
-      description: >-
-        DEPRECATED 2026-12-26: reads the legacy vocab_progress table, which has not been
-        written since V27 switched the scheduler to vocab_reviews, so it returns 0/empty for
-        any learner. Use GET /api/v1/vocabulary/study/queue?mode=MIXED instead, and
-        GET /api/v1/vocabulary/entry for the book gate. Kept only for historical clients.
-        Original behaviour: returns at most limit cards: words whose next review is due (next_review_at <= now,
-        ordered by next_review_at ascending) first, topped up with words the learner has not
-        started yet (ordered by spelling) until the limit is reached. Each item carries the
-        word fields, its current stage and dueNow (true for due review cards, false for new
-        words). dueCount is the number of due words, newCount the number of unstarted words
-        and learnedCount the number of words the learner has started studying. limit defaults
-        to 20; values above 100 are clamped to 100; non-numeric or lower-than-1 values return
-        400 VALIDATION_ERROR. Every response is Cache-Control no-store.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: limit
-          in: query
-          required: false
-          description: Maximum number of cards to return; values above 100 are clamped.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-      responses:
-        '200':
-          description: Today's vocabulary batch.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VocabularyTodayEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /api/v1/vocabulary/entry:
     get:
       tags:
@@ -4729,116 +4673,6 @@ paths:
                       traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
         '500':
           $ref: '#/components/responses/InternalError'
-  /api/v1/vocabulary/{wordId}/review:
-    post:
-      tags:
-        - Vocabulary
-      operationId: reviewVocabularyWord
-      deprecated: true
-      summary: "[Deprecated] Record one vocabulary review result"
-      description: >-
-        DEPRECATED 2026-12-26: writes the legacy vocab_progress table (stage 0-5 model) instead
-        of the FSRS state in vocab_reviews, so results recorded here do not affect queues,
-        stats or the book gate. Use POST /api/v1/vocabulary/study/answer.
-        Applies the spaced-repetition rule to the word for the authenticated learner and
-        upserts the learner's progress row: KNOWN advances the stage by 1 (capped at 5) and
-        schedules the interval of the new stage (10 minutes, 1 day, 2 days, 4 days, 7 days,
-        15 days); UNSURE keeps the stage and schedules 10 minutes later; FORGOT resets the
-        stage to 0 and schedules 10 minutes later. KNOWN increments correctCount; UNSURE and
-        FORGOT increment wrongCount. Unknown properties or an invalid result value return 400
-        VALIDATION_ERROR; an unknown word returns 404 VOCAB_WORD_NOT_FOUND. Every response
-        is Cache-Control no-store.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-        - name: wordId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VocabularyReviewRequest'
-      responses:
-        '200':
-          description: The updated progress snapshot of the word.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VocabularyReviewEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequestValidation'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Unknown vocabulary word.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: VOCAB_WORD_NOT_FOUND
-                  message: The word does not exist.
-                  details: []
-                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/vocabulary/progress:
-    get:
-      tags:
-        - Vocabulary
-      operationId: getVocabularyProgress
-      deprecated: true
-      summary: "[Deprecated] Read the learner's vocabulary statistics"
-      description: >-
-        DEPRECATED 2026-12-26: counted from the legacy vocab_progress table, so every counter is
-        0 for learners whose study flow runs on vocab_reviews. Use GET /api/v1/vocabulary/stats
-        (scoped to the selected books) or GET /api/v1/vocabulary/entry.
-        Returns the learner's vocabulary counters: totalWords (size of the word bank),
-        learningCount (started words with stage below 5), masteredCount (words at stage 5),
-        dueCount (words whose next review is due now) and todayReviewedCount (words reviewed
-        during the current UTC calendar day). Every response is Cache-Control no-store.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/RequestIdHeaderParam'
-      responses:
-        '200':
-          description: Vocabulary progress statistics.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/RequestIdHeader'
-            X-Trace-Id:
-              $ref: '#/components/headers/TraceIdHeader'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControlNoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VocabularyProgressEnvelope'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /api/v1/vocabulary/favorites:
     post:
       tags:
@@ -10625,156 +10459,6 @@ components:
           items:
             $ref: '#/components/schemas/CreateAdminPaperQuestionRequest'
 
-    VocabularyReviewOutcome:
-      type: string
-      enum: [KNOWN, UNSURE, FORGOT]
-      description: >-
-        Review outcome: KNOWN advances the stage, UNSURE keeps it and FORGOT resets it to 0.
-
-    VocabularyItem:
-      type: object
-      additionalProperties: false
-      required:
-        - wordId
-        - word
-        - phonetic
-        - partOfSpeech
-        - meaningCn
-        - meaningEn
-        - exampleSentence
-        - exampleTranslation
-        - tags
-        - level
-        - stage
-        - dueNow
-        - favorited
-      properties:
-        wordId:
-          $ref: '#/components/schemas/Uuid'
-        word:
-          type: string
-          maxLength: 80
-        phonetic:
-          oneOf:
-            - type: string
-              maxLength: 120
-            - type: 'null'
-        partOfSpeech:
-          oneOf:
-            - type: string
-              maxLength: 32
-            - type: 'null'
-        meaningCn:
-          type: string
-          maxLength: 255
-        meaningEn:
-          oneOf:
-            - type: string
-              maxLength: 255
-            - type: 'null'
-        exampleSentence:
-          oneOf:
-            - type: string
-              maxLength: 500
-            - type: 'null'
-        exampleTranslation:
-          oneOf:
-            - type: string
-              maxLength: 500
-            - type: 'null'
-        tags:
-          oneOf:
-            - type: string
-              maxLength: 255
-            - type: 'null'
-          description: Comma-separated free-form tags such as environment,writing.
-        level:
-          oneOf:
-            - type: string
-              enum: [A1, A2, B1, B2, C1, C2]
-            - type: 'null'
-        stage:
-          type: integer
-          minimum: 0
-          maximum: 5
-          description: Current spaced-repetition stage (0 for words never started).
-        dueNow:
-          type: boolean
-          description: True for due review cards, false for new words without progress.
-        favorited:
-          type: boolean
-          description: True when the learner has favorited this word.
-
-    VocabularyTodayData:
-      type: object
-      additionalProperties: false
-      required: [items, dueCount, newCount, learnedCount]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/VocabularyItem'
-        dueCount:
-          type: integer
-          minimum: 0
-          description: Number of words whose next review is due now.
-        newCount:
-          type: integer
-          minimum: 0
-          description: Number of words the learner has not started yet.
-        learnedCount:
-          type: integer
-          minimum: 0
-          description: Number of words the learner has started studying.
-
-    VocabularyTodayEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/VocabularyTodayData'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
-    VocabularyReviewRequest:
-      type: object
-      additionalProperties: false
-      required: [result]
-      properties:
-        result:
-          $ref: '#/components/schemas/VocabularyReviewOutcome'
-
-    VocabularyReviewData:
-      type: object
-      additionalProperties: false
-      required: [wordId, stage, nextReviewAt, correctCount, wrongCount]
-      properties:
-        wordId:
-          $ref: '#/components/schemas/Uuid'
-        stage:
-          type: integer
-          minimum: 0
-          maximum: 5
-        nextReviewAt:
-          $ref: '#/components/schemas/UtcDateTime'
-        correctCount:
-          type: integer
-          minimum: 0
-        wrongCount:
-          type: integer
-          minimum: 0
-
-    VocabularyReviewEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/VocabularyReviewData'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
     VocabularyStudyDistractor:
       type: object
       additionalProperties: false
@@ -11348,40 +11032,6 @@ components:
           $ref: '#/components/schemas/ApiMeta'
 
 
-    VocabularyProgressData:
-      type: object
-      additionalProperties: false
-      required: [totalWords, learningCount, masteredCount, dueCount, todayReviewedCount]
-      properties:
-        totalWords:
-          type: integer
-          minimum: 0
-        learningCount:
-          type: integer
-          minimum: 0
-          description: Started words whose stage is below 5.
-        masteredCount:
-          type: integer
-          minimum: 0
-          description: Words whose stage is 5.
-        dueCount:
-          type: integer
-          minimum: 0
-        todayReviewedCount:
-          type: integer
-          minimum: 0
-          description: Words reviewed during the current UTC calendar day.
-
-    VocabularyProgressEnvelope:
-      type: object
-      additionalProperties: false
-      required: [data, meta]
-      properties:
-        data:
-          $ref: '#/components/schemas/VocabularyProgressData'
-        meta:
-          $ref: '#/components/schemas/ApiMeta'
-
     VocabularyFavoriteRequest:
       type: object
       additionalProperties: false
@@ -11488,7 +11138,7 @@ components:
     VocabularyNotebookItem:
       type: object
       additionalProperties: false
-      required: [wordId, word, phonetic, meaningZh, source, stage, lastReviewedAt]
+      required: [wordId, word, phonetic, meaningZh, source, lastReviewedAt]
       properties:
         wordId:
           $ref: '#/components/schemas/Uuid'
@@ -11579,10 +11229,6 @@ components:
             maxLength: 40
         source:
           $ref: '#/components/schemas/VocabularyNotebookSource'
-        stage:
-          type: integer
-          minimum: 0
-          maximum: 5
         lastReviewedAt:
           $ref: '#/components/schemas/UtcDateTime'
         folderId:

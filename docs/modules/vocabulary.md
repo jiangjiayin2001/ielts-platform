@@ -24,7 +24,7 @@
 | `vocab_favorites` | `user_id`、`word_id`、`folder_id` | `(user_id, word_id)` 唯一 | 收藏 |
 | `vocab_folders` | `user_id`、`name`、`sort_order` | `(user_id, name)` 唯一 | 收藏夹 |
 | `vocab_tags` / `vocab_word_tags` | 标签与关联 | 名称唯一 | 词库检索 |
-| `vocab_progress` | `stage`、`next_review_at` | `(user_id, word_id)` 唯一 | **V16 旧 SRS，自 V27 起不再写入（0 行）**，见 T79 |
+| ~~`vocab_progress`~~ | ~~`stage`、`next_review_at`~~ | ~~`(user_id, word_id)` 唯一~~ | **已删除**：V16 旧 SRS 表 0 行，`V38`（T79 / ADR 0008）已 DROP，不要再引用 |
 
 ## 3. 业务规则（每条都能指到实现）
 
@@ -79,7 +79,7 @@
 
 以上 6 个写/读操作统一返回**最新词书目录**（`editable` 标出「这本是我能改的」），前端直接替换整页数据，避免本地合并出偏差。`editable = !built_in && owner_user_id = me`（`VocabularyCatalogItemDto`）。
 
-已弃用（`deprecated: true`）：`GET /vocabulary/today`、`POST /vocabulary/{wordId}/review`、`GET /vocabulary/progress` —— 均读/写旧表 `vocab_progress`，见 T79。
+**已删除**（T79 / ADR 0008，2026-12-27）：`GET /vocabulary/today`、`POST /vocabulary/{wordId}/review`、`GET /vocabulary/progress`。三者只读写旧表 `vocab_progress`，契约、控制器、服务、mapper 语句与 domain/DTO 类已全部移除，实测返回 404；学习队列请用 `/vocabulary/study/*`，进度请用 `/vocabulary/entry` + `/vocabulary/stats`。
 
 ## 6. 测试证据
 
@@ -92,5 +92,5 @@
 - 生词本解析字段多为空：现有词库数据 `phonetic_uk`/`phonetic_us` 全为 `NULL`，只有旧单字段 `phonetic` 与英音音频（`audio_us_url` 也为空）。前端因此**英音块退回单音标、没有美音音标且没有美音音频时不渲染美音块**，缺音标时显示「暂无音标」，不编造（T92）。
 - 自建词书**私有**（别人目录里不出现、接口 404），暂不支持共享/导出；上限 20 本（T71 产品语义待确认是否放开）。
 - 取消选择会删计划行、重选回落默认（T72）。
-- 旧 `vocab_progress` 表与三个旧端点仍在（T79），`vocab_progress` 已 0 行。
+- 旧 `vocab_progress` 表与三个旧端点已于 T79 删除（`V38` drop 表、端点 404）；老客户端若仍调用旧路径会拿 404，属预期。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

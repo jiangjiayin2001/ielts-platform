@@ -9,13 +9,11 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
-import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
-import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordTagRow;
@@ -34,57 +32,9 @@ import java.util.UUID;
 @Mapper
 public interface VocabularyMapper {
 
-    List<VocabularyTodayRow> selectDueWords(
-            @Param("userId") String userId,
-            @Param("now") Instant now,
-            @Param("limit") int limit
-    );
-
-    List<VocabularyTodayRow> selectNewWords(
-            @Param("userId") String userId,
-            @Param("limit") int limit
-    );
 
     VocabularyWordRow selectWord(@Param("id") String id);
 
-    VocabularyProgressRow selectProgress(
-            @Param("userId") String userId,
-            @Param("wordId") String wordId
-    );
-
-    int upsertProgress(
-            @Param("id") String id,
-            @Param("userId") String userId,
-            @Param("wordId") String wordId,
-            @Param("stage") int stage,
-            @Param("nextReviewAt") Instant nextReviewAt,
-            @Param("correctCount") int correctCount,
-            @Param("wrongCount") int wrongCount,
-            @Param("lastResult") String lastResult,
-            @Param("createdAt") Instant createdAt,
-            @Param("updatedAt") Instant updatedAt
-    );
-
-    int countTotalWords();
-
-    int countDue(
-            @Param("userId") String userId,
-            @Param("now") Instant now
-    );
-
-    int countNew(@Param("userId") String userId);
-
-    int countStarted(@Param("userId") String userId);
-
-    int countLearning(@Param("userId") String userId);
-
-    int countMastered(@Param("userId") String userId);
-
-    int countTodayReviewed(
-            @Param("userId") String userId,
-            @Param("startOfDay") Instant startOfDay,
-            @Param("endOfDay") Instant endOfDay
-    );
 
     VocabularyFavoriteRow selectFavorite(
             @Param("userId") String userId,

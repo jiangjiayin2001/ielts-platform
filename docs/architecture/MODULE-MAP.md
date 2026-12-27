@@ -23,7 +23,7 @@
 | 模块 | 包 | 文件数 | 主要职责 | 数据表 | 文档 |
 |---|---|---|---|---|---|
 | admin | `business.admin` | 112 | 学员管理、题库/试卷 CRUD、词书/标签/单词 CRUD、审计导出 | `users`、`user_profiles`、`audit_logs`、`question_sets`、`questions`、`exam_papers`、`vocab_*` | `05-API-CONTRACTS` |
-| vocabulary | `business.vocabulary` | 104 | 词书选择、学习队列、FSRS 复习、收藏/生词本/文件夹、词库、统计与洞察 | `vocab_books`、`vocab_book_words`、`vocab_words`、`vocab_reviews`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_settings`、`vocab_tags`、`vocab_word_tags`（11 张；`vocab_progress` 为 V16 旧表，自 V27 起不写入） | `docs/modules/vocabulary.md` |
+| vocabulary | `business.vocabulary` | 104 | 词书选择、学习队列、FSRS 复习、收藏/生词本/文件夹、词库、统计与洞察 | `vocab_books`、`vocab_book_words`、`vocab_words`、`vocab_reviews`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_settings`、`vocab_tags`、`vocab_word_tags`（10 张；V16 旧表 `vocab_progress` 已由 `V38` 删除） | `docs/modules/vocabulary.md` |
 | practice | `business.practice` | 70 | 题库、开练、交卷、判分、历史、错题/强化、机考 | `question_sets`、`questions`、`practice_sessions`、`practice_answers` | `05-API-CONTRACTS` |
 | identity | `business.identity` | 47 | 注册/登录/刷新/登出/`/me`、令牌轮换、限流 | `users`、`refresh_tokens`、`user_profiles` | `06-SECURITY` |
 | ops | `business.ops` | 47 | 运营事件查询与导出 | `ops_events` | `05-API-CONTRACTS` |
@@ -51,8 +51,8 @@
 
 ## 4. 数据与迁移
 
-- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，当前最大 **V37**（`V18`/`V19` 历史空号，不得补；下一个可用号 V38）。
-- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V37 词汇为主（V20、V21、V23–V26 为题库/运营/账户/资产）。
+- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，当前最大 **V38**（`V18`/`V19` 历史空号，不得补；下一个可用号 V39）。
+- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V38 词汇为主（`V38` 删旧表 `vocab_progress`）（V20、V21、V23–V26 为题库/运营/账户/资产）。
 - 表清单与访问边界：`docs/04-DATABASE-DESIGN.md`；`AGENTS.md` §5 的分段表已于 2026-12-26 按实际占用重写。
 
 ## 5. 部署与基础设施
@@ -70,4 +70,4 @@
 
 1. `infra/helm/**/files/*.sh` 与 `infra/{mysql,redis}` 下脚本内容完全一致（哈希相同）：改动必须两边同步，由 `scripts/governance/check-project.ps1` 检测漂移。
 2. `api-gateway` 与 `business-api` 各有一份 `ApplicationEnvironmentValidator`（内容不同，非重复）：改校验规则时容易只改一处。
-3. 旧词汇端点仍连 `vocab_progress`（0 行），见 `TASK_REGISTRY.md` T79。
+3. 旧词汇端点与 `vocab_progress` 已按 `TASK_REGISTRY.md` T79 / ADR 0008 删除；仓库里只有迁移历史与 ADR 还会提到这张表，别再照着它写新代码。

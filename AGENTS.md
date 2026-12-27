@@ -73,7 +73,7 @@
 | V12–V15 | 练习、四技能、试卷 |
 | V16–V36 | 词汇为主（V20 题库元数据、V21 写作、V23 题库库、V24 运维、V25 账户安全、V26 资产） |
 | V18 / V19 | **历史空号**，不得补占位文件 |
-| V38+ | 新任务从 V38 起连续编号（V37 已用于自建词书唯一键） |
+| V39+ | 新任务从 V39 起连续编号（V37 自建词书唯一键、V38 删 `vocab_progress` 已被占用） |
 
 规则：
 
@@ -190,8 +190,8 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 
 ## 11. 当前阶段（2026-12-26）
 
-- 版本基线：数据库 **V37**、镜像 `ielts-web:m0-74` / `ielts-business-api:m0-52` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
-- 门禁基线：Java **552 例**（business-api 533 + api-gateway 19）、Web **46 文件 335 例**、`check:openapi` exit 0、`check:python` exit 0（pytest 25）、`vocabulary-books.ps1` **67 项**、`vocabulary-notebook.ps1` **9 项**、`writing-review.ps1` **19 项**、`smoke.ps1` **30 项**。
+- 版本基线：数据库 **V38**、镜像 `ielts-web:m0-75` / `ielts-business-api:m0-53` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
+- 门禁基线：Java **537 例**（business-api 518 + api-gateway 19）、Web **46 文件 335 例**、`check:openapi` exit 0、`check:python` exit 0（pytest 25）、`vocabulary-books.ps1` **67 项**、`vocabulary-notebook.ps1` **9 项**、`writing-review.ps1` **19 项**、`smoke.ps1` **30 项**。（T79 删掉 15 个旧 SRS 用例，537 是新基线，不是回归。）
 - 里程碑：M1 完成、M2 基本完成；M3 AI 批改只有规则引擎（见 `ROADMAP.md`）。
 - 任务与待办：`docs/project-management/TASK_REGISTRY.md`（唯一状态源）。历史流水在 `docs/backlog/board.md`。
 

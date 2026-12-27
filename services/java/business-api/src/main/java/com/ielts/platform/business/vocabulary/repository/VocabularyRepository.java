@@ -10,13 +10,11 @@ import com.ielts.platform.business.vocabulary.domain.VocabularyFavoriteRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyFolderSummaryRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyNotebookRow;
-import com.ielts.platform.business.vocabulary.domain.VocabularyProgressRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyReviewRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularySettingsRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStateCountRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyStudyWordRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTagRow;
-import com.ielts.platform.business.vocabulary.domain.VocabularyTodayRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyTopicStatRow;
 import com.ielts.platform.business.vocabulary.domain.VocabularyWordRow;
 
@@ -34,36 +32,7 @@ import java.util.UUID;
  */
 public interface VocabularyRepository {
 
-    /** Words whose {@code next_review_at <= now}, ordered by next_review_at ascending. */
-    List<VocabularyTodayRow> findDueWords(UUID userId, Instant now, int limit);
-
-    /** Words without any progress row for this learner, ordered by word ascending. */
-    List<VocabularyTodayRow> findNewWords(UUID userId, int limit);
-
     Optional<VocabularyWordRow> findWord(UUID wordId);
-
-    Optional<VocabularyProgressRow> findProgress(UUID userId, UUID wordId);
-
-    /** Inserts the row or updates stage/nextReviewAt/counters for the existing (user, word) pair. */
-    void upsertProgress(VocabularyProgressRow progress);
-
-    int countTotalWords();
-
-    int countDue(UUID userId, Instant now);
-
-    int countNew(UUID userId);
-
-    /** Number of words the learner has ever reviewed (one progress row per word). */
-    int countStarted(UUID userId);
-
-    /** Words in progress but not yet mastered (stage below 5). */
-    int countLearning(UUID userId);
-
-    /** Words at stage 5. */
-    int countMastered(UUID userId);
-
-    /** Distinct words whose progress row was updated at or after {@code startOfDay} (UTC). */
-    int countTodayReviewed(UUID userId, Instant startOfDay, Instant endOfDay);
 
     Optional<VocabularyFavoriteRow> findFavorite(UUID userId, UUID wordId);
 

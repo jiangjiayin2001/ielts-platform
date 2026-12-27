@@ -17,17 +17,13 @@ import com.ielts.platform.business.vocabulary.dto.VocabularyFolderListDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyFolderRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyLibraryDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyNotebookDataDto;
-import com.ielts.platform.business.vocabulary.dto.VocabularyProgressDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyQueueDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyReviewQueueDataDto;
-import com.ielts.platform.business.vocabulary.dto.VocabularyReviewDataDto;
-import com.ielts.platform.business.vocabulary.dto.VocabularyReviewRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularySelectionRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularySettingsRequest;
 import com.ielts.platform.business.vocabulary.dto.VocabularyStatsDataDto;
 import com.ielts.platform.business.vocabulary.dto.VocabularyTagListDataDto;
-import com.ielts.platform.business.vocabulary.dto.VocabularyTodayDataDto;
 import com.ielts.platform.business.vocabulary.service.VocabularyCatalogService;
 import com.ielts.platform.business.vocabulary.service.VocabularyCustomBookService;
 import com.ielts.platform.business.vocabulary.service.VocabularyService;
@@ -71,32 +67,6 @@ public class VocabularyController {
         this.vocabularyStudyService = vocabularyStudyService;
         this.vocabularyCatalogService = vocabularyCatalogService;
         this.vocabularyCustomBookService = vocabularyCustomBookService;
-    }
-
-    @GetMapping("/today")
-    public ResponseEntity<ApiResponse<VocabularyTodayDataDto>> getToday(
-            @RequestParam(name = "limit", required = false) String limit
-    ) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyService.getToday(limit)));
-    }
-
-    @PostMapping("/{wordId}/review")
-    public ResponseEntity<ApiResponse<VocabularyReviewDataDto>> reviewWord(
-            @PathVariable("wordId") String wordId,
-            @Valid @RequestBody VocabularyReviewRequest request
-    ) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyService.reviewWord(wordId, request)));
-    }
-
-    @GetMapping("/progress")
-    public ResponseEntity<ApiResponse<VocabularyProgressDataDto>> getProgress() {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(vocabularyService.getProgress()));
     }
 
     @PostMapping("/favorites")

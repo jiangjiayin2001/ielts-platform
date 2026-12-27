@@ -10,8 +10,8 @@
 | ID | 任务 | 模块 | 目标 | 修改范围 | 验收条件 | 状态 | 证据 |
 |---|---|---|---|---|---|---|---|
 | T71 | 学员自建词书 | vocabulary | 学员可创建/重命名/删除自己的词书并加词 | `vocabulary` 包 + `VocabularyBooksView` + 契约 + `V37` | 建书后能选中学、能与预设书隔离、删书不毁历史 | DONE | V37 唯一键 `uk_vocab_books_owner_name` + 6 个端点（`/vocabulary/custom-books*`）+ 契约 5 path/5 schema；`VocabularyCustomBookServiceTest` 11 例 + `VocabularyAuthorizationTest` 增 1 例 + `VocabularyMapperXmlBindingTest` 3 例；前端 5 例；`vocabulary-books.ps1` 67/67 PASS（含 T71 24 项）；详见 `docs/project-governance/deliveries/2026-12-26-t71-custom-books.md` |
-| T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `deselected_at`、`V38+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE；**`V37` 已被 T71 占用，本任务从 V38 起编号** |
-| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 步骤 1 已完成；步骤 2 删契约/服务/语句、步骤 3 删表迁移待确认 | 契约无这三个 path，前端无调用，`DashboardMapper` 不读旧表 | BLOCKED | 方案：`docs/adr/0008-retire-legacy-vocab-srs.md`（三步 + 验收清单 + 回滚）；阻塞原因：删接口=破坏性契约、删表=不可逆迁移，需用户确认；**删表迁移编号改为 `V38`（`V37` 已被 T71 占用，ADR 0008 已同步）** |
+| T72 | 词书选择软删除 | vocabulary | 取消选择保留原计划，重选不回落默认 15/200 | `vocab_settings` 加 `deselected_at`、`V39+`、`deselectBooksExcept` 改 UPDATE | 取消→重选后计划数字不变 | TODO | 当前 `MyBatisVocabularyRepository.deselectBooksExcept` 是 DELETE；**`V37` 被 T71、`V38` 被 T79 占用，本任务从 V39 起编号** |
+| T79 | 旧词汇 SRS 端点下线 | vocabulary | `/today`、`/{wordId}/review`、`/progress` 三个写/读旧表接口退役 | 三步全做完：契约/控制器/服务/mapper 语句/domain+DTO 类删除；`V38` DROP `vocab_progress`；前端 stage 假功能删除 | 契约无这三个 path，前端无调用，实测三端点 404，`vocab_progress` 表不存在 | DONE | `platform.yaml` 13535→13181 行、path 87→84；删除 7 个类 + 11 个仓储/mapper 方法；`V38__drop_legacy_vocab_progress.sql`；执行前 `COUNT(*)=0`、全量 dump `_local/db-backups/ielts_platform_pre_v38_20261227.sql`（7,918,210 B，SHA-256 `FD1A4C70…A97968`）；Flyway `now at version v38`、业务表 25→24；实测 `/today` `/progress` `POST /{id}/review` 全 404、`/notebook` 200；Java **537 例**（518+19）、Web **46 文件/335 例**、`check:openapi` exit 0、`ci:check` PASS、`smoke` 30/30、`vocabulary-books` 67/67、`vocabulary-notebook` 9/9、`writing-review` 19/19、`check-project.ps1` ERROR 0；镜像 `m0-53`/`m0-75` 已部署 6 容器 healthy |
 | T80 | 仪表盘今日词汇数失真 | dashboard | 今日已背词数按 `vocab_reviews` 统计 | `mappers/dashboard/DashboardMapper.xml` | 与 `/vocabulary/stats` 今日复习数一致 | DONE | SQL 改 `vocab_reviews.last_review_at`；`mvnw -o -B test` 全绿（见 §3） |
 | T81 | Python 门禁落地 | tooling | `ruff/mypy/pytest` 能在本机与 CI 实跑 | 根 `package.json` 的 `check:python` 改用 `python -m …` | `pnpm check:python` exit 0 | DONE | 2026-12-26 实跑：ruff 通过 / 12 文件格式正确 / mypy 8 文件无问题 / pytest 13 通过；`ci:check` 中 Python 段 PASS |
 | T82 | 架构文档拆「现状/目标」 | docs | `03-ARCHITECTURE` 不再把 RocketMQ/OSS/ACK 写成现状 | `docs/03-ARCHITECTURE.md` | 现状节只写真实组件，规划节标 `规划` | DONE | `docs/03` §2/§3 已分层标注 |
@@ -100,6 +100,14 @@
 | 2026-12-27 | T92 生词本详细解析 | `pnpm -w run check:web` + `check:openapi` | web **46 文件 / 335 例**通过、`vue-tsc`+eslint+prettier+vite build 全绿；openapi exit 0（3 条已知 `no-ambiguous-paths` warning） |
 
 | 2026-12-27 | T92 生词本详细解析 | 容器内实测 `GET /api/v1/vocabulary/notebook` | 学员 `ui.check.1225` 5 条收藏均带新字段（如 `efficient`: `partOfSpeech:"adj."`、`cefr:"B1"`、`topicLabel:"科技"`、`tags:["technology","writing"]`、`audioUkUrl:"/audio/uk/efficient.mp3"`）；`phoneticUk/phoneticUs` 这批数据为 `null`（词库只有旧单字段 `phonetic`），前端退回单音标并在无美音时不渲染美音块 |
+
+| 2026-12-27 | T79 旧词汇 SRS 退役 | `mvnw -o -B test`（services/java 根） | **537 例 / 0 失败**（business-api **518** + api-gateway 19）；较 T92 的 552 **-15**，全部是删除的旧路径用例（`VocabularyServiceTest` 9 例 + `VocabularyAuthorizationTest` 6 例），非回归 |
+
+| 2026-12-27 | T79 旧词汇 SRS 退役 | `pnpm -w run check:web` + `check:openapi` + `ci:check` | web **46 文件 / 335 例**通过（阶段筛选用例改写为「断言下拉已不存在」，条数不变）；openapi exit 0（84 条 path）；`ci:check` 四段 PASS（多语种/契约/Java/Python） |
+
+| 2026-12-27 | T79 旧词汇 SRS 退役 | Flyway + 容器内实测 | `V38` 日志 `Migrating ... to version "38 - drop legacy vocab progress"` → `now at version v38`；业务表 25→**24**、`vocab_progress` 存在性 0；学员 token 实测 `/vocabulary/today` 404、`/vocabulary/progress` 404、`POST /vocabulary/{id}/review` 404、`/vocabulary/notebook` 200 且 item 无 `stage` 键 |
+
+| 2026-12-27 | T79 旧词汇 SRS 退役 | `smoke` / `vocabulary-books` / `vocabulary-notebook` / `writing-review` | 30/30、67/67、9/9、19/19 全 PASS（镜像 `m0-53` / `m0-75`，6 容器 healthy）；`check-project.ps1` ERROR 0 / WARN 0 / INFO 5 |
 
 ## 4. 任务写法约定
 

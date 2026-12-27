@@ -28,7 +28,6 @@ function makeItem(overrides: Partial<VocabularyNotebookItem> = {}): VocabularyNo
     topicLabel: '健康',
     tags: ['health', 'writing'],
     source: 'FAVORITE',
-    stage: 2,
     lastReviewedAt: '2026-12-24T08:00:00Z',
     folderId: null,
     folderName: null,
@@ -44,7 +43,6 @@ function makeNotebookItems(): VocabularyNotebookItem[] {
       word: 'climate',
       phonetic: '/ˈklaɪmət/',
       meaningZh: '气候',
-      stage: 0,
       lastReviewedAt: '2026-12-23T08:00:00Z',
     }),
   ]
@@ -401,17 +399,13 @@ describe('生词本页 VocabularyNotebookView', () => {
     expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(1)
   })
 
-  it('阶段筛选只留对应阶段的词，排序可切到字母序', async () => {
+  it('排序可切到字母序，且不再有阶段筛选（T79 已退役 stage）', async () => {
     stubVocabularyApi({ notebookItems: makeNotebookItems(), folders: [] })
     const wrapper = mountNotebook()
     await flushPromises()
 
-    await wrapper.get('[data-testid="notebook-stage-filter"]').setValue('2')
-    await flushPromises()
-    expect(wrapper.findAll('[data-testid="notebook-item-word-1"]')).toHaveLength(1)
-    expect(wrapper.findAll('[data-testid="notebook-item-word-2"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="notebook-stage-filter"]').exists()).toBe(false)
 
-    await wrapper.get('[data-testid="notebook-stage-filter"]').setValue('ALL')
     await wrapper.get('[data-testid="notebook-sort"]').setValue('alpha')
     await flushPromises()
     const words = wrapper

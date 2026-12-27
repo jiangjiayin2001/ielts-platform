@@ -31,7 +31,6 @@ public record VocabularyNotebookItemDto(
         String topicLabel,
         List<String> tags,
         String source,
-        int stage,
         String lastReviewedAt,
         String favoritedAt,
         String mastery,

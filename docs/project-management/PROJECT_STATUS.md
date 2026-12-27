@@ -11,14 +11,14 @@
 | 仓库根 | `E:\桌面\雅思平台项目\ielts-platform` | `git rev-parse --show-toplevel` |
 | 分支 | `feat/m1-2-practice-backend` | `git branch --show-current` |
 | 里程碑 | M1 身份与管理员（完成）、M2 学习核心（词汇/练习/仪表盘基本完成）、M3 AI 批改（规则引擎 + ai-service 启发式端点，默认仍走规则引擎） | 见 `TASK_REGISTRY.md` |
-| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V37**，**25 张表**（其中 vocab_* **11 张**） | `flyway_schema_history` / `information_schema` |
+| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V38**，**24 张表**（其中 vocab_* **10 张**） | `flyway_schema_history` / `information_schema` |
 | 后端 | Spring Boot **4.2.0** / Java **21** / MyBatis 4.1.0，模块 `business-api`(8081) + `api-gateway`(8080) | `pom.xml` |
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-74`、`ielts-business-api:m0-52`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-75`、`ielts-business-api:m0-53`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
-| 契约 | `contracts/openapi/platform.yaml`，87 条路径 | 文件 |
+| 契约 | `contracts/openapi/platform.yaml`，84 条路径 | 文件 |
 
 ## 2. 门禁真值（最近一次实跑，2026-12-27）
 
@@ -55,7 +55,7 @@
 | 消息队列 / 对象存储 / 可观测性 | 无 RocketMQ、无 OSS、无 OpenTelemetry 接入；文件存本地 `uploads` 卷 |
 | 生产部署 | 只有 `compose` 与 kind + helm；`docs/08-ALIYUN-DEPLOYMENT.md` 是规划，未实施 |
 | 学员自建词书 | T71 已上线：建/改名/删/加词/移词/词表，私有隔离，最多 20 本；暂不支持共享给他人（见 `docs/modules/vocabulary.md`） |
-| 旧词汇 SRS | `/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress` 读旧表 `vocab_progress`（0 行），已在契约标 deprecated（T79） |
+| 旧词汇 SRS | **已退役（T79 / ADR 0008，2026-12-27）**：三个旧端点（`/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress`）连同契约 schema 全部删除，实测均返回 404；`V38` 已 DROP 表 `vocab_progress`（执行前 0 行，全量备份 `_local/db-backups/ielts_platform_pre_v38_20261227.sql`）。生词本行上的「阶段 X/5」与阶段筛选一并删除 |
 | Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧默认不调用（开关关闭），开启后才会走 AI。`check:python` exit 0（pytest 25） |
 | gateway / ai-service 镜像 | tag 数字仍是 `m0-9`，但**内容与各自代码最新提交一致**：ai-service 源码最后改动 2026-12-05 = 镜像创建日；api-gateway 最后改动 2026-12-24 = 镜像创建日。属命名不统一，不是内容落后（T83 已按此结论关闭） |
 

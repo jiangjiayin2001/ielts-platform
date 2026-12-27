@@ -47,12 +47,12 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ### 学习数据
 - `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V17 已建，接口 `GoalsController` 已接；2026-12-26 实测库中 1 行）
-- 词汇模块的 11 张表已于 V16–V36 落地（`V37` 只给学员自建词书加 `(owner_user_id, name)` 唯一键，不新增表），见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准；`vocab_progress`（V16）自 V27 起不再写入，仅作历史保留
+- 词汇模块现行 **10 张表**（V16–V36 建 11 张，`V38` 删掉 `vocab_progress`；`V37` 只给学员自建词书加 `(owner_user_id, name)` 唯一键，不新增表），见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
 
-### 3.1 词汇模块实际表结构（V37 实测，`information_schema` 核对，2026-12-26）
+### 3.1 词汇模块实际表结构（V38 实测，`information_schema` 核对，2026-12-27；全库 24 张业务表）
 
-词书选择业务依赖下面 5 张表，其余 7 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags`）属于词库、生词本与标签，不在选择流程里改结构。
+词书选择业务依赖下面 5 张表，其余 5 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags` 中的词库/生词本/标签部分）属于词库、生词本与标签，不在选择流程里改结构；`vocab_progress` 已于 `V38` 删除。
 
 - `vocab_books` — 词书
   - `id`、`slug`（唯一）、`name`、`description`、`level`、`exam_type`（V36 加，默认 `IELTS`）、`source`、`sort_order`、`built_in`、`owner_user_id`（V36 加，`NULL` = 预设词书，非空 = 学员自建）
@@ -67,7 +67,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
   - `UNIQUE(user_id, word_id)`：同一用户同一单词**只有一行**状态，因此不可能为同一个词生成两条学习记录
   - `state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at`
   - 索引：`uk_vocab_reviews_user_word(user_id, word_id)`、`idx_vocab_reviews_user_due(user_id, due_at)`
-- `vocab_progress` — **旧表，0 行，已被 `vocab_reviews` 取代**。`/vocabulary/progress`、`/vocabulary/today` 曾读这张表导致学习页进度恒 0%；现已改为读 `/entry` + `vocab_reviews`，这张表待确认后下线
+- ~~`vocab_progress`~~ — **已于 `V38`（T79 / ADR 0008）删除**。V16 旧 SRS 表（`stage` 0–5 + `next_review_at`），自 V27 起不再写入、长期 0 行；读它的 `/vocabulary/progress`、`/vocabulary/today` 两个端点同批删除。学习进度以 `vocab_reviews` 为唯一真相
 
 三条与业务强相关的口径（改动前先读）：
 
@@ -118,7 +118,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ## 6. 迁移要求
 
-- 每个迁移文件唯一递增版本；**V1–V37 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
+- 每个迁移文件唯一递增版本；**V1–V38 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
 - 迁移内不写业务种子数据；管理员账号由受控运维脚本创建。
 - 生产变更优先 expand-and-contract，避免一次发布同时破坏旧版本。
 - 删除列/表必须先确认无旧代码依赖并有备份。
