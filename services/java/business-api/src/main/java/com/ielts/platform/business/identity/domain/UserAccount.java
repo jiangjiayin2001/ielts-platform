@@ -18,8 +18,14 @@ public record UserAccount(
         String displayName,
         String timezone,
         String locale,
-        Instant createdAt
+        Instant createdAt,
+        boolean mustChangePassword,
+        int failedLoginCount,
+        Instant lockedUntil,
+        Instant passwordChangedAt
 ) {
+    public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_ACTIVE = "ACTIVE";
     public static final String STATUS_DISABLED = "DISABLED";
+    public static final String STATUS_LOCKED = "LOCKED";
 }

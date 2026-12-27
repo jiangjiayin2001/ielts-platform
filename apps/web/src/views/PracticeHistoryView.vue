@@ -5,7 +5,8 @@ import { RouterLink } from 'vue-router'
 import { ApiClientError } from '../api/http'
 import { fetchPracticeHistory, type PracticeHistoryItem } from '../api/practice'
 import { ROUTES } from '../constants/routes'
-import { EMPTY_PLACEHOLDER, formatDateTime, formatElapsedSeconds } from '../utils/format'
+import { skillLabel } from '../constants/practice'
+import { formatDateTime, formatElapsedSeconds } from '../utils/format'
 
 const HISTORY_LIMIT = 20
 const items = ref<PracticeHistoryItem[]>([])
@@ -15,6 +16,12 @@ const errorMessage = ref('')
 function resolveErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message
   return '操作没成功，请稍后再试'
+}
+
+function historyTitle(item: PracticeHistoryItem): string {
+  const paperTitle = item.paperTitle?.trim()
+  if (item.paperId && paperTitle) return `整卷 · ${paperTitle}`
+  return item.questionSetTitle
 }
 
 async function loadHistory() {
@@ -35,18 +42,12 @@ onMounted(loadHistory)
 <template>
   <main class="practice">
     <header class="practice__header">
-      <RouterLink
-        class="practice__back"
-        :to="ROUTES.STUDENT_PRACTICE"
-        data-testid="practice-history-back"
-      >
-        返回练习中心
-      </RouterLink>
-      <h1 class="auth-title">练习历史</h1>
+      <p class="auth-eyebrow">练习记录</p>
+      <h1 class="auth-title">练习记录</h1>
     </header>
 
     <section class="home-card" aria-labelledby="history-title">
-      <h2 id="history-title" class="home-card__title">历史成绩</h2>
+      <h2 id="history-title" class="home-card__title">练习记录</h2>
 
       <p v-if="isLoading" class="practice__hint">加载中…</p>
       <p
@@ -68,16 +69,20 @@ onMounted(loadHistory)
           data-testid="practice-history-item"
         >
           <div class="practice__record-main">
-            <strong>{{ item.questionSetTitle }}</strong>
-            <p class="practice__meta">提交时间：{{ formatDateTime(item.submittedAt) }}</p>
+            <strong>{{ historyTitle(item) }}</strong>
+            <p class="practice__meta">
+              <template v-if="item.skill">{{ skillLabel(item.skill) }} · </template>
+              提交时间：{{ formatDateTime(item.submittedAt) }}
+            </p>
           </div>
           <div class="practice__record-stats">
-            <span class="practice__score">
-              得分 {{ item.correctCount }} / {{ item.totalQuestions }}
-            </span>
-            <span class="practice__meta">
-              正确率 {{ item.scorePercent === null ? EMPTY_PLACEHOLDER : `${item.scorePercent}%` }}
-            </span>
+            <span v-if="item.scorePercent === null" class="practice__score">待评分</span>
+            <template v-else>
+              <span class="practice__score">
+                得分 {{ item.correctCount }} / {{ item.totalQuestions }}
+              </span>
+              <span class="practice__meta">正确率 {{ item.scorePercent }}%</span>
+            </template>
             <span class="practice__meta">用时 {{ formatElapsedSeconds(item.elapsedSeconds) }}</span>
           </div>
         </li>
@@ -108,16 +113,6 @@ onMounted(loadHistory)
 .practice__header {
   display: grid;
   gap: 0.4rem;
-}
-
-.practice__back {
-  color: var(--color-text-subtle);
-  font-size: 0.88rem;
-  text-decoration: none;
-}
-
-.practice__back:hover {
-  color: var(--color-text);
 }
 
 .home-card {

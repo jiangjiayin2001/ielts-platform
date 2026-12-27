@@ -60,6 +60,26 @@ class CurrentUserTest {
     }
 
     @Test
+    void requireOpsReturnsOpsForOpsAuthorityOnly() {
+        authenticate(jwt(USER_ID.toString()), roleAuthorities(UserRole.OPS));
+
+        assertThat(CurrentUser.requireOps()).isEqualTo(UserRole.OPS);
+        assertThatThrownBy(CurrentUser::requireAdmin)
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void requireOpsDeniesAdminAndStudentWithAccessDenied() {
+        authenticate(jwt(USER_ID.toString()), roleAuthorities(UserRole.ADMIN));
+        assertThatThrownBy(CurrentUser::requireOps)
+                .isInstanceOf(AccessDeniedException.class);
+
+        authenticate(jwt(USER_ID.toString()), roleAuthorities(UserRole.STUDENT));
+        assertThatThrownBy(CurrentUser::requireOps)
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
     void requireRoleDeniesWhenNoRoleAuthorityIsGranted() {
         authenticate(jwt(USER_ID.toString()), List.of());
 

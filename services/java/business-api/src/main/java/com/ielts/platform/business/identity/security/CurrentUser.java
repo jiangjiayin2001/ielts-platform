@@ -67,6 +67,19 @@ public final class CurrentUser {
         return role;
     }
 
+    /**
+     * Requires the {@link UserRole#OPS} role; throws {@link AccessDeniedException} (403) for any
+     * other role or for a token without a recognized role. Symmetric to {@link #requireAdmin()}:
+     * an ADMIN token is not granted operations access.
+     */
+    public static UserRole requireOps() {
+        UserRole role = requireRole();
+        if (role != UserRole.OPS) {
+            throw new AccessDeniedException("Access is denied.");
+        }
+        return role;
+    }
+
     private static boolean hasAuthority(Collection<GrantedAuthority> authorities, String authority) {
         if (authorities == null) {
             return false;

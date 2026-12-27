@@ -8,6 +8,7 @@ describe('App', () => {
     const wrapper = mount(App, {
       global: {
         stubs: {
+          AppShell: { template: '<div><slot /></div>' },
           RouterView: { template: '<div data-testid="router-view" />' },
         },
       },

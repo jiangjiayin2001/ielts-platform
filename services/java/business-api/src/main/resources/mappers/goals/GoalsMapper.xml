@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.goals.mapper.GoalsMapper">
+
+    <!--
+      Learner learning goals (T38 / V17): columns are always enumerated, every value is bound as a
+      parameter, and the single-row upsert keys on PRIMARY KEY (user_id). A full PUT overwrites
+      every nullable column, so omitted fields are cleared on purpose.
+    -->
+
+    <resultMap id="LearningGoalsResultMap"
+               type="com.ielts.platform.business.goals.domain.LearningGoalsRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="user_id" javaType="java.util.UUID" jdbcType="CHAR" name="userId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="target_overall" javaType="java.math.BigDecimal" jdbcType="DECIMAL"
+                 name="targetOverall"/>
+            <arg column="target_listening" javaType="java.math.BigDecimal" jdbcType="DECIMAL"
+                 name="targetListening"/>
+            <arg column="target_reading" javaType="java.math.BigDecimal" jdbcType="DECIMAL"
+                 name="targetReading"/>
+            <arg column="target_writing" javaType="java.math.BigDecimal" jdbcType="DECIMAL"
+                 name="targetWriting"/>
+            <arg column="target_speaking" javaType="java.math.BigDecimal" jdbcType="DECIMAL"
+                 name="targetSpeaking"/>
+            <arg column="exam_date" javaType="java.time.LocalDate" jdbcType="DATE"
+                 name="examDate"/>
+            <arg column="daily_minutes" javaType="java.lang.Integer" jdbcType="INTEGER"
+                 name="dailyMinutes"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="createdAt"/>
+            <arg column="updated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="updatedAt"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectGoals" resultMap="LearningGoalsResultMap">
+        SELECT g.user_id,
+               g.target_overall,
+               g.target_listening,
+               g.target_reading,
+               g.target_writing,
+               g.target_speaking,
+               g.exam_date,
+               g.daily_minutes,
+               g.created_at,
+               g.updated_at
+        FROM learning_goals g
+        WHERE g.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <insert id="upsertGoals">
+        INSERT INTO learning_goals
+            (user_id, target_overall, target_listening, target_reading, target_writing,
+             target_speaking, exam_date, daily_minutes, created_at, updated_at)
+        VALUES
+            (#{userId, jdbcType=CHAR},
+             #{targetOverall, jdbcType=DECIMAL},
+             #{targetListening, jdbcType=DECIMAL},
+             #{targetReading, jdbcType=DECIMAL},
+             #{targetWriting, jdbcType=DECIMAL},
+             #{targetSpeaking, jdbcType=DECIMAL},
+             #{examDate, jdbcType=DATE},
+             #{dailyMinutes, jdbcType=INTEGER},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+            target_overall = VALUES(target_overall),
+            target_listening = VALUES(target_listening),
+            target_reading = VALUES(target_reading),
+            target_writing = VALUES(target_writing),
+            target_speaking = VALUES(target_speaking),
+            exam_date = VALUES(exam_date),
+            daily_minutes = VALUES(daily_minutes),
+            updated_at = VALUES(updated_at)
+    </insert>
+
+    <!-- "Today" for daysUntilExam is evaluated in the learner's own timezone; the service falls
+         back to Asia/Shanghai when the profile row or value is missing. -->
+    <select id="selectUserTimezone" resultType="java.lang.String">
+        SELECT p.`timezone`
+        FROM user_profiles p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+</mapper>

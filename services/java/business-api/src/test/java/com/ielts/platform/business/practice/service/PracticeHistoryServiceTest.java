@@ -97,10 +97,10 @@ class PracticeHistoryServiceTest {
                 row(SESSION_ID, "已下架题集", 3, 1, 45),
                 row(UUID.randomUUID(), "Reading set 2", 3, 2, 60),
                 row(UUID.randomUUID(), "Empty set", 0, 0, 0),
-                new PracticeHistoryRow(UUID.randomUUID(), "Empty set 2", Instant.parse("2026-12-24T08:00:00Z"),
-                        0, null, null),
-                new PracticeHistoryRow(UUID.randomUUID(), "Missing correct count",
-                        Instant.parse("2026-12-24T08:00:00Z"), 4, null, null)));
+                new PracticeHistoryRow(UUID.randomUUID(), "Empty set 2", "READING",
+                        Instant.parse("2026-12-24T08:00:00Z"), 0, 0, null, null),
+                new PracticeHistoryRow(UUID.randomUUID(), "Missing correct count", "READING",
+                        Instant.parse("2026-12-24T08:00:00Z"), 4, 4, null, null)));
 
         PracticeHistoryDataDto history = service.getHistory(null);
 
@@ -149,8 +149,8 @@ class PracticeHistoryServiceTest {
         UUID latestSessionId = UUID.fromString("66666666-6666-4666-8666-666666666666");
         UUID olderSessionId = UUID.fromString("77777777-7777-4777-8777-777777777777");
         when(repository.findSubmittedHistory(eq(STUDENT_ID), anyString(), eq(20))).thenReturn(List.of(
-                new PracticeHistoryRow(latestSessionId, "Empty set", Instant.parse("2026-12-24T09:00:00Z"),
-                        0, 0, 10),
+                new PracticeHistoryRow(latestSessionId, "Empty set", "READING",
+                        Instant.parse("2026-12-24T09:00:00Z"), 0, 0, 0, 10),
                 row(olderSessionId, "Reading set 2", 4, 2, 60)));
 
         PracticeHistoryDataDto history = service.getHistory(null);
@@ -162,9 +162,25 @@ class PracticeHistoryServiceTest {
         assertThat(history.items().get(1).scorePercent()).isEqualTo(50);
     }
 
+    @Test
+    @DisplayName("an attempt with no gradable answer reports a null scorePercent instead of 0")
+    void nonGradableAttemptHasNullScorePercent() {
+        when(repository.findSubmittedHistory(eq(STUDENT_ID), anyString(), eq(20))).thenReturn(List.of(
+                new PracticeHistoryRow(UUID.randomUUID(), "Writing set", "WRITING",
+                        Instant.parse("2026-12-24T10:00:00Z"), 1, 0, 0, 90),
+                new PracticeHistoryRow(UUID.randomUUID(), "Mixed set", "READING",
+                        Instant.parse("2026-12-24T10:05:00Z"), 3, 1, 1, 120)));
+
+        PracticeHistoryDataDto history = service.getHistory(null);
+
+        assertThat(history.items())
+                .extracting(item -> item.scorePercent())
+                .containsExactly(null, 100);
+    }
+
     private static PracticeHistoryRow row(UUID sessionId, String title, int total, Integer correct, Integer elapsed) {
         return new PracticeHistoryRow(
-                sessionId, title, Instant.parse("2026-12-24T08:05:00Z"), total, correct, elapsed);
+                sessionId, title, "READING", Instant.parse("2026-12-24T08:05:00Z"), total, total, correct, elapsed);
     }
 
     private static void authenticate(UserRole role) {

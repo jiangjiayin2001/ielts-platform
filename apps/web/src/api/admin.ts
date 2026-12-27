@@ -1,6 +1,7 @@
 import { STUDENT_STATUS_SUSPENDED } from '../constants/admin'
 import { ERROR_CODES } from '../constants/errorCodes'
 import { ApiClientError, request } from './http'
+import type { PracticeHistoryData } from './practice'
 import type {
   StudentDetail,
   StudentListData,
@@ -84,6 +85,14 @@ export const adminApi = {
       { method: 'GET' },
     )
     return envelope.data.student
+  },
+
+  async getStudentPracticeHistory(id: string): Promise<PracticeHistoryData> {
+    const envelope = await request<PracticeHistoryData>(
+      `/v1/admin/students/${encodeURIComponent(id)}/practice-history`,
+      { method: 'GET' },
+    )
+    return envelope.data
   },
 
   async updateStudentStatus(id: string, body: StudentStatusUpdateRequest): Promise<StudentDetail> {

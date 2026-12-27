@@ -9,10 +9,12 @@ class RoleAuthorityTest {
 
     @Test
     void roleAuthorityUsesSinglePrefixAndEnumName() {
-        assertThat(UserRole.values()).containsExactly(UserRole.STUDENT, UserRole.ADMIN);
+        assertThat(UserRole.values())
+                .containsExactly(UserRole.STUDENT, UserRole.ADMIN, UserRole.OPS);
         assertThat(RoleAuthority.PREFIX).isEqualTo("ROLE_");
         assertThat(RoleAuthority.of(UserRole.STUDENT)).isEqualTo("ROLE_STUDENT");
         assertThat(RoleAuthority.of(UserRole.ADMIN)).isEqualTo("ROLE_ADMIN");
+        assertThat(RoleAuthority.of(UserRole.OPS)).isEqualTo("ROLE_OPS");
     }
 
     @Test
@@ -40,5 +42,6 @@ class RoleAuthorityTest {
         assertThat(SecurityPaths.AUTH_LOGIN).isEqualTo("/api/v1/auth/login");
         assertThat(SecurityPaths.AUTH_REFRESH).isEqualTo("/api/v1/auth/refresh");
         assertThat(SecurityPaths.ADMIN_PREFIX).isEqualTo("/api/v1/admin/**");
+        assertThat(SecurityPaths.OPS_PREFIX).isEqualTo("/api/v1/ops/**");
     }
 }

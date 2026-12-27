@@ -95,3 +95,40 @@
 | 2026-12-25 | T24 接口文档页：`/docs` 懒加载 Swagger UI、契约由 Vite/nginx 直出、nginx 开 gzip；实测 20 个 operation，Web 17 文件 79 例 | L1 |
 | 2026-12-25 | T23 性能：题库 Redis 短缓存（60s、降级静默）+ 交卷复用判分行；Java **232** 例 0 失败 | L1 |
 | 2026-12-25 | FIX-1：登录 403（开发态 CORS 未放 `127.0.0.1`）+ 管理员显示名乱码；修后 `127.0.0.1:5173` 登录直达 `/admin`，冒烟 30 项全 PASS | L1 |
+| 2026-12-25 | T25 修 5 处 UI 缺陷：成绩页不再露 A/B/C 标签、账号时区、单选正确答案提示、选项选中态、详情非法 id 文案；Web 18 文件 91 例 | L1 |
+| 2026-12-25 | T26 全站菜单栏（AppShell）+ 做题页改雅思机考版（状态栏/答题卡/固定操作条）；Web 94 例 | L1 |
+| 2026-12-25 | T27 六项走查修复：角色不符整页 403、计时改正向、判断题贴机考、学员首页去死入口、结果页恒显正确答案、列表补「难度」 | L1 |
+| 2026-12-25 | 新增 `scripts/dev/clean-e2e-data.ps1`（清理 e2e+ 账号与「E2E 冒烟题库」，支持 -DryRun），演示库已清 | L1 |
+| 2026-12-25 | T28 四技能兼容：V14 放开五题型 + `audio_url`、写作/口语不判分口径（`gradable`/`scorePercent` 可空）、前端按题型渲染（听力音频/阅读长文/写作字数/口语 Part+要点+计时）、自制四套样题与听力音频；Java 242 例、Web 99 例 | L1 |
+| 2026-12-25 | T28 真机集成走查（豆包）修 5 处：听力音频 MIME 补 `audio/wav` + 长缓存、种子阅读题干换行改用 `CHAR(10 USING utf8mb4)`（原写法被 MySQL 转成 base64）、历史与结果页不可判分题改「待评分」而非 0%、学员首页去掉「功能正在准备中」并给可用入口、历史百分比分母改为可判分题；Java **243** 例、Web **100** 例 | L1 |
+| 2026-12-25 | T29 收尾批次（CodeBuddy 写 / 豆包审 + 集成验证）：管理端学员详情新增「练习记录」（`GET /api/v1/admin/students/{id}/practice-history`，复用学员历史 SQL 与 DTO，限 20 条、ADMIN 双闸、落审计），`PracticeHistoryItem` 增 `skill`；落地页文案覆盖听说读写；`/docs` 页排版（补 `--space-*` 变量，此前引用但未定义）；Vite 加最小 `manualChunks`（vendor 与 swagger 分包）；Java **249** 例、Web **18 文件 102 例**、契约通过、冒烟 30 项 | L1 |
+| 2026-12-25 | T38–T40 学员侧能力：学习目标 + 仪表盘（V17）、写作批改规则引擎（V21）、词汇收藏与生词本（V22）；CodeBuddy 写 / 豆包审 + 门禁 | L1 |
+| 2026-12-25 | T42–T44 题型精练：`/app/drills` 列表按技能/题型/场景筛选，精练答题页改机考观感，题库与整卷题库共用 `question_sets` | L1 |
+| 2026-12-25 | T45 管理端题库统一：V23 `question_sets.source_label`，题库列表/新建/改属性/删除/上下架，试卷内的 Part 删除返回 409「这是试卷里的一个部分，请到试卷里删除」 | L1 |
+| 2026-12-25 | 走查修 6 处：详解页题干露出 `{{n}}`、写作/口语详解显示「得分 0/0」、真题模拟「上次成绩」假成绩、表格重复「继续作答」按钮、「提交本题」误触发整卷交卷、机考页仍套站内 header（改 `meta.immersive`） | L1 |
+| 2026-12-25 | 走查修 2 处（写作报告）：同句重复出现在两条「改写示例」、`per cent` 被拆成高频实词；改写策略改为词级升级 / `%` 缩写 / 补衔接词，改不出差别就不硬造对照 | L1 |
+| 2026-12-25 | T46 精练机考化 + 9 题型录入：精练答题页深色 header/题号条/随时交卷/详解页，题型中文标签，管理端可录入多选·匹配·填空·是非未给出；`formatPromptBlanks` 抽公共 | L1 |
+| 2026-12-25 | T47 精练划词高亮 + 笔记（`ashore:drill:{sessionId}`）、首页四科统计新增 `submittedSessions`（写作/口语改显示「已提交 N 套」）、管理端 Part 行不再显示整卷时长 | L1 |
+| 2026-12-25 | T48 管理端单题编辑/删除：`PATCH`/`DELETE /api/v1/admin/practice/question-sets/{id}/questions/{qid}`，删除后 seq 连续重排，只剩一题返回 409 | L1 |
+| 2026-12-25 | 管理端四张表加 `min-width: 0`，801px 下页面级横向滚动消失、只留表格内部滚动；题库列表副标题改为「试卷 · Part N」 | L1 |
+| 2026-12-25 | T49 单题删除保护：题目已被学员作答过时返回 409 `ADMIN_PRACTICE_QUESTION_IN_USE`，精练列表「进行中」文案 | L1 |
+| 2026-12-25 | 走查修 3 处：首页「最近记录」把精练会话错链到整卷结果页（改按 `paperId`/`questionSetId` 分流并标「题型精练」）、Band 预估只用整卷满 40 题记录、精练列表题组按 Part 1→4 排序且独立题组置底 | L1 |
+| 2026-12-25 | 走查修 2 处（精练答题）：判断题/是非题没有 options 时只给一个输入框（改为 TRUE/FALSE/NOT GIVEN 三键并回传原值）、多选题只能单选（改为可多选，回传逗号标签；后端 `PracticeGrader` 既已支持）；Java **420** 例、Web **30 文件 187 例** | L1 |
+| 2026-12-25 | 清掉仓库里 `platform\business `（尾随空格）的重复目录，`git status` 不再告警 | L1 |
+| 2026-12-26 | 项目治理审查（`项目治理审查报告-2026-12-26.md`）：门禁实测、目录治理、版本漂移、35 份 Markdown 逐份核对；B 档执行——`git rm` 6 个死文件（2 组件 + 2 视图 + 2 spec）、删 4 个 `.log` 与 `services/java/{tmp,.idea}`、根 `.idea` 与仓库 `.codebuddy`（34 份任务卡）移入 `_archive-2026-12-26/` | MainAgent |
+| 2026-12-26 | T70 词书选择业务重做（V36）：`vocab_books` 加 `examType/ownerUserId`、`vocab_settings` 加 `review_per_day/listen_enabled/spelling_enabled/study_scope/selected_at`；`/vocabulary/entry` 四态门禁（NO_BOOK/BOOK_EMPTY/READY/ALL_DONE）、`PUT /vocabulary/books` 覆盖式多选、每书计划、`/study/queue?mode=` 新词/复习两道独立配额；删掉「回落 sort_order 最小词书」的默认书逻辑 | MainAgent |
+| 2026-12-26 | 修 3 个真实缺陷：① 选了空词书时队列静默返回空（新增 `requireStudyableBooks` → 409 `VOCABULARY_BOOK_EMPTY`）；② `mode=REVIEW` 无到期词时 `source` 谎报 `NEW`；③ 管理端删书 500（`UPDATE vocab_settings SET book_id = NULL` 撞主键 NOT NULL → 改为整行删计划、历史保留）；另修 `selectBookStats` 可见性（管理员建的书 `built_in=0` 学员端看不到） | MainAgent |
+| 2026-12-26 | 管理端词书/标签进契约（8 个端点），建书支持 `examType`（IELTS/TOEFL/GRE/CET4/CET6，缺省 IELTS）；删书/删标签返回 `{bookId}`/`{tagId}` 而非复用 `{wordId}`；`check:openapi` exit 0（3 条历史路径歧义警告） | MainAgent |
+| 2026-12-26 | 验收：`scripts/e2e/vocabulary-books.ps1` **43 项断言全 PASS**（边界 A–H + 用户隔离 + 计划保存 + 考试筛选 + 删书清理）；Java **595** 例 0 失败、Web **46 文件 328 例**、`pnpm check` exit 0；镜像 `ielts-business-api:m0-44` | MainAgent |
+| 2026-12-26 | UI 走查词书选择页（1440/1366/390）：sticky footer 压住最后一行卡片、搜索按钮撑满半屏、7 组小字挤成一坨、进度条 2px 看不清 → 全部修（页面底部留白、按钮收缩、信息分两层、进度条加深加粗、操作区上边框吸底、手机 CTA 全宽）；学习页入口守卫实测：未选书访问 `/app/vocabulary` 会 `replace` 到 `/app/vocabulary/books?reason=no-book` | MainAgent |
+| 2026-12-26 | 修「学习进度隔离」残留：`/vocabulary/stats` 的按状态/按话题分布原为全库口径（`countReviewsByState`/`countTopicStats` 只按 user 过滤），现按已选词书过滤，掌握阈值改为传 `VocabularyMastery.STABILITY_DAYS`；镜像升 `m0-45`、web 升 `m0-69` | MainAgent |
+| 2026-12-26 | 题库接口收敛（B 档）：删前端未用导出 `listQuestionSets`/`createQuestionSet`/`adminPracticeApi`/`adminQuestionSetsApi`、删 `createAdminQuestionSet`（硬编码旧前缀），旧前缀常量改名 `LEGACY_QUESTION_SETS_PATH` 并写明只读兼容；契约给 5 个旧 operation 标 `deprecated: true`；`check:openapi` 仍 exit 0 | MainAgent |
+| 2026-12-26 | 复验：Java **595** 例 0 失败（62 个测试类）、Web **46 文件 328 例** + build、`pnpm check` exit 0、词书验收 **43 项全 PASS**（m0-45 镜像） | MainAgent |
+| 2026-12-26 | 治理收尾（B 档后续）：重建 `ielts-business-api:m0-46`、`ielts-web:m0-70` 并同步 compose / Helm values / `kind/load-images.ps1` / `docs/07` 四处 tag；删死组件 `AdminPaperFormDialog.vue`（全仓 0 引用）；新增 `DashboardMapperVocabMetricTest` 钉住「今日背词数读 `vocab_reviews`」 | MainAgent |
+| 2026-12-26 | 复验（新镜像）：Java **597** 例 0 失败（63 个测试类）、Web **46 文件 328 例** + build、冒烟 `smoke.ps1` **30 项全 PASS**、词书验收 **43 项全 PASS**；学员实调 `GET /api/v1/dashboard` 得 `today.vocabReviewed=12`（旧口径恒 0） | MainAgent |
+| 2026-12-26 | 出退役方案 `docs/adr/0008-retire-legacy-vocab-srs.md`：步骤 1（已做，标 deprecated + 前端无入口 + 仪表盘改表）、步骤 2 删契约/服务/语句、步骤 3 `V37` 删 `vocab_progress`，三步都必须先有 dump；T79 置 BLOCKED 等确认 | MainAgent |
+| 2026-12-26 | T71 学员自建词书（后端）：`V37` 加唯一键 `uk_vocab_books_owner_name(owner_user_id,name)`；`VocabularyCustomBookService` 6 方法 + 6 端点（`/vocabulary/custom-books*`）+ mapper 15 语句 + 4 错误码；`VocabularyCatalogItemDto.editable`；`VocabularyCustomBookServiceTest` 11 例、`VocabularyAuthorizationTest` +1 例 | MainAgent |
+| 2026-12-26 | T71 前端：词书页「新建我的词书」+ 卡片改名/加词/删除 + 抽屉词表 + 两个弹窗 + 加词 picker；`api/{types,vocabulary}.ts` 6 个调用；`errorCodes.ts` 两处补 4 码；`VocabularyBooksView.spec.ts` +5 例（19 例全绿） | MainAgent |
+| 2026-12-26 | T71 真 bug 与守卫：e2e 打真库时 `GET /custom-books/{id}/words` 500（`resultType` 自动映射把 `CHAR(36)` 取成 String，构造器要 UUID → `argument type mismatch`）→ 改显式 constructor `resultMap` + `UuidTypeHandler`；新增 `VocabularyMapperXmlBindingTest` 3 例钉住（改回 `resultType` 即红） | MainAgent |
+| 2026-12-26 | T71 验收：`V37` 已 apply（成功 1）；镜像 `ielts-business-api:m0-48`、`ielts-web:m0-71` 并同步四处 tag；Java **612** 例（593+19）0 失败、Web **46 文件 333 例**、`check:openapi` exit 0、`check:python` exit 0、词书 e2e **67/67 PASS**、冒烟 30/30 PASS、6 容器 healthy | MainAgent |
+| 2026-12-26 | 死 Java 类清理：扫 `services/java` 全部 java/xml/yaml 文本引用得 49 个疑似，逐个核实后 47 个为 Spring 装配/接口实现假阳性，真死类 2 个（`QuestionSetDifficulty`、`VocabularyTasksDataDto`）→ 删除；`mvnw -o -B test` 597 例仍全绿，api 镜像用新 jar 重建、healthy，冒烟 30 项复跑全 PASS | MainAgent |

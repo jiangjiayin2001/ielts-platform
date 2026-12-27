@@ -82,7 +82,7 @@ function parseRetryAfter(value: string | null): number | undefined {
   return Number.isInteger(seconds) && seconds >= 1 ? seconds : undefined
 }
 
-function fallbackCodeForStatus(status: number): ClientErrorCode {
+export function fallbackCodeForStatus(status: number): ClientErrorCode {
   switch (status) {
     case 400:
       return ERROR_CODES.VALIDATION_ERROR

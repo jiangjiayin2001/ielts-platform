@@ -4,6 +4,7 @@ import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 
 import java.time.Instant;
@@ -28,6 +29,8 @@ public interface PracticeRepository {
     Optional<PracticeSessionRow> findSession(UUID sessionId, UUID userId);
 
     List<PracticeAnswerRow> findAnswers(UUID sessionId);
+
+    List<QuestionSetProgressRow> findQuestionSetProgress(UUID userId);
 
     /** History of one learner in the given status, bounded by a positive limit (no offset). */
     List<PracticeHistoryRow> findSubmittedHistory(UUID userId, String status, int limit);

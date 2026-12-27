@@ -21,6 +21,12 @@ import com.ielts.platform.business.identity.repository.RefreshTokenRepository;
 import com.ielts.platform.business.identity.security.CurrentUser;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AuthAuditLogger;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
+import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
+import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
+import com.ielts.platform.business.practice.dto.PracticeHistoryItemDto;
+import com.ielts.platform.business.practice.repository.PracticeRepository;
+import com.ielts.platform.business.practice.service.PracticeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -48,11 +54,13 @@ public class AdminStudentService {
 
     public static final String ACTION_LIST = "ADMIN_STUDENTS_LIST";
     public static final String ACTION_VIEW = "ADMIN_STUDENT_VIEW";
+    public static final String ACTION_PRACTICE_HISTORY = "ADMIN_STUDENT_PRACTICE_HISTORY";
     public static final String ACTION_STATUS = "ADMIN_STUDENT_STATUS";
     public static final String ACTION_EXPORT = "ADMIN_STUDENT_EXPORT";
 
     private static final int MAX_QUERY_LENGTH = 100;
     private static final int MAX_REASON_LENGTH = 200;
+    private static final int STUDENT_HISTORY_LIMIT = 20;
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final DateTimeFormatter UTC_SECONDS =
@@ -61,6 +69,7 @@ public class AdminStudentService {
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
     private final AdminStudentRepository studentRepository;
+    private final PracticeRepository practiceRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuthAuditLogger auditLogger;
     private final AdminProperties properties;
@@ -68,12 +77,14 @@ public class AdminStudentService {
 
     public AdminStudentService(
             AdminStudentRepository studentRepository,
+            PracticeRepository practiceRepository,
             RefreshTokenRepository refreshTokenRepository,
             AuthAuditLogger auditLogger,
             AdminProperties properties,
             StudentExportWriter exportWriter
     ) {
         this.studentRepository = studentRepository;
+        this.practiceRepository = practiceRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogger = auditLogger;
         this.properties = properties;
@@ -116,6 +127,28 @@ public class AdminStudentService {
             AdminStudentRecord record = studentRepository.findStudentById(studentId, Instant.now())
                     .orElseThrow(AdminException::studentNotFound);
             return new StudentDataDto(toDetail(record));
+        });
+    }
+
+    /**
+     * Recent submitted practice attempts of one student (newest first, bounded to 20).
+     *
+     * <p>Reuses the learner history query and DTO mapping so score denominators and the
+     * pending-review semantics stay identical on both sides.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    public PracticeHistoryDataDto getStudentPracticeHistory(String rawStudentId, String clientIp) {
+        AdminCaller caller = currentCaller();
+        return audited(ACTION_PRACTICE_HISTORY, rawStudentId, caller, clientIp, null, target -> {
+            UUID studentId = requireStudentId(rawStudentId, target);
+            studentRepository.findStudentById(studentId, Instant.now())
+                    .orElseThrow(AdminException::studentNotFound);
+            List<PracticeHistoryRow> rows = practiceRepository.findSubmittedHistory(
+                    studentId, PracticeSessionStatus.SUBMITTED.toDatabase(), STUDENT_HISTORY_LIMIT);
+            List<PracticeHistoryItemDto> items = rows.stream()
+                    .map(PracticeService::toHistoryItem)
+                    .toList();
+            return new PracticeHistoryDataDto(items);
         });
     }
 

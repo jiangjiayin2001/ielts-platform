@@ -29,6 +29,18 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [vue(), openapiSpecPlugin()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return
+            // Swagger UI 只在 /docs 路由懒加载，单列出去避免拖大首屏 vendor 包。
+            if (id.includes('swagger-ui-dist')) return
+            return 'vendor'
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       strictPort: true,

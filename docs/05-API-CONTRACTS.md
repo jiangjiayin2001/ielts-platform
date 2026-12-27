@@ -1,5 +1,9 @@
 # 05 — API 契约规范
 
+> 状态：冻结
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 > 冻结基线：M1-1 / T01（2026-12-24）。公开 API 的唯一事实来源是 `contracts/openapi/platform.yaml`；本文说明通用约定与冻结边界。认证令牌策略见 `docs/adr/0003-auth-token-strategy.md`。
 
 ## 1. 通用约定
@@ -100,7 +104,7 @@
 
 ### 4.1 注册 `POST /api/v1/auth/register`
 
-- 请求（`RegisterRequest`）：`email` 必填、`format: email`、≤255；`password` 必填、8–72 字节；`displayName` 必填、1–50；`timezone` 可选、默认 `Asia/Shanghai`（IANA 名）；`locale` 可选、默认 `zh-CN`（`zh-CN` / `en-US`）。
+- 请求（`RegisterRequest`）：`email` 必填、`format: email`、≤255；`password` 必填、8–20 位，需同时包含大写字母、小写字母、数字和英文符号；`displayName` 必填、1–50；`timezone` 可选、默认 `Asia/Shanghai`（IANA 名）；`locale` 可选、默认 `zh-CN`（`zh-CN` / `en-US`）。
 - 事务边界：`users` + `user_profiles`；`users.role` 固定写 `STUDENT`，**请求体不接受 role**。
 
 ```json
@@ -151,6 +155,58 @@
 - `DELETE /api/v1/vocabulary/{id}/favorite`
 - `GET /api/v1/vocabulary/review-due`
 - `POST /api/v1/vocabulary/reviews`
+- 词汇学习（已实现接口，见 OpenAPI 与 `VocabularyController` / `VocabularyStudyController`）：
+  - 学习队列、复习队列、生词本、收藏夹、词书、标签、设置、统计等 `/api/v1/vocabulary/**` 端点
+  - 学习题型枚举 `VocabularyStudyMode`：`MEANING_CHOICE`（看义选词）、`LISTEN_CHOICE`（听音辨词）、`CLOZE`（语境填词，例句挖空）、`SPELLING`（拼写）、`FLASHCARD`（单词卡）
+  - 每次作答写入答题日志（`vocab_answer_logs`），用于错词本与学习报告统计
+
+#### Vocabulary 词书选择（V36 落地，已实测）
+
+进入词汇模块的第一道门：**没有有效学习词书时不允许开始背单词**。前端守卫与后端校验两层都要有，前端校验不能替代后端校验。
+
+| 方法与路径 | 语义 | 关键约束 |
+|---|---|---|
+| `GET /api/v1/vocabulary/entry` | 模块入口状态 | 返回 `state`（`NO_BOOK` / `BOOK_EMPTY` / `READY` / `ALL_DONE`）、`selectedBookIds`、`activeBookId`、`activeBookName`、`plan`（`newPerDay/newDone/reviewPerDay/reviewDone/targetRetention/listenEnabled/spellingEnabled/studyScope`）、`available`（`newWords/dueReviews/mistakes/masteredDue`）、`totals`（`totalWords/learned/mastered/dueToday`）。`state` 是"能不能开始学"的唯一判据 |
+| `GET /api/v1/vocabulary/books?examType=&keyword=` | 词书目录 | 每本返回名称、简介、`examType`、`level`、`totalWords`、`learned`、`mastered`、`due`、`progress`、`preset`、`selected`、`active` 与本书计划；筛选参数来自真实词库，不是写死的分类 |
+| `PUT /api/v1/vocabulary/books` | 覆盖式多选 | 请求 `{bookIds, activeBookId?}`，**提交的集合就是最终选择**，未提交的书即被取消选择（幂等）；`activeBookId` 必须在集合内 |
+| `POST /api/v1/vocabulary/books/{bookId}` | 把一本书加入学习并设为默认（请求体可省略） | 已选则保留原计划、不重置进度；词书不存在 → `VOCABULARY_BOOK_NOT_FOUND`(404)；请求体与本书计划同样受 `VocabularyPlanRules` 校验 |
+| `PUT /api/v1/vocabulary/books/{bookId}` | 仅把这本书设为统计默认书 | 未加入学习 → `VOCABULARY_BOOK_NOT_ADDED`(409)，不影响其它书 |
+| `PUT /api/v1/vocabulary/books/{bookId}/settings` | 本书学习计划（部分更新） | `newPerDay` 5–200、`reviewPerDay` 20–1000、`targetRetention` ∈ {0.8,0.85,0.9,0.95}、`studyScope` ∈ {ALL,UNLEARNED,FAVORITES}；未传字段保持原值；越界返回 `VOCABULARY_PLAN_INVALID`(400) |
+| `DELETE /api/v1/vocabulary/books/{bookId}` | 取消这本书 | 只删该书的计划行，**历史学习记录全保留**，重新选回来进度还在 |
+| `GET /api/v1/vocabulary/study/queue?limit=&mode=` | 今日任务 | `mode` ∈ {`MIXED`,`NEW`,`REVIEW`}；返回 `source`（本批是新词、到期复习还是混排）、`dueCount`、`newCount`、`dailyNewLimit`、`dailyReviewLimit`、`newDoneToday`、`reviewDoneToday`；**新词与复习是两道独立配额**，复习不挤占新词额度 |
+
+边界语义（后端强制，不是前端文案）：
+
+- 未选词书：`/entry` 返回 `NO_BOOK`；直接调 `/study/queue` 返回 **409 `VOCABULARY_BOOK_REQUIRED`**，绝不出题。
+- 空词书：`/entry` 返回 `BOOK_EMPTY`；`/study/queue` 返回 **409 `VOCABULARY_BOOK_EMPTY`**。
+- 全部学完且今天没有到期复习：`/entry` 返回 `ALL_DONE`，前端给"学完"状态 + 复习/换书入口，而不是"明天再来"。
+- 只有到期复习没有新词：`mode=REVIEW` 可用；只有新词没有复习：`mode=NEW` 可用。
+- 多本词书：任务范围 = 所选书的单词并集，统计与配额按并集算。
+- 切换词书：旧书计划行保留（除非显式取消），历史学习状态按 `(user_id, word_id)` 唯一存储，不会被新书覆盖。
+- `PUT /vocabulary/books` 提交空 `bookIds` 是合法的"全部取消"：返回 `NO_BOOK`，不报 500；取消只是删计划行，历史不动（代价是重选回默认 15/200，若要保持原计划需加软删除列，属未实现项）。
+
+#### Vocabulary 管理端词书与标签（m0-44 落地，已实测）
+
+学员看到的词书、考试分类、标签字典全部来自这里维护的数据，前端不写死分类。
+
+| 方法与路径 | 语义 | 关键约束 |
+|---|---|---|
+| `GET /api/v1/admin/vocabulary/books` | 词书列表（含词数） | 按 `sortOrder`、`name` 排序；返回 `bookId/slug/name/description/examType/level/source/sortOrder/wordCount/builtIn/createdAt/updatedAt` |
+| `POST /api/v1/admin/vocabulary/books` | 新建词书 | `name` 1–80 且全局唯一（重名 409 `ADMIN_VOCAB_BOOK_EXISTS`）；`examType` ∈ {IELTS, TOEFL, GRE, CET4, CET6}，缺省 **IELTS**（非法值 400）；`sortOrder` 省略则追加到末位；`slug` 服务端生成；201 + `Location` |
+| `PATCH /api/v1/admin/vocabulary/books/{bookId}` | 部分更新 | 未传字段保持原值；`description/level/source` 空串清空；`examType` 空串**保持原值**；未知书 404 `ADMIN_VOCAB_BOOK_NOT_FOUND` |
+| `DELETE /api/v1/admin/vocabulary/books/{bookId}` | 删除词书 | 只删**该书的学习计划行**（`vocab_settings` 主键含 `book_id`，不能置 NULL，只能整行删），`vocab_book_words` 随行 CASCADE，**`vocab_reviews` / `vocab_answer_logs` 历史一律保留**；最后一本不可删（409 `ADMIN_VOCAB_BOOK_LAST`）；返回 `{bookId}`，不再复用单词删除的 `{wordId}` |
+| `GET /api/v1/admin/vocabulary/tags` | 标签字典 | 带 `wordCount` 与 `builtIn` |
+| `POST /api/v1/admin/vocabulary/tags` | 新建标签 | 1–32 字符，重名 409 `ADMIN_VOCAB_TAG_EXISTS` |
+| `PATCH /api/v1/admin/vocabulary/tags/{tagId}` | 改名 | 词关联不动；未知 404 `ADMIN_VOCAB_TAG_NOT_FOUND` |
+| `DELETE /api/v1/admin/vocabulary/tags/{tagId}` | 删标签 | 连带删词关联，词本身保留；返回 `{tagId}` |
+
+删书的业务后果要讲清楚：学员对这本书的计划行消失，`/entry` 会回到 `NO_BOOK`（若没有其它书），但已学单词的复习记录仍在——重新建一本包含这些词的词书，或加回别的书，进度能对上。
+
+#### Vocabulary 错词本与学习洞察
+  - `GET /api/v1/vocabulary/notebook/mistakes?limit=200`：错词列表（答错且未连续答对 2 次的词，按错次从多到少）；返回 `items`、`total`、`clearedCount`
+  - `GET /api/v1/vocabulary/notebook/mistakes/queue?limit=20`：错词重练队列（复用学习卡结构，`isNew=false`）
+  - `GET /api/v1/vocabulary/notebook/diagnosis`：薄弱词诊断（活跃错词数、已移出错词数、近 30 天作答与正确率、薄弱话题列表、最易错词）
+  - `GET /api/v1/vocabulary/report?period=week|month&offset=0..24`：学习周报 / 月报（新旧单词、答题次数、正确率、学习天数、连续学习天数、每日明细、本期薄弱话题、本期最易错单词，以及与上一期对比）
 
 #### Practice
 - `GET /api/v1/practice/question-sets`

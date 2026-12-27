@@ -9,8 +9,7 @@ import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../constants/er
 import { homePathForRole } from '../constants/roles'
 import { ROUTES, safeRedirectPath } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
-import { validateEmail } from '../utils/validation'
-
+import { isAsciiPrintable, validateEmail } from '../utils/validation'
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
@@ -18,7 +17,13 @@ const auth = useAuthStore()
 const form = reactive({ email: '', password: '' })
 const fieldErrors = reactive<Record<string, string>>({})
 const formError = ref('')
+const passwordVisible = ref(false)
+const passwordFieldType = computed(() => (passwordVisible.value ? 'text' : 'password'))
 const isSubmitting = computed(() => auth.isLoading)
+const loginNotice = computed(() => {
+  const raw = route.query.notice
+  return typeof raw === 'string' ? raw : ''
+})
 
 async function onSubmit() {
   if (isSubmitting.value) return
@@ -28,6 +33,8 @@ async function onSubmit() {
   const emailError = validateEmail(form.email)
   if (emailError) fieldErrors.email = emailError
   if (!form.password) fieldErrors.password = '请输入密码'
+  else if (!isAsciiPrintable(form.password))
+    fieldErrors.password = '密码里有中文、空格或全角字符，请切换英文输入法后重新输入'
   if (emailError || fieldErrors.password) return
 
   try {
@@ -48,10 +55,14 @@ async function onSubmit() {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="login-title">
-      <p class="auth-eyebrow">雅思练习平台</p>
+      <p class="auth-eyebrow">岸上雅思 · Ashore</p>
       <RouterLink class="auth-back-home" :to="ROUTES.ROOT">← 回到首页</RouterLink>
       <h1 id="login-title" class="auth-title">欢迎回来</h1>
       <p class="auth-subtitle">使用邮箱和密码登录，继续你的雅思学习之旅。</p>
+
+      <p v-if="loginNotice" class="login-notice" role="status" data-testid="login-notice">
+        {{ loginNotice }}
+      </p>
 
       <form class="auth-form" novalidate @submit.prevent="onSubmit">
         <p v-if="formError" class="form-alert" role="alert" data-testid="form-error">
@@ -72,13 +83,22 @@ async function onSubmit() {
         <AppField
           v-model="form.password"
           label="密码"
-          type="password"
+          :type="passwordFieldType"
           name="password"
           autocomplete="current-password"
           placeholder="请输入密码"
           required
           :error="fieldErrors.password"
         />
+
+        <button
+          type="button"
+          class="password-toggle"
+          data-testid="password-toggle"
+          @click="passwordVisible = !passwordVisible"
+        >
+          {{ passwordVisible ? '隐藏密码' : '显示密码' }}
+        </button>
 
         <AppButton type="submit" :loading="isSubmitting">
           {{ isSubmitting ? '登录中…' : '登录' }}
@@ -89,3 +109,27 @@ async function onSubmit() {
     </section>
   </main>
 </template>
+
+<style scoped>
+.password-toggle {
+  align-self: flex-end;
+  margin: -0.35rem 0 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.login-notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-success);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+</style>

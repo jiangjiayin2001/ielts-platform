@@ -50,4 +50,40 @@ describe('管理员学员路由守卫', () => {
     expect(router.currentRoute.value.path).toBe(ROUTES.LOGIN)
     expect(router.currentRoute.value.query.redirect).toBe(ROUTES.ADMIN_STUDENTS)
   })
+
+  it('/admin/papers 重定向到 /admin/content?tab=papers', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_ADMIN))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.ADMIN_PAPERS)
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe(ROUTES.ADMIN_CONTENT)
+    expect(router.currentRoute.value.query.tab).toBe('papers')
+  })
+
+  it('/admin/question-sets 重定向到 /admin/content?tab=bank', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_ADMIN))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.ADMIN_QUESTION_SETS)
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe(ROUTES.ADMIN_CONTENT)
+    expect(router.currentRoute.value.query.tab).toBe('bank')
+  })
+
+  it('/admin/practice 重定向到 /admin/content?tab=bank', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_ADMIN))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.ADMIN_PRACTICE)
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe(ROUTES.ADMIN_CONTENT)
+    expect(router.currentRoute.value.query.tab).toBe('bank')
+  })
 })

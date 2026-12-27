@@ -1,5 +1,9 @@
 # 03 — 系统架构与模块边界
 
+> 状态：有效（§2.1 为现状，§2.2 与 §3 标「规划」的部分尚未实现）
+> 依据：`compose.yaml`、`infra/**`、各服务 `application.yml`、代码包结构
+> 最后核对：2026-12-26
+
 ## 1. 架构原则
 
 - 模块化单体优先：先明确领域边界，再根据扩容、团队和发布独立性拆分。
@@ -10,6 +14,32 @@
 - 所有核心链路可观测、可追踪、可重试、可恢复。
 
 ## 2. 逻辑架构
+
+### 2.1 现状（已落地，2026-12-26 实测）
+
+```text
+Browser
+   |
+nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4 / Redis 8.2
+                                                    |
+                                                    +--> ai-service(8000, /health + /v1/writing/review；默认开启，创建作文时同步调用)
+上传文件 --> business-api --> 本地卷 uploads（无对象存储）
+```
+
+| 组件 | 是否有 | 证据 |
+|---|---|---|
+| Vue SPA + nginx 反代 | 有 | `apps/web/Dockerfile`、compose `web` |
+| Spring Cloud Gateway（traceId 注入） | 有 | `services/java/api-gateway` |
+| 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V41 |
+| MySQL / Redis | 有 | compose `mysql`、`redis`（均有健康检查） |
+| Python AI 服务 | 有 | 11 个 `.py`：健康/指标 + `POST /v1/writing/review`（确定性启发式）；`APP_WRITING_AI_ENABLED` 默认 **true**（T93），业务侧默认走启发式，AI 不可用时降级为规则引擎 |
+| Kubernetes | 有 kind + Helm chart | `infra/kind`、`infra/helm/ielts-platform` |
+| 消息队列（RocketMQ） | **无** | 代码/配置零引用 |
+| 对象存储（OSS） | **无** | 上传落本地卷 `uploads` |
+| 可观测性（OTel/Prometheus/Loki） | **无** | 只有结构化日志与 `/actuator/health` |
+| 阿里云 ACK/ACR/RDS | **无** | 见 `docs/08`（规划） |
+
+### 2.2 目标态（规划：其中的 RocketMQ / OSS / ACK / OTel 目前不存在）
 
 ```text
 Browser / Mobile
@@ -43,24 +73,24 @@ MySQL, Redis, RocketMQ, OSS, Observability, ACR, ACK
 
 ## 3. 技术栈基线
 
-| 层 | 技术 |
-|---|---|
-| 前端 | Vue 3 + TypeScript + Vite + Pinia + Vue Router |
-| 业务服务 | Java + Spring Boot |
-| API 网关 | Spring Cloud Gateway；入口层可配合 Ingress/ALB |
-| AI 服务 | Python + FastAPI |
-| 主数据库 | MySQL 8 |
-| 缓存/短期状态 | Redis |
-| 消息队列 | RocketMQ |
-| 文件存储 | 阿里云 OSS |
-| 容器 | Docker |
-| 本地 K8s | Kind |
-| 生产 K8s | 阿里云 ACK |
-| 镜像 | 阿里云 ACR |
-| 部署包 | Helm |
-| 可观测性 | OpenTelemetry + Prometheus/Grafana/Loki 或阿里云托管方案 |
+「现状」列写的是本仓库真实使用并锁定版本的；「规划」列尚未接入。
 
-具体版本需在实施时选择仍受支持的稳定版本并锁定。
+| 层 | 技术 | 现状 / 规划 |
+|---|---|---|
+| 前端 | Vue 3 + TypeScript + Vite + Pinia + Vue Router | 现状（Vue 3.5.47 / Vite 8.4.1 / TS 6.0.3） |
+| 业务服务 | Java + Spring Boot | 现状（Java 21 / Spring Boot 4.2.0 / MyBatis 4.1.0） |
+| API 网关 | Spring Cloud Gateway；入口层可配合 Ingress/ALB | 网关现状；Ingress/ALB 规划 |
+| AI 服务 | Python + FastAPI | 现状：健康/指标 + 写作启发式接口（FastAPI 0.165.1 / Python 3.12.16） |
+| 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V41） |
+| 缓存/短期状态 | Redis | 现状（Redis 8.2.12，题库短缓存） |
+| 消息队列 | RocketMQ | **规划：未接入** |
+| 文件存储 | 阿里云 OSS | **规划：现为本地卷 `uploads`** |
+| 容器 | Docker | 现状 |
+| 本地 K8s | Kind | 现状（`infra/kind`） |
+| 生产 K8s | 阿里云 ACK | **规划** |
+| 镜像 | 阿里云 ACR | **规划：现为本地 build + kind load** |
+| 部署包 | Helm | 现状（chart 存在，未渲染验证） |
+| 可观测性 | OpenTelemetry + Prometheus/Grafana/Loki 或阿里云托管方案 | **规划：现只有结构化日志 + actuator health** |
 
 ## 4. 模块职责
 

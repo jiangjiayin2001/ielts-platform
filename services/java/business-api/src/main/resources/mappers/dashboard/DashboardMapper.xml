@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.dashboard.mapper.DashboardMapper">
+
+    <!--
+      学员学习仪表盘（T38）统计口径：
+      1. 累计统计（overall / bySkill / recentSessions）只统计 status = 'SUBMITTED' 的 session；
+      2. 正确率分母只算可判分题（practice_answers.is_correct IS NOT NULL）；写作 / 口语题
+         is_correct 为 NULL，永远不计入正确率分母，直接复用 PracticeGrader 落库的判分结果；
+      3. 「今日」窗口由服务层按 user_profiles.timezone（缺省 Asia/Shanghai）算出当天 00:00
+         到次日 00:00，再换算成 UTC 以半开区间 [startUtc, endUtc) 传入；
+      4. 所有查询都带 user_id 归属条件，所有值均为绑定参数，不拼接 SQL。
+    -->
+
+    <resultMap id="SkillStatResultMap"
+               type="com.ielts.platform.business.dashboard.domain.SkillStatRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="skill" javaType="java.lang.String" jdbcType="VARCHAR" name="skill"/>
+            <arg column="answered" javaType="_int" jdbcType="INTEGER" name="answered"/>
+            <arg column="correct" javaType="_int" jdbcType="INTEGER" name="correct"/>
+            <arg column="gradable_answered" javaType="_int" jdbcType="INTEGER"
+                 name="gradableAnswered"/>
+            <arg column="submitted_sessions" javaType="_int" jdbcType="INTEGER"
+                 name="submittedSessions"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OverallAccuracyResultMap"
+               type="com.ielts.platform.business.dashboard.domain.OverallAccuracyRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
+            <arg column="correct_count" javaType="_int" jdbcType="INTEGER" name="correctCount"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RecentSessionResultMap"
+               type="com.ielts.platform.business.dashboard.domain.RecentSessionRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="session_id" javaType="java.util.UUID" jdbcType="CHAR" name="sessionId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="title" javaType="java.lang.String" jdbcType="VARCHAR" name="title"/>
+            <arg column="skill" javaType="java.lang.String" jdbcType="VARCHAR" name="skill"/>
+            <arg column="submitted_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                 name="submittedAt"/>
+            <arg column="total_questions" javaType="_int" jdbcType="INTEGER"
+                 name="totalQuestions"/>
+            <arg column="gradable_count" javaType="_int" jdbcType="INTEGER" name="gradableCount"/>
+            <arg column="correct_count" javaType="java.lang.Integer" jdbcType="INTEGER"
+                 name="correctCount"/>
+            <arg column="paper_id" javaType="java.lang.String" jdbcType="VARCHAR" name="paperId"/>
+            <arg column="question_set_id" javaType="java.lang.String" jdbcType="VARCHAR"
+                 name="questionSetId"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 用户时区用于把「今天」换算成 UTC 边界；没有资料行时服务层回退到 Asia/Shanghai。 -->
+    <select id="selectUserTimezone" resultType="java.lang.String">
+        SELECT p.`timezone`
+        FROM user_profiles p
+        WHERE p.user_id = #{userId, jdbcType=CHAR}
+    </select>
+
+    <!--
+      今日已背词数：学习流水写在 vocab_reviews（每个 (user_id, word_id) 一行，FSRS 状态）。
+      last_review_at 落在用户本地当天的 UTC 半开区间内即计入；vocab_progress 是 V16 的旧 SRS 表，
+      自 V27 起不再写入，读它会恒为 0，故此处不得回退到旧表。
+    -->
+    <select id="countTodayVocabReviewed" resultType="int">
+        SELECT COUNT(*)
+        FROM vocab_reviews r
+        WHERE r.user_id = #{userId, jdbcType=CHAR}
+          AND r.last_review_at &gt;= #{startUtc, jdbcType=TIMESTAMP}
+          AND r.last_review_at &lt; #{endUtc, jdbcType=TIMESTAMP}
+    </select>
+
+    <!--
+      今日已作答题目数：当天创建的作答记录（包含整卷进行中的草稿作答），
+      这样「做一套题」的今日任务在交卷前也能如实反映已作答。
+    -->
+    <select id="countTodayQuestionsAnswered" resultType="int">
+        SELECT COUNT(*)
+        FROM practice_answers a
+        INNER JOIN practice_sessions s ON s.id = a.session_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND a.created_at &gt;= #{startUtc, jdbcType=TIMESTAMP}
+          AND a.created_at &lt; #{endUtc, jdbcType=TIMESTAMP}
+    </select>
+
+    <!-- 今日开始的整卷数：只算整卷（paper_id 非空），不限制是否已交卷。 -->
+    <select id="countTodayPapersStarted" resultType="int">
+        SELECT COUNT(*)
+        FROM practice_sessions s
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.paper_id IS NOT NULL
+          AND s.started_at &gt;= #{startUtc, jdbcType=TIMESTAMP}
+          AND s.started_at &lt; #{endUtc, jdbcType=TIMESTAMP}
+    </select>
+
+    <!--
+      已完成整卷数：只统计 status = 'SUBMITTED' 的整卷 session，并按 paper_id + skill
+      组合去重（同一套卷的同一科重做多次只算完成一套）。
+    -->
+    <select id="countCompletedPapers" resultType="int">
+        SELECT COUNT(*)
+        FROM (
+            SELECT 1
+            FROM practice_sessions s
+            WHERE s.user_id = #{userId, jdbcType=CHAR}
+              AND s.status = 'SUBMITTED'
+              AND s.paper_id IS NOT NULL
+            GROUP BY s.paper_id, s.skill
+        ) completed_papers
+    </select>
+
+    <!-- 累计作答题目数：已提交 session 下的作答记录条数（只统计 status = 'SUBMITTED'）。 -->
+    <select id="countSubmittedQuestions" resultType="int">
+        SELECT COUNT(*)
+        FROM practice_answers a
+        INNER JOIN practice_sessions s ON s.id = a.session_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.status = 'SUBMITTED'
+    </select>
+
+    <!--
+      整体正确率分子 / 分母：已提交 session 下可判分题（is_correct 非 NULL）的数量与答对数；
+      写作 / 口语的 is_correct 为 NULL，不计入分母；服务层再换算成 0–1、两位小数。
+    -->
+    <select id="selectOverallAccuracy" resultMap="OverallAccuracyResultMap">
+        SELECT COALESCE(SUM(CASE WHEN a.is_correct IS NOT NULL THEN 1 ELSE 0 END), 0)
+                   AS gradable_count,
+               COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END), 0)
+                   AS correct_count
+        FROM practice_answers a
+        INNER JOIN practice_sessions s ON s.id = a.session_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.status = 'SUBMITTED'
+    </select>
+
+    <!--
+      四科统计：旧单组练习的技能取自 question_sets.skill，整卷 session 的技能取自
+      practice_sessions.skill；只统计已提交 session。
+      submitted_sessions 为该技能已提交的练习/整卷会话数（与 answered 同一分组口径，包含零作答交卷）；
+      answered 为该科技能下的作答数，gradable_answered 为可判分题数（正确率分母）。
+    -->
+    <select id="selectSkillStats" resultMap="SkillStatResultMap">
+        SELECT session_stats.skill AS skill,
+               COALESCE(answer_stats.answered, 0) AS answered,
+               COALESCE(answer_stats.correct, 0) AS correct,
+               COALESCE(answer_stats.gradable_answered, 0) AS gradable_answered,
+               session_stats.submitted_sessions AS submitted_sessions
+        FROM (
+            SELECT COALESCE(qs.skill, s.skill) AS skill,
+                   COUNT(*) AS submitted_sessions
+            FROM practice_sessions s
+            LEFT JOIN question_sets qs ON qs.id = s.question_set_id
+            WHERE s.user_id = #{userId, jdbcType=CHAR}
+              AND s.status = 'SUBMITTED'
+            GROUP BY COALESCE(qs.skill, s.skill)
+        ) session_stats
+        LEFT JOIN (
+            SELECT COALESCE(qs.skill, s.skill) AS skill,
+                   COUNT(*) AS answered,
+                   COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct,
+                   COALESCE(SUM(CASE WHEN a.is_correct IS NOT NULL THEN 1 ELSE 0 END), 0)
+                       AS gradable_answered
+            FROM practice_answers a
+            INNER JOIN practice_sessions s ON s.id = a.session_id
+            LEFT JOIN question_sets qs ON qs.id = s.question_set_id
+            WHERE s.user_id = #{userId, jdbcType=CHAR}
+              AND s.status = 'SUBMITTED'
+            GROUP BY COALESCE(qs.skill, s.skill)
+        ) answer_stats ON answer_stats.skill = session_stats.skill
+    </select>
+
+    <!--
+      最近 5 条已提交记录：按 submitted_at 倒序，id 作为稳定次序；标题优先取练习组标题，
+      其次取整卷标题，都已删除时返回占位标题；gradable_count 只数可判分题，避免 N+1。
+    -->
+    <select id="selectRecentSessions" resultMap="RecentSessionResultMap">
+        SELECT s.id AS session_id,
+               COALESCE(NULLIF(qs.title, ''), NULLIF(ep.title, ''), #{missingTitle, jdbcType=VARCHAR})
+                   AS title,
+               COALESCE(qs.skill, s.skill) AS skill,
+               s.submitted_at,
+               s.total_questions,
+               (SELECT COUNT(*)
+                  FROM practice_answers a
+                 WHERE a.session_id = s.id
+                   AND a.is_correct IS NOT NULL) AS gradable_count,
+               s.correct_count,
+               s.paper_id,
+               s.question_set_id
+        FROM practice_sessions s
+        LEFT JOIN question_sets qs ON qs.id = s.question_set_id
+        LEFT JOIN exam_papers ep ON ep.id = s.paper_id
+        WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.status = 'SUBMITTED'
+        ORDER BY s.submitted_at DESC, s.id DESC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+</mapper>

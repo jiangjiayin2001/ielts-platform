@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 
 import type { ApiEnvelope, AuthSession, AuthTokens, MeUser } from '../../api/types'
-import { ROLE_ADMIN, ROLE_STUDENT } from '../../constants/roles'
+import { ROLE_STUDENT, type UserRole } from '../../constants/roles'
 
 export interface MockResponseInit {
   status?: number
@@ -15,7 +15,9 @@ export function mockResponse({
   headers = {},
 }: MockResponseInit = {}): Response {
   const text = body === undefined ? '' : JSON.stringify(body)
-  return new Response(text, {
+  // Response 规范不允许 204/205/304 带 body（哪怕是空字符串），否则构造直接抛错。
+  const payload = status === 204 || status === 205 || status === 304 ? null : text
+  return new Response(payload, {
     status,
     headers: { 'Content-Type': 'application/json', ...headers },
   })
@@ -39,7 +41,7 @@ export function errorEnvelope(code: string, details: Record<string, unknown>[] =
   }
 }
 
-export function makeUser(role: typeof ROLE_STUDENT | typeof ROLE_ADMIN = ROLE_STUDENT): MeUser {
+export function makeUser(role: UserRole = ROLE_STUDENT): MeUser {
   return {
     id: '7f2c9e18-3b5a-4d6f-9c21-0a8e5b1d4f33',
     email: 'learner@example.com',
@@ -53,7 +55,8 @@ export function makeUser(role: typeof ROLE_STUDENT | typeof ROLE_ADMIN = ROLE_ST
 }
 
 export function makeSession(
-  role: typeof ROLE_STUDENT | typeof ROLE_ADMIN = ROLE_STUDENT,
+  role: UserRole = ROLE_STUDENT,
+  mustChangePassword = false,
 ): AuthSession {
   return {
     user: makeUser(role),
@@ -61,6 +64,7 @@ export function makeSession(
     accessTokenExpiresIn: 900,
     refreshToken: 'refresh-token-1',
     refreshTokenExpiresAt: '2027-01-23T08:00:00Z',
+    mustChangePassword,
   }
 }
 

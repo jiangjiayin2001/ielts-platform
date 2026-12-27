@@ -1,5 +1,9 @@
 # 04 — 数据库设计基线
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 设计原则
 
 - MySQL 是核心业务事实数据源。
@@ -42,10 +46,35 @@
 V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ### 学习数据
-- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`
-- `vocabulary_items(id, lemma, phonetic, definition, example, audio_object_key, license_status)`
-- `user_vocabulary(user_id, vocabulary_item_id, status, ease_factor, interval_days, due_at)`
+- `learning_goals(user_id, target_overall, target_listening, target_reading, target_writing, target_speaking, exam_date)`（V17 已建，接口 `GoalsController` 已接；2026-12-26 实测库中 1 行）
+- 词汇模块现行 **10 张表**（V16–V36 建 11 张，`V38` 删掉 `vocab_progress`；`V37` 只给学员自建词书加 `(owner_user_id, name)` 唯一键，不新增表），见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
+
+### 3.1 词汇模块实际表结构（V41 实测，`information_schema` 核对，2026-12-27；全库 24 张业务表）
+
+词书选择业务依赖下面 5 张表，其余 5 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags` 中的词库/生词本/标签部分）属于词库、生词本与标签，不在选择流程里改结构；`vocab_progress` 已于 `V38` 删除。
+
+- `vocab_books` — 词书
+  - `id`、`slug`（唯一）、`name`、`description`、`level`、`exam_type`（V36 加，默认 `IELTS`）、`source`、`sort_order`、`built_in`、`owner_user_id`（V36 加，`NULL` = 预设词书，非空 = 学员自建）
+  - 索引：`uk_vocab_books_slug(slug)`、`idx_vocab_books_sort(sort_order, name)`、`idx_vocab_books_owner(owner_user_id, created_at)`
+- `vocab_book_words(book_id, word_id)` — 词书与单词的 M:N 关联，同一个单词可以同时属于多本词书
+- `vocab_settings` — **每本词书一份学习计划**，不是每用户一份
+  - 主键 `(user_id, book_id)`：一个用户对一本书只有一行计划，重复写不会产生第二条
+  - `new_per_day`（默认 15，服务层 5–200）、`review_per_day`（默认 200，`CHECK 20–1000`）、`target_retention`（默认 0.9）、`listen_enabled`、`spelling_enabled`（默认 1）
+  - `study_scope`（V36 加，`CHECK IN ('ALL','UNLEARNED','FAVORITES')`，默认 `ALL`）
+  - `is_active`：仅表示「统计口径的默认书」，**不影响能不能学**；`selected_at`（V36 加）：本书记录被选中的时间；`deselected_at`（V39 加）：非空 = 已取消选择（软删除），行与计划数字保留，重选时清回 NULL
+- `vocab_reviews` — 用户单词学习状态（SM-2 风格调度）
+  - `UNIQUE(user_id, word_id)`：同一用户同一单词**只有一行**状态，因此不可能为同一个词生成两条学习记录
+  - `state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at`
+  - 索引：`uk_vocab_reviews_user_word(user_id, word_id)`、`idx_vocab_reviews_user_due(user_id, due_at)`
+- ~~`vocab_progress`~~ — **已于 `V38`（T79 / ADR 0008）删除**。V16 旧 SRS 表（`stage` 0–5 + `next_review_at`），自 V27 起不再写入、长期 0 行；读它的 `/vocabulary/progress`、`/vocabulary/today` 两个端点同批删除。学习进度以 `vocab_reviews` 为唯一真相
+
+三条与业务强相关的口径（改动前先读）：
+
+1. **已掌握**只有一个定义：`stability >= 21.0` 天，由 `VocabularyMastery.STABILITY_DAYS` 单点提供，SQL 里不再写字面量 21。
+2. **取消选择 = 删该书的 `vocab_settings` 行**，`vocab_reviews` / `vocab_answer_logs` 不动，所以重新选回来进度还在；代价是再次选回时计划回到默认值（15/200/0.9），若产品要求"记住上次计划"，需要给计划行加软删除列而不是物理删除。
+3. **书级统计按并集算**：已学/已掌握/待复习都是 `vocab_reviews JOIN vocab_book_words WHERE book_id ∈ 所选书`，不是从 `is_active` 那一本单独算；因此多选词书时数字是合计，不会互相覆盖。
+
 
 ### 写作与 AI
 - `writing_submissions(id, user_id, task_type, prompt_id, body, status, created_at)`
@@ -89,7 +118,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ## 6. 迁移要求
 
-- 每个迁移文件唯一递增版本；**V1–V12 已冻结**，一旦部署到任何共享环境只增不改。
+- 每个迁移文件唯一递增版本；**V1–V41 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
 - 迁移内不写业务种子数据；管理员账号由受控运维脚本创建。
 - 生产变更优先 expand-and-contract，避免一次发布同时破坏旧版本。
 - 删除列/表必须先确认无旧代码依赖并有备份。

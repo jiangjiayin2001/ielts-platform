@@ -1,5 +1,9 @@
 # 07 — 本地开发与工程环境
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 当前仓库结构
 
 ```text
@@ -29,12 +33,29 @@ ielts-platform/
 ├── .env.example
 ├── package.json
 ├── pnpm-workspace.yaml
-└── pnpm-lock.yaml
+├── pnpm-lock.yaml
+├── data/                            # 运行时数据（.gitignore）：vocab-audio/{uk,us} 发音 mp3
+├── tools/                           # 一次性数据工具：vocab-audio 抓音频/音标、vocab-illustrations 生成词库插图
+├── infra/                           # helm / kind / mysql / redis
+└── _local/                          # 本机工作区（.gitignore）：db-backups、docker-ctx、ui-verify
 ```
 
 本仓库已有完整工程结构；任何 agent 接入时先读现状，不得重建、覆盖或"整理"掉既有实现。
 
 当前本地全项目检查脚本位于 `scripts/ci-check.mjs`。仓库目前没有 `infra/scripts/`；未来基础设施阶段如增加 Windows 专用脚本，再统一放入 `infra/scripts/` 并使用 PowerShell。CI 直接调用各项目的构建和测试命令。
+
+### 1.1 不在 Git 里的数据资产（换机器必须重建）
+
+| 目录 | 内容 | 体积 | 重建方式 |
+|---|---|---|---|
+| `data/vocab-audio/uk` | 词库英音 mp3（`/audio/uk/<slug>.mp3`） | 379 MB / 14929 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent uk` |
+| `data/vocab-audio/us` | 词库美音 mp3（`/audio/us/<slug>.mp3`） | 63 MB / 5054 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent us` |
+| `secrets/` | MySQL root 密码、JWT 密钥 | 小 | 按 §10 重新生成 |
+| `_local/` | 本机工作区：`db-backups`（mysqldump）、`docker-ctx`（离线打包上下文）、`ui-verify`（截图脚本与 shots） | 数百 MB | 按需重建，不属于代码 |
+
+`compose.yaml` 把 `./data/vocab-audio` 只读挂到 web 容器的 `/usr/share/nginx/html/audio`；这些目录缺失时页面音频全部 404（不影响启动，也不影响测试）。音标与音频怎么回填见 `tools/vocab-audio/README.md`。
+
+词库插图走另一条路：SVG 很小（226 个文件合计约 0.4 MB），**直接入库**到 `apps/web/public/illustrations/`，随 web 镜像发布在 `/illustrations/<码位>.svg`，所以新克隆的仓库不需要额外下载。版权与来源见该目录的 `ATTRIBUTION.md`（Twemoji，CC-BY 4.0）。重新生成：`python tools\vocab-illustrations\fetch_illustrations.py --words <词表tsv>`，映射表在 `tools/vocab-illustrations/emoji_map.json`。
 
 ## 2. 当前实施状态
 
@@ -210,14 +231,19 @@ Business API 的默认配置依赖 Compose 服务名 `mysql` 和容器内 `/run/
 
 ### 5.1 新增迁移后必须重建镜像（血泪教训）
 
-`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-8`，镜像内已打包 `db/migration/*.sql`。
+`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-60`，镜像内已打包 `db/migration/*.sql`。
 **只改仓库里的 SQL、不重建镜像，`db-migrate` 跑的还是旧 jar 里的旧迁移**——看起来"迁移已执行"，实际新版本根本没进库。
 
 新增/修改迁移后的正确流程：
 
 ```powershell
 # 1. 重建镜像（构建上下文是 services/java，不是 business-api 子目录）
-docker build -t ielts-business-api:m0-8 -f services/java/business-api/Dockerfile services/java
+docker build -t ielts-business-api:m0-60 -f services/java/business-api/Dockerfile services/java
+
+# 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
+#     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
+#     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
+#     docker build -t ielts-business-api:m0-60 _local\docker-ctx
 
 # 2. 起库并执行迁移
 docker compose up -d mysql
@@ -248,7 +274,7 @@ Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business 
 
 ## 6.1 演示与端到端冒烟
 
-一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 `m0-9`）：
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-59`（web `m0-80` / gateway `m0-9` / ai `m0-11`））：
 
 ```powershell
 docker compose up -d --wait
@@ -270,6 +296,26 @@ pwsh scripts/e2e/smoke.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDe
 
 冒烟会注册一个 `e2e+<随机>@example.com` 的临时学员用于 403 校验，不改其他数据；
 清理时按该前缀删即可。浏览器入口固定为 `http://localhost:5173`。
+
+写作批改链路验收（12 项：提交 → 轮询 → 报告结构 → 同文幂等 → `model_id` 引擎口径）：
+
+```powershell
+pwsh scripts/e2e/writing-review.ps1 -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass'
+```
+
+该脚本每次用唯一正文避开同文去重，结束会按 `reviewId` 精确删除自己产生的记录（`-KeepData` 可保留，`-SkipDbCheck` 可跳过 `model_id` 校验）。
+
+词汇链路验收（脚本参数是强制项，少传会直接报「缺少 Mandatory 参数」）：
+
+```powershell
+# 生词本解析字段 9 项（只读，可反复跑；需要学员 + 管理员两个账号，管理员用来验 403）
+pwsh scripts/e2e/vocabulary-notebook.ps1 `
+  -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass' `
+  -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+
+# 词书/计划/自建词书 70 项（会自建 e2e 词书，结束时清理自己建的数据）
+pwsh scripts/e2e/vocabulary-books.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+```
 
 Web 代理链路：
 
@@ -457,7 +503,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\db\backup-mysq
 ## 13 — 分支模型、环境与发布规范
 
 > 目标：单人 + 多 agent 也能按企业标准交付：谁能改哪个分支、代码怎么从开发走到生产、每个环境用什么数据，都有明确规则。
-> 相关：`AGENTS.md`（agent 写权限）、`docs/12-MULTI-AGENT-WORKFLOW.md`（协作流程）、`docs/10-TESTING-QUALITY.md`（质量门禁）。
+> 相关：`AGENTS.md`（协作流程与写权限、质量门禁的唯一权威；原 `10-TESTING-QUALITY.md` 与 `12-MULTI-AGENT-WORKFLOW.md` 已于 2026-12-24 合并进 `AGENTS.md` 与本文，原文件已删）。
 
 ---
 
@@ -568,7 +614,7 @@ main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
 | `.github/workflows/ci.yml` | PR 到 `main`/`develop`；push 到 `main`/`develop`/`release/**`/`hotfix/**`；可被复用 | Web / Java / Python / OpenAPI 四段检查；同分支新提交自动取消旧运行 |
 | `.github/workflows/release.yml` | push 标签 `v*.*.*` | 先复用 CI，再创建 GitHub Release（自动生成说明） |
 
-门禁即合并条件（与 `docs/10-TESTING-QUALITY.md` 一致）：
+门禁即合并条件（与 `AGENTS.md` §6 一致；原 `10-TESTING-QUALITY.md` 已并入）：
 
 - Web：类型检查、ESLint、Prettier、Vitest、生产构建。
 - Java：Maven Wrapper 多模块 `verify`。

@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.ops.mapper.OpsEventMapper">
+
+    <!--
+      Append-only operations events (T50 / V24) plus the operations console read/purge
+      queries (T51). Columns are enumerated, every value is bound as a parameter, `level` is
+      a reserved word so it is quoted with backticks, and created_at is supplied by Java in
+      UTC so it matches the event timestamp exactly (never now()). LIKE patterns are escaped
+      by LikePattern with ESCAPE '!'.
+    -->
+    <insert id="insert">
+        INSERT INTO ops_events
+            (id, event_type, `level`, source, actor_user_id, actor_role, http_method, http_path,
+             http_status, duration_ms, trace_id, client_ip, message, detail_json, created_at)
+        VALUES
+            (#{event.id, jdbcType=CHAR},
+             #{event.eventType, jdbcType=VARCHAR},
+             #{event.level, jdbcType=VARCHAR},
+             #{event.source, jdbcType=VARCHAR},
+             #{event.actorUserId, jdbcType=CHAR},
+             #{event.actorRole, jdbcType=VARCHAR},
+             #{event.httpMethod, jdbcType=VARCHAR},
+             #{event.httpPath, jdbcType=VARCHAR},
+             #{event.httpStatus, jdbcType=SMALLINT},
+             #{event.durationMs, jdbcType=INTEGER},
+             #{event.traceId, jdbcType=VARCHAR},
+             #{event.clientIp, jdbcType=VARCHAR},
+             #{event.message, jdbcType=VARCHAR},
+             #{event.detailJson, jdbcType=VARCHAR},
+             #{event.createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <resultMap id="OpsEventResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsEventRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.lang.String" jdbcType="CHAR" name="id"/>
+            <arg column="event_type" javaType="java.lang.String" jdbcType="VARCHAR" name="eventType"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="source" javaType="java.lang.String" jdbcType="VARCHAR" name="source"/>
+            <arg column="actor_user_id" javaType="java.lang.String" jdbcType="CHAR" name="actorUserId"/>
+            <arg column="actor_role" javaType="java.lang.String" jdbcType="VARCHAR" name="actorRole"/>
+            <arg column="http_method" javaType="java.lang.String" jdbcType="VARCHAR" name="httpMethod"/>
+            <arg column="http_path" javaType="java.lang.String" jdbcType="VARCHAR" name="httpPath"/>
+            <arg column="http_status" javaType="java.lang.Integer" jdbcType="SMALLINT" name="httpStatus"/>
+            <arg column="duration_ms" javaType="java.lang.Integer" jdbcType="INTEGER" name="durationMs"/>
+            <arg column="trace_id" javaType="java.lang.String" jdbcType="VARCHAR" name="traceId"/>
+            <arg column="client_ip" javaType="java.lang.String" jdbcType="VARCHAR" name="clientIp"/>
+            <arg column="message" javaType="java.lang.String" jdbcType="VARCHAR" name="message"/>
+            <arg column="detail_json" javaType="java.lang.String" jdbcType="VARCHAR" name="detailJson"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP" name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsLevelCountResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsLevelCountRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="count" javaType="_long" jdbcType="BIGINT" name="count"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsTypeCountResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsTypeCountRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="event_type" javaType="java.lang.String" jdbcType="VARCHAR" name="eventType"/>
+            <arg column="count" javaType="_long" jdbcType="BIGINT" name="count"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsTotalsResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsTotalsRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="requests" javaType="_long" jdbcType="BIGINT" name="requests"/>
+            <arg column="errors" javaType="_long" jdbcType="BIGINT" name="errors"/>
+            <arg column="slow_requests" javaType="_long" jdbcType="BIGINT" name="slowRequests"/>
+            <arg column="avg_duration_ms" javaType="_long" jdbcType="BIGINT" name="avgDurationMs"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsHourlyResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsHourlyRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="bucket_start" javaType="java.lang.String" jdbcType="VARCHAR" name="bucketStart"/>
+            <arg column="requests" javaType="_long" jdbcType="BIGINT" name="requests"/>
+            <arg column="errors" javaType="_long" jdbcType="BIGINT" name="errors"/>
+            <arg column="avg_duration_ms" javaType="_long" jdbcType="BIGINT" name="avgDurationMs"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsSlowPathResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsSlowPathRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="method" javaType="java.lang.String" jdbcType="VARCHAR" name="method"/>
+            <arg column="path" javaType="java.lang.String" jdbcType="VARCHAR" name="path"/>
+            <arg column="count" javaType="_long" jdbcType="BIGINT" name="count"/>
+            <arg column="avg_duration_ms" javaType="_long" jdbcType="BIGINT" name="avgDurationMs"/>
+            <arg column="max_duration_ms" javaType="_long" jdbcType="BIGINT" name="maxDurationMs"/>
+            <arg column="error_count" javaType="_long" jdbcType="BIGINT" name="errorCount"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OpsErrorPathResultMap"
+               type="com.ielts.platform.business.ops.domain.OpsErrorPathRow"
+               autoMapping="false">
+        <constructor>
+            <arg column="method" javaType="java.lang.String" jdbcType="VARCHAR" name="method"/>
+            <arg column="path" javaType="java.lang.String" jdbcType="VARCHAR" name="path"/>
+            <arg column="count" javaType="_long" jdbcType="BIGINT" name="count"/>
+            <arg column="last_status" javaType="java.lang.Integer" jdbcType="SMALLINT" name="lastStatus"/>
+            <arg column="last_message" javaType="java.lang.String" jdbcType="VARCHAR" name="lastMessage"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="OpsEvent_Columns">
+        id, event_type, `level`, source, actor_user_id, actor_role, http_method, http_path,
+        http_status, duration_ms, trace_id, client_ip, message,
+        CAST(detail_json AS CHAR) AS detail_json, created_at
+    </sql>
+
+    <sql id="OpsEvent_Filters">
+        <where>
+            <if test="levels != null">
+                AND `level` IN
+                <foreach collection="levels" item="levelValue" open="(" separator="," close=")">
+                    #{levelValue, jdbcType=VARCHAR}
+                </foreach>
+            </if>
+            <if test="types != null">
+                AND event_type IN
+                <foreach collection="types" item="typeValue" open="(" separator="," close=")">
+                    #{typeValue, jdbcType=VARCHAR}
+                </foreach>
+            </if>
+            <if test="pattern != null">
+                AND (
+                    LOWER(message) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                    OR LOWER(http_path) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                )
+            </if>
+            <if test="from != null">
+                AND created_at &gt;= #{from, jdbcType=TIMESTAMP}
+            </if>
+            <if test="to != null">
+                AND created_at &lt;= #{to, jdbcType=TIMESTAMP}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countEvents" resultType="long">
+        SELECT COUNT(*)
+        FROM ops_events
+        <include refid="OpsEvent_Filters"/>
+    </select>
+
+    <select id="selectEvents" resultMap="OpsEventResultMap">
+        SELECT
+        <include refid="OpsEvent_Columns"/>
+        FROM ops_events
+        <include refid="OpsEvent_Filters"/>
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="selectEventById" resultMap="OpsEventResultMap">
+        SELECT
+        <include refid="OpsEvent_Columns"/>
+        FROM ops_events
+        WHERE id = #{eventId, jdbcType=CHAR}
+    </select>
+
+    <select id="countEventsByLevel" resultMap="OpsLevelCountResultMap">
+        SELECT `level`, COUNT(*) AS `count`
+        FROM ops_events
+        <include refid="OpsEvent_Filters"/>
+        GROUP BY `level`
+    </select>
+
+    <select id="countEventsByType" resultMap="OpsTypeCountResultMap">
+        SELECT event_type, COUNT(*) AS `count`
+        FROM ops_events
+        <include refid="OpsEvent_Filters"/>
+        GROUP BY event_type
+    </select>
+
+    <select id="selectTotals" resultMap="OpsTotalsResultMap">
+        SELECT COUNT(*) AS requests,
+               COALESCE(SUM(CASE WHEN `level` = 'ERROR' THEN 1 ELSE 0 END), 0) AS errors,
+               COALESCE(SUM(CASE WHEN event_type = 'HTTP_SLOW' THEN 1 ELSE 0 END), 0) AS slow_requests,
+               COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms
+        FROM ops_events
+        WHERE created_at &gt;= #{since, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="selectP95Duration" resultType="java.lang.Integer">
+        SELECT duration_ms FROM (
+            SELECT duration_ms, ROW_NUMBER() OVER (ORDER BY duration_ms) AS rn,
+                   COUNT(*) OVER () AS cnt
+            FROM ops_events
+            WHERE created_at &gt;= #{since, jdbcType=TIMESTAMP}
+              AND duration_ms IS NOT NULL
+        ) t
+        WHERE t.rn &gt;= CEIL(t.cnt * 0.95)
+        ORDER BY t.duration_ms
+        LIMIT 1
+    </select>
+
+    <select id="selectHourlySeries" resultMap="OpsHourlyResultMap">
+        SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00') AS bucket_start,
+               COUNT(*) AS requests,
+               COALESCE(SUM(CASE WHEN `level` = 'ERROR' THEN 1 ELSE 0 END), 0) AS errors,
+               COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms
+        FROM ops_events
+        WHERE created_at &gt;= #{since, jdbcType=TIMESTAMP}
+        GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')
+        ORDER BY bucket_start ASC
+    </select>
+
+    <select id="selectSlowestPaths" resultMap="OpsSlowPathResultMap">
+        SELECT http_method AS method,
+               http_path AS path,
+               COUNT(*) AS `count`,
+               COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms,
+               COALESCE(MAX(duration_ms), 0) AS max_duration_ms,
+               COALESCE(SUM(CASE WHEN `level` = 'ERROR' THEN 1 ELSE 0 END), 0) AS error_count
+        FROM ops_events
+        WHERE created_at &gt;= #{since, jdbcType=TIMESTAMP}
+        GROUP BY http_method, http_path
+        ORDER BY `count` DESC, avg_duration_ms DESC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="selectErrorPaths" resultMap="OpsErrorPathResultMap">
+        SELECT t.method,
+               t.path,
+               t.path_count AS `count`,
+               t.last_status,
+               t.last_message
+        FROM (
+            SELECT http_method AS method,
+                   http_path AS path,
+                   COUNT(*) OVER (PARTITION BY http_method, http_path) AS path_count,
+                   http_status AS last_status,
+                   message AS last_message,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY http_method, http_path
+                       ORDER BY created_at DESC, id DESC
+                   ) AS rn
+            FROM ops_events
+            WHERE `level` = 'ERROR'
+              AND created_at &gt;= #{since, jdbcType=TIMESTAMP}
+        ) t
+        WHERE t.rn = 1
+        ORDER BY t.path_count DESC, t.path ASC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*)
+        FROM ops_events
+    </select>
+
+    <select id="countSince" resultType="long">
+        SELECT COUNT(*)
+        FROM ops_events
+        WHERE created_at &gt;= #{since, jdbcType=TIMESTAMP}
+    </select>
+
+    <select id="selectOldestCreatedAt" resultType="java.time.LocalDateTime">
+        SELECT MIN(created_at)
+        FROM ops_events
+    </select>
+
+    <delete id="deleteOlderThan">
+        DELETE FROM ops_events
+        WHERE created_at &lt; #{cutoff, jdbcType=TIMESTAMP}
+    </delete>
+
+    <select id="selectLatestMigrationVersion" resultType="java.lang.String">
+        SELECT version
+        FROM flyway_schema_history
+        WHERE success = 1
+        ORDER BY installed_rank DESC
+        LIMIT 1
+    </select>
+
+    <select id="pingDatabase" resultType="java.lang.Integer">
+        SELECT 1
+    </select>
+</mapper>

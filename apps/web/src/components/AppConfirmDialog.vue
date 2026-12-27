@@ -9,12 +9,14 @@ withDefaults(
     confirmText?: string
     cancelText?: string
     loading?: boolean
+    error?: string
   }>(),
   {
     description: '',
     confirmText: '确认',
     cancelText: '取消',
     loading: false,
+    error: '',
   },
 )
 
@@ -31,6 +33,9 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
     >
       <h2 id="confirm-dialog-title" class="dialog-title">{{ title }}</h2>
       <p v-if="description" class="dialog-description">{{ description }}</p>
+      <p v-if="error" class="dialog-error" role="alert" data-testid="confirm-dialog-error">
+        {{ error }}
+      </p>
       <div class="dialog-actions">
         <AppButton
           type="button"
@@ -84,6 +89,17 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
   color: var(--color-text-muted);
   font-size: 0.92rem;
   line-height: 1.6;
+}
+
+.dialog-error {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.8rem;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: 0.88rem;
+  line-height: 1.5;
 }
 
 .dialog-actions {

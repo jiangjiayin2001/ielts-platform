@@ -1,5 +1,9 @@
 # 06 — 安全与隐私要求
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 身份认证
 
 - 密码用 BCrypt（cost 12）保存，禁止明文或可逆加密。

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { adminApi } from '../../api/admin'
 import { ApiClientError } from '../../api/http'
+import type { PracticeHistoryItem } from '../../api/practice'
 import type { StudentDetail, StudentStatus } from '../../api/types'
 import AppButton from '../../components/AppButton.vue'
 import StudentStatusDialog, {
@@ -15,9 +16,16 @@ import {
   STUDENT_STATUS_SUSPENDED,
 } from '../../constants/admin'
 import { ERROR_CODES, formatErrorMessage } from '../../constants/errorCodes'
+import { isPaperHistoryRecord } from '../../constants/papers'
+import { skillLabel } from '../../constants/practice'
 import { roleLabel } from '../../constants/roles'
-import { ROUTES } from '../../constants/routes'
-import { EMPTY_PLACEHOLDER, formatDateTime, formatLocale, formatTimezone } from '../../utils/format'
+import {
+  EMPTY_PLACEHOLDER,
+  formatDateTime,
+  formatElapsedSeconds,
+  formatLocale,
+  formatTimezone,
+} from '../../utils/format'
 
 const route = useRoute()
 
@@ -27,6 +35,10 @@ const loadError = ref('')
 const notFound = ref(false)
 const notice = ref('')
 const noticeKind = ref<'success' | 'error'>('success')
+
+const historyItems = ref<PracticeHistoryItem[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
 
 const statusTarget = ref<StudentStatusTarget | null>(null)
 const statusSubmitting = ref(false)
@@ -49,6 +61,40 @@ function isStudentNotFound(error: unknown): boolean {
   )
 }
 
+function historyKindLabel(item: PracticeHistoryItem): string | null {
+  if (
+    item.recordKind === 'PAPER' ||
+    (item.recordKind === undefined && isPaperHistoryRecord(item))
+  ) {
+    return '整卷模拟'
+  }
+  if (item.recordKind === 'QUESTION_SET' || item.paperId === null) return '单组练习'
+  return null
+}
+
+function historyTitle(item: PracticeHistoryItem): string {
+  if (item.paperId && item.paperTitle) return item.paperTitle
+  return item.questionSetTitle
+}
+
+async function loadPracticeHistory(id: string): Promise<void> {
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const data = await adminApi.getStudentPracticeHistory(id)
+    historyItems.value = data.items
+  } catch (error) {
+    historyItems.value = []
+    historyError.value = toErrorMessage(error)
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function retryPracticeHistory(): void {
+  if (studentId.value) void loadPracticeHistory(studentId.value)
+}
+
 async function loadStudent(): Promise<void> {
   const id = studentId.value
   if (!id) {
@@ -59,8 +105,11 @@ async function loadStudent(): Promise<void> {
   isLoading.value = true
   loadError.value = ''
   notFound.value = false
+  historyItems.value = []
+  historyError.value = ''
   try {
     student.value = await adminApi.getStudent(id)
+    await loadPracticeHistory(id)
   } catch (error) {
     student.value = null
     if (isStudentNotFound(error)) {
@@ -149,12 +198,6 @@ async function submitStatus(payload: {
 
 <template>
   <main class="detail-page">
-    <nav class="detail-topbar" aria-label="页面导航">
-      <RouterLink class="detail-link" :to="ROUTES.ADMIN_STUDENTS" data-testid="back-to-list">
-        ← 返回列表
-      </RouterLink>
-    </nav>
-
     <section
       v-if="isLoading"
       class="detail-card state-block"
@@ -173,9 +216,6 @@ async function submitStatus(payload: {
       <p class="auth-eyebrow">没有找到</p>
       <h1 class="auth-title">未找到学员</h1>
       <p class="auth-subtitle" data-testid="not-found-message">该学员不存在或已被移除</p>
-      <RouterLink class="detail-link detail-link--strong" :to="ROUTES.ADMIN_STUDENTS">
-        返回列表
-      </RouterLink>
     </section>
 
     <section
@@ -269,11 +309,82 @@ async function submitStatus(payload: {
         </dl>
       </section>
 
-      <section class="detail-card" aria-labelledby="learning-section-title">
-        <h2 id="learning-section-title" class="section-title">学习数据</h2>
-        <div class="placeholder-card" data-testid="learning-placeholder">
-          学习记录功能正在准备中
+      <section class="detail-card" aria-labelledby="practice-history-title">
+        <h2 id="practice-history-title" class="section-title">练习记录</h2>
+
+        <p
+          v-if="historyLoading"
+          class="history-meta"
+          role="status"
+          data-testid="student-history-loading"
+        >
+          正在加载练习记录…
+        </p>
+        <div
+          v-else-if="historyError"
+          class="history-error"
+          role="alert"
+          data-testid="student-history-error"
+        >
+          <span>{{ historyError }}</span>
+          <AppButton
+            type="button"
+            variant="secondary"
+            class="inline-button"
+            data-testid="student-history-retry"
+            @click="retryPracticeHistory"
+          >
+            重试
+          </AppButton>
         </div>
+        <p
+          v-else-if="historyItems.length === 0"
+          class="history-empty"
+          data-testid="student-history-empty"
+        >
+          这个学员还没有提交过练习
+        </p>
+        <ul v-else class="history-list" data-testid="student-history-list">
+          <li
+            v-for="item in historyItems"
+            :key="item.sessionId"
+            class="history-item"
+            data-testid="student-history-item"
+          >
+            <div class="history-item__main">
+              <strong>{{ historyTitle(item) }}</strong>
+              <span
+                v-if="historyKindLabel(item)"
+                class="history-kind"
+                data-testid="student-history-kind"
+              >
+                {{ historyKindLabel(item) }}
+              </span>
+              <p class="history-meta">
+                <template v-if="item.skill">{{ skillLabel(item.skill) }} · </template>
+                提交时间：{{ formatDateTime(item.submittedAt) }}
+              </p>
+            </div>
+            <div class="history-item__stats">
+              <span
+                v-if="item.scorePercent === null"
+                class="history-score"
+                data-testid="student-history-pending"
+              >
+                待评分
+              </span>
+              <template v-else>
+                <span class="history-score" data-testid="student-history-score">
+                  得分 {{ item.correctCount }} / {{ item.totalQuestions }}
+                </span>
+                <span class="history-meta">正确率 {{ item.scorePercent }}%</span>
+              </template>
+              <span class="history-meta">
+                用时 {{ formatElapsedSeconds(item.elapsedSeconds) }}
+              </span>
+            </div>
+          </li>
+        </ul>
       </section>
     </template>
 
@@ -294,20 +405,6 @@ async function submitStatus(payload: {
   width: min(100%, 56rem);
   margin: 0 auto;
   padding: clamp(1rem, 4vw, 2.5rem);
-}
-
-.detail-topbar {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.detail-link {
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.detail-link--strong {
-  margin-top: 0.5rem;
 }
 
 .detail-card {
@@ -378,13 +475,81 @@ async function submitStatus(payload: {
   font-size: 1.1rem;
 }
 
-.placeholder-card {
-  padding: 1.5rem 1rem;
+.history-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.history-item__main {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.history-item__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: baseline;
+}
+
+.history-score {
+  font-weight: 600;
+}
+
+.history-meta {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 0.88rem;
+}
+
+.history-kind {
+  display: inline-block;
+  justify-self: start;
+  padding: 0.12rem 0.5rem;
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.history-empty {
+  margin: 0;
+  padding: 1.25rem 1rem;
+  color: var(--color-text-subtle);
   background: var(--color-surface-muted);
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-md);
-  color: var(--color-text-muted);
   text-align: center;
+}
+
+.history-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
 }
 
 .status-badge {

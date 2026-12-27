@@ -1,6 +1,7 @@
 package com.ielts.platform.business.practice.api;
 
 import com.ielts.platform.business.practice.dto.PracticeHistoryDataDto;
+import com.ielts.platform.business.practice.dto.PracticeQuestionSetFacetsDto;
 import com.ielts.platform.business.practice.dto.PracticeResultDataDto;
 import com.ielts.platform.business.practice.dto.PracticeSessionDataDto;
 import com.ielts.platform.business.practice.dto.QuestionSetListDataDto;
@@ -38,10 +39,28 @@ public class PracticeController {
     }
 
     @GetMapping("/question-sets")
-    public ResponseEntity<ApiResponse<QuestionSetListDataDto>> listQuestionSets() {
+    public ResponseEntity<ApiResponse<QuestionSetListDataDto>> listQuestionSets(
+            @RequestParam(name = "skill", required = false) String skill,
+            @RequestParam(name = "paperId", required = false) String paperId,
+            @RequestParam(name = "sourceLabel", required = false) String sourceLabel,
+            @RequestParam(name = "questionType", required = false) String questionType,
+            @RequestParam(name = "scene", required = false) String scene,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "limit", required = false) String limit
+    ) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.ok(practiceService.listQuestionSets()));
+                .body(ApiResponse.ok(practiceService.listQuestionSets(
+                        skill, paperId, sourceLabel, questionType, scene, status, limit)));
+    }
+
+    @GetMapping("/question-sets/facets")
+    public ResponseEntity<ApiResponse<PracticeQuestionSetFacetsDto>> getQuestionSetFacets(
+            @RequestParam(name = "skill", required = false) String skill
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(practiceService.getQuestionSetFacets(skill)));
     }
 
     @GetMapping("/history")

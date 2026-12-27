@@ -2,10 +2,11 @@
 
 [![CI](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml)
 
-面向个人雅思考生的 AI 备考平台：学员自助练习，管理员统一管理学员账号。
+面向个人雅思考生的备考平台：学员自助练习，管理员统一管学员账号，运维端看服务状态。
 
-- **两种角色**：`STUDENT`（学员）、`ADMIN`（管理员）。没有教师、机构、多租户，也不做班级与套餐额度（历史方案已废弃，见决策台账 D12–D14）。
-- **一条主线**：注册登录 → 学员练习 → 管理员看数据、管账号。AI 评分只作为学习辅助反馈，不等于官方 IELTS 成绩。
+- **三种角色**：`STUDENT`（学员）、`ADMIN`（管理员）、`OPS`（运维，只看运维面板）。没有教师、机构、多租户，也不做班级与套餐额度（历史方案已废弃，见决策台账 D12–D14）。
+- **一条主线**：注册登录 → 学员练习/背单词/写作 → 管理员看数据、管账号。
+- **AI 现状**：写作批改已接 `ai-service`，但它是**确定性启发式**（词数/段落/衔接词/TTR/常见错误表），**不是大模型**，报告里自带「非官方分数」声明；ai-service 不可用会自动降级回 Java 规则引擎。真实模型调用尚未实现。
 
 ---
 
@@ -13,12 +14,14 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 工程底座 | 完成 | Docker Compose 七服务、Flyway 迁移（当前 V13）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
-| M1-1 身份与管理员学员管理 | 收尾 | 认证、令牌、限流、管理员学员管理 API + 后台页面已完成；剩 T09 越权测试矩阵 |
-| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | V12 四表 + V13 索引、6 个练习接口、学员练习页（选题→答题→交卷→看分+解析）、管理员题库管理页、接口文档页 `/docs`、E2E/冒烟 30 项已实测 |
-| M1-3 起（AI 评分、听力/写作） | 未开始 | 见 `docs/11-ROADMAP.md` |
+| M0 工程底座 | 完成 | Docker Compose 七服务（6 个常驻容器 + `db-migrate` 一次性 Job）、Flyway 到 **V41**（**24 张**业务表）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M1-1 身份与管理员学员管理 | 完成 | 认证、令牌、限流、管理员学员管理 API + 后台页面、越权测试矩阵 |
+| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | 练习四表 + 四技能 + 试卷中心（`V15`）+ 题库（`V23`）、**9 种题型**（7 种自动判分 + 写作/口语待评分）、学员侧 7 个练习接口、接口文档页 `/docs`、冒烟脚本 |
+| M1-3 词汇模块（背单词） | 可用 | 词库 **5057 词**、`vocab_*` **10 张表**（`V16`–`V41`）、五种学习模式、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、**学员自建词书**（`V37`）、**英/美双音标 + 双口音音频**（T94）、**具体名词插图 261 词**（T95，`V40`+`V41`）、管理端词书与标签维护 |
+| M1-4 写作批改与目标/运维 | 可用 | 写作提交与批改（`V21`：Java 规则引擎 + ai-service 启发式，**默认启发式**，失败自动降级）、学习目标（`V17`）、运维端总览/事件/健康（`V24`）、资产库（`V26`） |
+| M1-5 起（真实模型评分、RocketMQ 异步、生产部署） | 未开始 | 见 `docs/11-ROADMAP.md`、`docs/08-ALIYUN-DEPLOYMENT.md`（均为规划稿） |
 
-任务级状态**只看** [`docs/backlog/board.md`](docs/backlog/board.md)，本页不复述。
+任务级状态**只看** [`docs/project-management/TASK_REGISTRY.md`](docs/project-management/TASK_REGISTRY.md)（`docs/backlog/board.md` 是早期台账，只到 T71，不要用它判断现状）。
 
 ## 二、已实现的能力
 
@@ -27,31 +30,52 @@
 - Access Token：JWT HS256，900 秒；Refresh Token：32 字节随机、库存 SHA-256、30 天、整族撤销、复用检测
 - BCrypt cost 12；密码超过 72 字节直接拒绝；注册/登录/刷新按 IP + 邮箱双维度限流
 
-**管理员后台**
+**管理员后台与运维端**
 - 学员列表：分页（默认 20 / 上限 100）、关键字搜索、白名单排序
 - 学员详情、启用/停用（停用必须填原因，落 `audit_logs.note`，同事务撤销该学员全部 refresh 令牌）
 - 状态变更并发安全：可选 `expectedStatus` 条件更新，冲突返回 `409 STUDENT_STATUS_CONFLICT`，重复提交幂等
-- CSV 导出（带 BOM，行数上限 5000）、审计日志、仪表盘统计
+- 账号管理、CSV 导出（带 BOM，行数上限 5000）、审计日志、仪表盘统计、资产库
+- 运维端 `/ops`（仅 `OPS`）：总览指标、请求审计事件（`ops_events`）、健康检查、接口文档入口
 
 **学员练习**
-- 题库：`question_sets` + `questions`（判断题 / 单选题 / 简答题，内容存 JSON）
-- 接口：列题库、开练、交卷、看结果、重看某次作答，共 5 个，全部只走学员令牌
+- 题库：`question_sets` + `questions`，**9 种题型**——单选、多选、判断（T/F/NG）、判断（Y/N/NG）、匹配、填空、简答（这 7 种自动判分）+ 写作题、口语题（不自动判分，交卷后标「待评分」）
+- 接口：题库列表、筛选项、开练、看某次作答、交卷、看结果、练习历史，共 **7 个**，全部只走学员令牌
+- 四技能：听力（音频播放器）、阅读（长文按 `pre-line` 保留换行）、写作（字数统计 + 最少词数提示）、口语（Part 1/2/3 + 纯前端计时）
+- 判分口径：分母只用可判分题；一条可判分题都没有时 `scorePercent` 为 `null`，历史与结果页显示「待评分」而不是 0%
 - 并发安全：交卷是 `IN_PROGRESS → SUBMITTED` 条件 UPDATE，重复交卷 `409 PRACTICE_SESSION_ALREADY_SUBMITTED`
 - 越权：`user_id` 只来自 JWT，他人 session 一律 `404`；ADMIN 令牌访问练习接口 `403`
-- 演示数据：`scripts/dev/seed-practice.sql`（2 套题 5 道题，幂等）
+
+**词汇模块（背单词）**
+- 词库：`vocab_words`（**5057 词**，含音标/CEFR/词性/例句/搭配/标签）+ `vocab_books` / `vocab_book_words`，一词可属多本书
+- **入口门禁**：`GET /vocabulary/entry` 返回 `NO_BOOK` / `BOOK_EMPTY` / `READY` / `ALL_DONE`；未选书或选了空词书直接取任务队列一律 409，绝不出题
+- 词书选择页：搜索、按适用考试筛选、多选/取消、每本独立学习计划（新词数、复习数、保留率、学习范围、听音/拼写开关）、详情抽屉；**取消选择是软删除**，重选复用原计划（`V39`）
+- 学员自建词书：建/改名/删/加词/移词，私有（别人目录里不出现），上限 20 本（`V37`）
+- 任务来源分层：新词 / 到期复习 / 错词强化 / 已掌握复习，新词与复习是**两道独立日配额**
+- 学习模式 5 种：单词卡、看义选词、听音辨词、语境填词、拼写
+- 复习调度：FSRS（`V27`），掌握口径唯一（`stability >= 21 天`）
+- 发音：英音 5054 条、美音 5054 条本地 mp3（`/audio/uk|us/<word>.mp3`），英/美音标 5006 / 5025 条（T94）
+- 词库检索：包含匹配（词形或中文释义），排序为**完全匹配 → 词首匹配 → 其余**（T97，搜 `port` 时 `port` 不再被 `airport` 挤到后面）
+- 生词本、错词本、学习报告（周报/月报）、学习洞察（薄弱话题与最易错词）
+- 管理端：单词增删改与批量导入、标签字典、词书维护（含适用考试）
+
+**写作批改**
+- 提交作文 → 状态机 `PENDING → COMPLETED/FAILED`，worker 抢占 + 最多 3 次重试；同文重复提交复用同一 `reviewId`，可改写生成 v2 并与上一版对比
+- 评分引擎：ai-service `POST /v1/writing/review`（确定性启发式）优先，`model_id=ai-service-heuristic-v1`；AI 不可用时降级 Java 规则引擎 `rule-based-v1-fallback`；显式 `APP_WRITING_AI_ENABLED=false` 则只用规则引擎 `rule-based-v1`
+- 报告固定 4 个维度 + 字数 + 置信度/局限声明，**不谎报来源**（`model_id` 由真正产出报告的引擎填写）
 
 **平台底线**
 - 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
 - 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
-- `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`
-- Flyway 迁移只增不改，`V1`–`V11` 已冻结；V12 新增练习四表，V13 补练习历史复合索引
+- `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`；`/api/v1/ops/**` 只给 `OPS`
+- Flyway 迁移只增不改，`V1`–`V41` 已应用（`V2`–`V9`、`V18`/`V19` 为历史空号，不要补占位文件）
 
 ## 三、尚未实现
 
-- AI 能力：真实模型调用、自动评分、异步任务（RocketMQ / Outbox / AI Worker）
-- 练习扩展：听力音频、写作批改、口语录音；成绩趋势与错题本
-- 文件上传与对象存储、消息通知
-- 生产部署：ACK / ACR / RDS / 生产 TLS（`docs/08-ALIYUN-DEPLOYMENT.md` 为规划稿）
+- **真实模型评分**：现在只有启发式；prompt 版本、成本记账、模型路由都没有
+- **异步化**：Outbox → RocketMQ → Worker 这条目标链路不存在，写作批改走的是同步 HTTP + 自带重试
+- **对象存储**：上传目前落本地卷 `/media`，OSS/ACR 未接；生产 TLS、ACK 部署未做
+- **插图只做了试点**：261 个含义单一的具体名词有配图（`V40` 225 + `V41` 36，Twemoji 图标，`/illustrations/<码位>.svg`），占 5057 词的 5.2%；图出现在词库卡片、单词详情、背单词卡、生词本展开行、错词本；抽象词与多义词故意留空，扩量方案见 `docs/modules/vocabulary.md` §7
+- **听说训练**：语音转写与口语评分未做
 
 ## 四、技术栈
 
@@ -78,10 +102,10 @@ Browser → Web :5173（Nginx，唯一对外端口）
         → MySQL :3306 / Redis :6379（仅容器网络）
 
 db-migrate（一次性 Job）→ MySQL：Flyway 迁移
-AI Service :8000（独立运行，尚未接入网关）
+AI Service :8000（独立容器；只被 Business API 同步调用 POST /v1/writing/review，不接网关）
 ```
 
-边界：Web、Gateway、AI Service 都不能直连 MySQL；AI Service 目前既没接网关，也没被 Business API 调用。
+边界：Web、Gateway、AI Service 都不能直连 MySQL。AI Service **不对外暴露**，也不注册到网关。
 
 ## 六、目录结构
 
@@ -94,11 +118,14 @@ ielts-platform/
 │   │   ├── api-gateway/             # 边缘路由
 │   │   └── business-api/            # 业务单体（api / domain / service / repository 分层）
 │   └── ai-service/                  # FastAPI
-├── contracts/openapi/platform.yaml  # 接口契约唯一事实源
+├── contracts/openapi/platform.yaml  # 接口契约唯一事实源（84 条 path）
 ├── infra/                           # mysql、redis、helm
-├── scripts/                         # ci-check、dev 脚本、kind 脚本、e2e
+├── tools/                           # 一次性数据工具（vocab-audio 抓发音/音标）
+├── scripts/                         # ci-check、dev 脚本、kind 脚本、e2e、governance
+├── data/                            # 运行时数据（不入库）：data/vocab-audio/{uk,us} 发音 mp3
+├── _local/                          # 本机工作区（不入库）：db-backups、docker-ctx、ui-verify
 ├── docs/                            # 产品/架构/数据/接口/安全/环境/路线 + adr + backlog
-├── collab/                          # 多 AI 协作：状态快照、决策台账、派单模板
+├── collab/                          # 多 AI 协作：状态快照、决策台账、协作流程
 ├── AGENTS.md                        # 所有 AI agent 的协作与写权限规则
 ├── compose.yaml                     # 本地集成环境
 └── .githooks/                       # pre-push 保护 main/develop
@@ -134,6 +161,8 @@ docker compose ps
 
 停止用 `docker compose stop`。**禁止 `docker compose down -v`**，它会删掉 MySQL 数据卷。
 
+发音音频不在 Git 里（`data/vocab-audio`，约 442 MB），新克隆的仓库页面音频会 404，重建命令见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md) §1.1。
+
 ## 八、质量门禁
 
 ```powershell
@@ -144,10 +173,10 @@ corepack pnpm ci:check
 corepack pnpm --filter @ielts/web check          # 类型检查 + ESLint + Prettier + Vitest + 生产构建
 .\services\java\mvnw.cmd -B -f services\java\pom.xml verify
 corepack pnpm check:openapi
-uv --directory services/ai-service run pytest
+corepack pnpm check:python
 ```
 
-当前基线（2026-12-25 实测）：Java `business-api` **232** 例通过；Web **17 文件 / 79** 例通过；冒烟 **30 项**全 PASS；`ci:check` 退出码 0。
+当前基线（2026-12-27 实测，T97 之后）：Java **539** 例通过（`business-api` 520 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 339** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-80`、`ielts-business-api:m0-60`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 
@@ -157,7 +186,7 @@ uv --directory services/ai-service run pytest
 |---|---|
 | `main` | 生产，只接受 `release/*`、`hotfix/*`，打 `vX.Y.Z` 标签 |
 | `develop` | 默认分支，所有 `feature/*` 合入这里 |
-| `feature/<task-id>` | 单个任务 |
+| `feature/<task-id>` | 单个任务（当前开发线是 `feat/m1-2-practice-backend`） |
 | `release/vX.Y.Z` / `hotfix/<task-id>` | 发布验收 / 线上紧急修复 |
 
 环境：本地开发 → `test` → `production`。细节见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md)。
@@ -174,8 +203,9 @@ uv --directory services/ai-service run pytest
 | 接口与错误码（冻结） | `docs/05-API-CONTRACTS.md` + `contracts/openapi/platform.yaml` |
 | 安全红线 | `docs/06-SECURITY.md` |
 | 本地环境、分支、门禁 | `docs/07-DEV-ENVIRONMENT.md` |
-| 为什么这么选 | `docs/adr/`（0001–0006） |
-| 现在做什么、谁在做 | `docs/backlog/board.md` + `collab/00-状态快照.md` |
+| 为什么这么选 | `docs/adr/`（0001–0009） |
+| 现在做到哪、谁在做 | `docs/project-management/TASK_REGISTRY.md` + `docs/project-management/PROJECT_STATUS.md` |
+| 每个模块怎么用 | `docs/modules/`（词汇、写作、练习…） |
 
 ## 十一、协作规则
 

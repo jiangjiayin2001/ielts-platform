@@ -1,0 +1,149 @@
+{
+  "title": "自编模拟卷 1 · 口语",
+  "sourceLabel": "自编模拟卷 1（结构等同剑桥真题）",
+  "module": "ACADEMIC",
+  "skill": "SPEAKING",
+  "durationSeconds": 900,
+  "level": "B2",
+  "parts": [
+    {
+      "partOrder": 1,
+      "partLabel": "Part 1",
+      "title": "Introduction and interview",
+      "instructions": "Answer the questions about familiar topics. Speak naturally for 20–30 seconds on each.",
+      "passageText": "The examiner will ask you about yourself, your home and everyday topics.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 1,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Where are you living at the moment, and what do you like most about it?",
+            "part": "PART1",
+            "groupKey": "S-part1"
+          },
+          "answer": {},
+          "explanation": "参考答题结构：地点一句话 → 两个具体优点（通勤/周边/安静）→ 一句收尾感受。"
+        },
+        {
+          "number": 2,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Do you prefer studying in the morning or in the evening? Why?",
+            "part": "PART1",
+            "groupKey": "S-part1"
+          },
+          "answer": {},
+          "explanation": "必须给理由 + 一个生活细节，避免只答一句。"
+        },
+        {
+          "number": 3,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "How often do you listen to music, and what kind?",
+            "part": "PART1",
+            "groupKey": "S-part1"
+          },
+          "answer": {},
+          "explanation": "频率 + 类型 + 一句原因或场景。"
+        },
+        {
+          "number": 4,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Is walking a common way to get around in your area?",
+            "part": "PART1",
+            "groupKey": "S-part1"
+          },
+          "answer": {},
+          "explanation": "先直接回答，再补一个本地例子。"
+        }
+      ]
+    },
+    {
+      "partOrder": 2,
+      "partLabel": "Part 2",
+      "title": "Individual long turn",
+      "instructions": "You have 1 minute to prepare and should speak for 1–2 minutes.",
+      "passageText": "Describe a place you like to go to when you want to think clearly.\n\nYou should say:\n• where it is\n• how often you go there\n• what you do there\n\nand explain why it helps you think clearly.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 5,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Describe a place you like to go to when you want to think clearly.",
+            "part": "PART2",
+            "bulletPoints": [
+              "where it is",
+              "how often you go there",
+              "what you do there",
+              "and explain why it helps you think clearly"
+            ],
+            "groupKey": "S-part2",
+            "groupTitle": "Part 2",
+            "groupInstructions": "You have 1 minute to prepare. Speak for 1–2 minutes."
+          },
+          "answer": {},
+          "explanation": "按四个提示点各 20–30 秒，最后一段说清'为什么'，避免前松后紧。"
+        }
+      ]
+    },
+    {
+      "partOrder": 3,
+      "partLabel": "Part 3",
+      "title": "Two-way discussion",
+      "instructions": "Answer in more depth, giving reasons and examples.",
+      "passageText": "The examiner will discuss places, quietness and city life with you.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 6,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Why do some people find it hard to concentrate in cities?",
+            "part": "PART3",
+            "groupKey": "S-part3",
+            "groupTitle": "Part 3",
+            "groupInstructions": "Give a full answer with a reason and an example."
+          },
+          "answer": {},
+          "explanation": "结构：两个原因（噪音密度、信息过载）+ 一个例子 + 一句让步。"
+        },
+        {
+          "number": 7,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Do you think public spaces should be designed to be quiet?",
+            "part": "PART3",
+            "groupKey": "S-part3"
+          },
+          "answer": {},
+          "explanation": "先表态，再谈不同人群需求（老人、孩子、通勤者）。"
+        },
+        {
+          "number": 8,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "How has the way people spend quiet time changed in your country?",
+            "part": "PART3",
+            "groupKey": "S-part3"
+          },
+          "answer": {},
+          "explanation": "对比过去与现在，指出手机/远程办公带来的变化。"
+        },
+        {
+          "number": 9,
+          "type": "SPEAKING_PROMPT",
+          "content": {
+            "prompt": "Should employers give staff time to think without meetings?",
+            "part": "PART3",
+            "groupKey": "S-part3"
+          },
+          "answer": {},
+          "explanation": "表态 + 效率/创造力理由 + 可能的反面（协作变慢）。"
+        }
+      ]
+    }
+  ]
+}

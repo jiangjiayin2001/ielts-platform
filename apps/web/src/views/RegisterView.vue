@@ -5,21 +5,16 @@ import { RouterLink, useRouter } from 'vue-router'
 import { ApiClientError } from '../api/http'
 import AppButton from '../components/AppButton.vue'
 import AppField from '../components/AppField.vue'
+import PasswordRequirements from '../components/PasswordRequirements.vue'
 import { ERROR_CODES, formatErrorMessage, mapFieldErrors } from '../constants/errorCodes'
-import {
-  DEFAULT_LOCALE,
-  DEFAULT_TIMEZONE,
-  LOCALE_LABELS,
-  LOCALES,
-  TIMEZONE_OPTIONS,
-  type Locale,
-} from '../constants/roles'
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, type Locale } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
 import {
+  PASSWORD_RULE_SUMMARY,
   validateDisplayName,
   validateEmail,
-  validatePasswordBytes,
+  validatePassword,
   validatePasswordMatch,
 } from '../utils/validation'
 
@@ -48,7 +43,7 @@ async function onSubmit() {
 
   const emailError = validateEmail(form.email)
   const displayNameError = validateDisplayName(form.displayName)
-  const passwordError = validatePasswordBytes(form.password)
+  const passwordError = validatePassword(form.password)
   const confirmError = validatePasswordMatch(form.password, form.confirmPassword)
 
   if (emailError) fieldErrors.email = emailError
@@ -82,7 +77,7 @@ async function onSubmit() {
 <template>
   <main class="page-shell">
     <section class="auth-card" aria-labelledby="register-title">
-      <p class="auth-eyebrow">雅思练习平台</p>
+      <p class="auth-eyebrow">岸上雅思 · Ashore</p>
       <RouterLink class="auth-back-home" :to="ROUTES.ROOT">← 回到首页</RouterLink>
       <h1 id="register-title" class="auth-title">创建账号</h1>
       <p class="auth-subtitle">注册后即刻开启个人学习空间，所有数据仅属于你自己。</p>
@@ -123,10 +118,12 @@ async function onSubmit() {
           type="password"
           name="password"
           autocomplete="new-password"
-          placeholder="8–72 个字符（中文算 3 个）"
+          placeholder="8–20 位，如 Ashore@2026"
+          :hint="PASSWORD_RULE_SUMMARY"
           required
           :error="fieldErrors.password"
         />
+        <PasswordRequirements :value="form.password" />
 
         <AppField
           v-model="form.confirmPassword"
@@ -134,13 +131,13 @@ async function onSubmit() {
           type="password"
           name="confirmPassword"
           autocomplete="new-password"
-          placeholder="再次输入密码"
+          placeholder="请再输入一次上面的密码"
           required
           :error="fieldErrors.confirmPassword"
         />
 
         <details class="advanced-panel">
-          <summary>高级设置（时区与语言）</summary>
+          <summary>高级设置（时区）</summary>
           <div class="advanced-grid">
             <div class="app-field">
               <label class="app-field__label" for="register-timezone">时区</label>
@@ -151,18 +148,6 @@ async function onSubmit() {
               </select>
               <p v-if="fieldErrors.timezone" class="app-field__error" role="alert">
                 {{ fieldErrors.timezone }}
-              </p>
-            </div>
-
-            <div class="app-field">
-              <label class="app-field__label" for="register-locale">语言</label>
-              <select id="register-locale" v-model="form.locale" class="app-field__input">
-                <option v-for="item in LOCALES" :key="item" :value="item">
-                  {{ LOCALE_LABELS[item] }}
-                </option>
-              </select>
-              <p v-if="fieldErrors.locale" class="app-field__error" role="alert">
-                {{ fieldErrors.locale }}
               </p>
             </div>
           </div>

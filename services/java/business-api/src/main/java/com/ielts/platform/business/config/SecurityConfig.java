@@ -134,14 +134,47 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REGISTER).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_LOGIN).permitAll()
                         .requestMatchers(HttpMethod.POST, SecurityPaths.AUTH_REFRESH).permitAll()
+                        // 素材文件只读访问：音频/图片需要被 <audio>/<img> 直接加载，不经过 Bearer 头。
+                        .requestMatchers(HttpMethod.GET, SecurityPaths.MEDIA_PREFIX).permitAll()
+                        // 运维端与业务管理端互斥：/api/v1/ops/** 只给 OPS，必须写在 ADMIN 规则之前。
+                        .requestMatchers(SecurityPaths.OPS_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.OPS))
                         // Administrator question-bank management: exact ADMIN-only prefix.
                         .requestMatchers(SecurityPaths.ADMIN_PRACTICE)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator exam-paper management: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_PAPERS)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator vocabulary management: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_VOCABULARY)
+                        .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
+                        // Administrator asset uploads and library: exact ADMIN-only prefix.
+                        .requestMatchers(SecurityPaths.ADMIN_ASSETS)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Equivalent to hasRole("ADMIN") without repeating the role name literal.
                         .requestMatchers(SecurityPaths.ADMIN_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.ADMIN))
                         // Practice is learner-only: an ADMIN token must not read another learner's data.
                         .requestMatchers(SecurityPaths.PRACTICE_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Vocabulary is learner-only: an ADMIN token must not read another learner's progress.
+                        .requestMatchers(SecurityPaths.VOCABULARY_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Whole-paper mock exams are learner-only as well.
+                        .requestMatchers(SecurityPaths.PAPERS_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Paper attempts live under their own prefix, which is likewise
+                        // learner-only: an ADMIN token must never read a learner's attempt.
+                        .requestMatchers(SecurityPaths.PAPER_SESSIONS_PREFIX)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Learning goals are learner-only: goals always belong to the caller.
+                        .requestMatchers(SecurityPaths.GOALS)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // The learner dashboard aggregates the caller's own learning data.
+                        .requestMatchers(SecurityPaths.DASHBOARD)
+                        .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
+                        // Writing reviews are learner-only: an ADMIN token must never read them.
+                        .requestMatchers(SecurityPaths.WRITING_PREFIX)
                         .hasAuthority(RoleAuthority.of(UserRole.STUDENT))
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer

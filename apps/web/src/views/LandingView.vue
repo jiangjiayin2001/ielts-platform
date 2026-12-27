@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import BrandMark from '../components/BrandMark.vue'
 import { homePathForRole } from '../constants/roles'
 import { ROUTES } from '../constants/routes'
 import { useAuthStore } from '../stores/auth'
@@ -64,7 +65,10 @@ onUnmounted(() => {
 
     <header class="landing-nav">
       <div class="landing-nav__inner">
-        <RouterLink class="landing-nav__brand" :to="ROUTES.ROOT">雅思练习平台</RouterLink>
+        <RouterLink class="landing-nav__brand" :to="ROUTES.ROOT">
+          <BrandMark />
+          <span>岸上雅思</span>
+        </RouterLink>
         <RouterLink class="landing-nav__login" :to="ROUTES.LOGIN">登录</RouterLink>
       </div>
     </header>
@@ -73,7 +77,7 @@ onUnmounted(() => {
       <section class="landing-section landing-hero">
         <div class="landing-hero__inner">
           <div class="landing-hero__copy">
-            <p class="landing-hero__tag">雅思练习平台</p>
+            <p class="landing-hero__tag">岸上雅思 · Ashore</p>
             <h1 class="landing-hero__title">每天 20 分钟，练一套真题</h1>
             <p class="landing-hero__subtitle">
               做完马上知道对错和原因，分数自己算清楚，不用对着答案表核。
@@ -134,7 +138,9 @@ onUnmounted(() => {
           <div class="landing-point__copy">
             <span class="landing-point__number">01</span>
             <h2 class="landing-point__title">真题随手挑</h2>
-            <p class="landing-point__desc">判断题、单选题，点开就能做，不用装软件、不用下资料。</p>
+            <p class="landing-point__desc">
+              听力、阅读、写作、口语都能练，点开就能做，不用装软件、不用下资料。
+            </p>
           </div>
           <div class="landing-point__art landing-art-sets" aria-hidden="true">
             <div class="landing-art-card landing-art-row">
@@ -161,7 +167,9 @@ onUnmounted(() => {
           <div class="landing-point__copy">
             <span class="landing-point__number">02</span>
             <h2 class="landing-point__title">交卷立刻有解析</h2>
-            <p class="landing-point__desc">答对几道、花了多久、哪一题错，一屏看完。</p>
+            <p class="landing-point__desc">
+              能判对错的题交卷就出结果，作文和口语会保存你的作答，方便回头复盘。
+            </p>
           </div>
           <div class="landing-point__art landing-art-result" aria-hidden="true">
             <div class="landing-art-card landing-art-score">
@@ -207,7 +215,9 @@ onUnmounted(() => {
           <div class="landing-point__copy">
             <span class="landing-point__number">03</span>
             <h2 class="landing-point__title">练过的都留在记录里</h2>
-            <p class="landing-point__desc">每次成绩自动保存，看得到自己一点点变好。</p>
+            <p class="landing-point__desc">
+              听说读写每次练完都有记录，得分、用时和提交时间都看得到。
+            </p>
           </div>
           <div class="landing-point__art landing-art-history" aria-hidden="true">
             <div class="landing-art-card landing-art-chart">
@@ -248,7 +258,7 @@ onUnmounted(() => {
       </section>
     </main>
 
-    <footer class="landing-footer">© 2026 雅思练习平台</footer>
+    <footer class="landing-footer">© 2026 岸上雅思</footer>
   </div>
 </template>
 
@@ -294,7 +304,10 @@ onUnmounted(() => {
 }
 
 .landing-nav__brand {
-  color: var(--color-text);
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--color-primary);
   font-size: 1rem;
   font-weight: 700;
   text-decoration: none;

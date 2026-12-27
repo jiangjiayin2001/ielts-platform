@@ -31,7 +31,7 @@ M1-1 需要冻结「注册 → 登录 → 刷新 → 登出 → 读取个人资�
 
 3. **轮换与复用检测策略**：每次 `POST /api/v1/auth/refresh` 都作废旧 refresh token（写 `revoked_at` 与 `replaced_by`），签发新 access + refresh token；同一条续期链共享 `familyId`。已作废或已轮换的 refresh token 再次出现即判定为复用（可能意味着令牌被盗用），**撤销整个 family 的全部 token**，并返回 `TOKEN_REVOKED`；复用事件写入 `audit_logs`。`POST /api/v1/auth/logout` 撤销所提交 refresh token 所在的整个 family，且幂等：重复登出仍返回 `204`，不得返回 `401`。
 
-4. **密码策略**：BCrypt，cost = 12，明文长度 8–72 字节；禁止明文存储、禁止任何可逆加密存储。登录时邮箱不存在与密码错误必须返回同一状态码、同一 `error.code`（`INVALID_CREDENTIALS`）与同一文案，防止账号枚举。
+4. **密码策略**：BCrypt，cost = 12；新密码规则为 8–20 位且同时包含大小写字母、数字和英文符号，登录仍接受最长 72 字节的历史密码；禁止明文存储、禁止任何可逆加密存储。登录时邮箱不存在与密码错误必须返回同一状态码、同一 `error.code`（`INVALID_CREDENTIALS`）与同一文案，防止账号枚举。
 
 5. **传输与契约**：认证接口全部使用 `POST` + JSON body；成功信封 `{ data, meta: { traceId } }`，错误信封 `{ error: { code, message, details, traceId } }`；时间一律 RFC 3339 UTC 字符串，ID 一律 UUID v4；响应带 `X-Request-Id`（与 M0 health 一致），新增接口另带 `X-Trace-Id`、`Cache-Control: no-store`，429 带 `Retry-After`。固定错误码见 `docs/05-API-CONTRACTS.md` 第 3.1 节。
 

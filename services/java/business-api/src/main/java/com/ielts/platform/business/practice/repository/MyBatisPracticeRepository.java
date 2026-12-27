@@ -5,6 +5,7 @@ import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionStatus;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import com.ielts.platform.business.practice.mapper.PracticeMapper;
 import org.springframework.stereotype.Repository;
@@ -60,6 +61,11 @@ public class MyBatisPracticeRepository implements PracticeRepository {
     }
 
     @Override
+    public List<QuestionSetProgressRow> findQuestionSetProgress(UUID userId) {
+        return mapper.selectQuestionSetProgress(userId.toString());
+    }
+
+    @Override
     public List<PracticeHistoryRow> findSubmittedHistory(UUID userId, String status, int limit) {
         return mapper.selectSubmittedHistory(
                 userId.toString(),
@@ -73,10 +79,13 @@ public class MyBatisPracticeRepository implements PracticeRepository {
         mapper.insertSession(
                 session.id().toString(),
                 session.userId().toString(),
-                session.questionSetId().toString(),
+                session.questionSetId() == null ? null : session.questionSetId().toString(),
                 session.status().toDatabase(),
                 session.totalQuestions(),
-                session.startedAt());
+                session.startedAt(),
+                session.paperId() == null ? null : session.paperId().toString(),
+                session.skill(),
+                session.timeLimitSeconds());
     }
 
     @Override

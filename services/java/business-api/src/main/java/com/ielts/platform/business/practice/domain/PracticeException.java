@@ -29,6 +29,12 @@ public final class PracticeException extends RuntimeException {
                 PracticeErrorCodes.MESSAGE_QUESTION_SET_NOT_FOUND, List.of());
     }
 
+    public static PracticeException paperNotFound() {
+        return new PracticeException(HttpStatus.NOT_FOUND,
+                PracticeErrorCodes.PAPER_NOT_FOUND,
+                PracticeErrorCodes.MESSAGE_PAPER_NOT_FOUND, List.of());
+    }
+
     /** Also used for a session owned by another learner: cross-user access is reported as 404. */
     public static PracticeException sessionNotFound() {
         return new PracticeException(HttpStatus.NOT_FOUND,

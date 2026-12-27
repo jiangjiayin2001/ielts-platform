@@ -9,6 +9,13 @@ import com.ielts.platform.business.identity.domain.AuditEntry;
 import com.ielts.platform.business.identity.domain.RefreshTokenRecord;
 import com.ielts.platform.business.identity.security.UserRole;
 import com.ielts.platform.business.identity.service.AccessTokenService;
+import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
+import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
+import com.ielts.platform.business.practice.domain.PracticeSessionRow;
+import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
+import com.ielts.platform.business.practice.domain.QuestionSetRow;
+import com.ielts.platform.business.practice.repository.PracticeRepository;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,9 +41,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,6 +109,9 @@ class AdminStudentApiMockMvcTest {
     @Autowired
     private InMemoryAdminStudentRepository fakeStudents;
 
+    @Autowired
+    private FakePracticeRepository fakePractice;
+
     private String adminBearer;
 
     @BeforeEach
@@ -107,6 +120,7 @@ class AdminStudentApiMockMvcTest {
         fakeTokens.clear();
         fakeAudit.clear();
         fakeStudents.clear();
+        fakePractice.clear();
         adminProperties.getPageSize().setDefault(20);
         adminProperties.getPageSize().setMax(100);
         adminProperties.getExport().setMaxRows(5000);
@@ -116,7 +130,23 @@ class AdminStudentApiMockMvcTest {
     // --- authorization ---
 
     @Test
-    void studentRoleIsForbiddenOnAllFourEndpoints() throws Exception {
+    void studentRoleIsForbiddenOnAdminQuestionSetEndpoints() throws Exception {
+        String studentBearer = bearer(STUDENT_1, UserRole.STUDENT);
+
+        mockMvc.perform(get("/api/v1/admin/question-sets")
+                        .header(HttpHeaders.AUTHORIZATION, studentBearer)
+                        .header("X-Forwarded-For", CLIENT_IP))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/admin/question-sets/" + UUID.randomUUID())
+                        .header(HttpHeaders.AUTHORIZATION, studentBearer)
+                        .header("X-Forwarded-For", CLIENT_IP)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"x\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void studentRoleIsForbiddenOnAllAdminEndpoints() throws Exception {
         String studentBearer = bearer(STUDENT_1, UserRole.STUDENT);
         seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
 
@@ -133,7 +163,7 @@ class AdminStudentApiMockMvcTest {
     }
 
     @Test
-    void anonymousIsUnauthorizedOnAllFourEndpoints() throws Exception {
+    void anonymousIsUnauthorizedOnAllAdminEndpoints() throws Exception {
         for (MockHttpServletRequestBuilder request : adminRequests()) {
             MvcResult result = mockMvc.perform(request.header("X-Forwarded-For", CLIENT_IP))
                     .andExpect(status().isUnauthorized())
@@ -382,6 +412,73 @@ class AdminStudentApiMockMvcTest {
         MvcResult list = mockMvc.perform(adminGet("/api/v1/admin/students"))
                 .andExpect(status().isOk()).andReturn();
         assertThat((int) assertSuccessEnvelope(list).read("$.data.page.totalElements")).isZero();
+    }
+
+    // --- practice history ---
+
+    @Test
+    void practiceHistoryReturnsRecentSubmittedAttemptsUsingTheLearnerShape() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+        fakePractice.seedHistory(STUDENT_1, List.of(
+                new PracticeHistoryRow(
+                        UUID.fromString("aaaaaaaa-1111-4111-8111-111111111111"),
+                        "写作练习一", "WRITING",
+                        Instant.parse("2026-12-24T08:10:00Z"), 1, 0, 0, 90),
+                new PracticeHistoryRow(
+                        UUID.fromString("bbbbbbbb-2222-4222-8222-222222222222"),
+                        "阅读练习一", "READING",
+                        Instant.parse("2026-12-24T08:05:00Z"), 2, 2, 1, 125)));
+
+        MvcResult result = mockMvc.perform(adminGet(
+                        "/api/v1/admin/students/" + STUDENT_1 + "/practice-history"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().string(not(containsString(EMAIL_1))))
+                .andReturn();
+
+        DocumentContext json = assertSuccessEnvelope(result);
+        assertThat((List<?>) json.read("$.data.items")).hasSize(2);
+        assertThat((String) json.read("$.data.items[0].questionSetTitle")).isEqualTo("写作练习一");
+        assertThat((String) json.read("$.data.items[0].skill")).isEqualTo("WRITING");
+        assertThat((String) json.read("$.data.items[0].submittedAt"))
+                .isEqualTo("2026-12-24T08:10:00Z");
+        assertThat((Object) json.read("$.data.items[0].scorePercent")).isNull();
+        assertThat((int) json.read("$.data.items[0].elapsedSeconds")).isEqualTo(90);
+        assertThat((String) json.read("$.data.items[1].skill")).isEqualTo("READING");
+        assertThat((int) json.read("$.data.items[1].correctCount")).isEqualTo(1);
+        assertThat((int) json.read("$.data.items[1].scorePercent")).isEqualTo(50);
+
+        assertSingleAudit(AdminStudentService.ACTION_PRACTICE_HISTORY, STUDENT_1,
+                AuditEntry.RESULT_SUCCESS);
+    }
+
+    @Test
+    void practiceHistoryReturnsEmptyArrayWhenStudentHasNoAttempts() throws Exception {
+        seedStudent(STUDENT_1, EMAIL_1, "Learner", StudentStatus.ACTIVE, Instant.now(), null);
+
+        MvcResult result = mockMvc.perform(adminGet(
+                        "/api/v1/admin/students/" + STUDENT_1 + "/practice-history"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        DocumentContext json = assertSuccessEnvelope(result);
+        assertThat((List<?>) json.read("$.data.items")).isEmpty();
+        assertSingleAudit(AdminStudentService.ACTION_PRACTICE_HISTORY, STUDENT_1,
+                AuditEntry.RESULT_SUCCESS);
+    }
+
+    @Test
+    void practiceHistoryUnknownStudentReturns404WithoutQueryingPracticeRows() throws Exception {
+        MvcResult result = mockMvc.perform(adminGet(
+                        "/api/v1/admin/students/" + UNKNOWN_ID + "/practice-history"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+
+        assertErrorEnvelope(result, "STUDENT_NOT_FOUND", 404);
+        assertNoStore(result);
+        assertSingleAudit(AdminStudentService.ACTION_PRACTICE_HISTORY, UNKNOWN_ID,
+                AuditEntry.RESULT_FAILURE);
     }
 
     // --- status change ---
@@ -855,6 +952,7 @@ class AdminStudentApiMockMvcTest {
         return List.of(
                 get("/api/v1/admin/students"),
                 get("/api/v1/admin/students/" + STUDENT_1),
+                get("/api/v1/admin/students/" + STUDENT_1 + "/practice-history"),
                 patch("/api/v1/admin/students/" + STUDENT_1 + "/status")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"SUSPENDED\",\"reason\":\"test\"}"),
@@ -973,6 +1071,83 @@ class AdminStudentApiMockMvcTest {
         assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
     }
 
+    /** Minimal practice-history double used only by the new admin endpoint tests. */
+    static final class FakePracticeRepository implements PracticeRepository {
+
+        private final ConcurrentHashMap<UUID, List<PracticeHistoryRow>> historyByUser =
+                new ConcurrentHashMap<>();
+
+        void clear() {
+            historyByUser.clear();
+        }
+
+        void seedHistory(UUID userId, List<PracticeHistoryRow> rows) {
+            historyByUser.put(userId, List.copyOf(rows));
+        }
+
+        @Override
+        public List<QuestionSetProgressRow> findQuestionSetProgress(UUID userId) {
+            return List.of();
+        }
+
+        @Override
+        public List<QuestionSetRow> findQuestionSets() {
+            return List.of();
+        }
+
+        @Override
+        public Optional<QuestionSetRow> findQuestionSet(UUID questionSetId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<QuestionRow> findQuestions(UUID questionSetId) {
+            return List.of();
+        }
+
+        @Override
+        public Optional<QuestionRow> findQuestion(UUID questionId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<PracticeSessionRow> findSession(UUID sessionId, UUID userId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<PracticeAnswerRow> findAnswers(UUID sessionId) {
+            return List.of();
+        }
+
+        @Override
+        public List<PracticeHistoryRow> findSubmittedHistory(UUID userId, String status, int limit) {
+            if (!"SUBMITTED".equals(status)) {
+                return List.of();
+            }
+            return historyByUser.getOrDefault(userId, List.of()).stream()
+                    .sorted(Comparator.comparing(PracticeHistoryRow::submittedAt)
+                            .reversed()
+                            .thenComparing(row -> row.sessionId().toString(), Comparator.reverseOrder()))
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public void createSession(PracticeSessionRow session) {
+        }
+
+        @Override
+        public int submitSession(UUID sessionId, UUID userId, int correctCount, int elapsedSeconds,
+                Instant submittedAt) {
+            return 0;
+        }
+
+        @Override
+        public void createAnswers(List<PracticeAnswerRow> answers) {
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class FakeRepositoryConfiguration {
 
@@ -998,6 +1173,12 @@ class AdminStudentApiMockMvcTest {
         @Primary
         InMemoryAdminStudentRepository fakeAdminStudentRepository() {
             return new InMemoryAdminStudentRepository();
+        }
+
+        @Bean
+        @Primary
+        FakePracticeRepository fakePracticeRepository() {
+            return new FakePracticeRepository();
         }
 
         /** Avoids opening a real JDBC connection when the repositories are in-memory doubles. */

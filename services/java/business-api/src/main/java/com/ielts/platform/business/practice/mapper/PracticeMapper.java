@@ -4,6 +4,7 @@ import com.ielts.platform.business.practice.domain.PracticeAnswerRow;
 import com.ielts.platform.business.practice.domain.PracticeHistoryRow;
 import com.ielts.platform.business.practice.domain.PracticeSessionRow;
 import com.ielts.platform.business.practice.domain.QuestionRow;
+import com.ielts.platform.business.practice.domain.QuestionSetProgressRow;
 import com.ielts.platform.business.practice.domain.QuestionSetRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -35,6 +36,9 @@ public interface PracticeMapper {
 
     List<PracticeAnswerRow> selectAnswers(@Param("sessionId") String sessionId);
 
+    /** Session progress rows of one learner on standalone question sets (never paper sessions). */
+    List<QuestionSetProgressRow> selectQuestionSetProgress(@Param("userId") String userId);
+
     /**
      * Bounded history of submitted attempts owned by one learner. Only {@code limit} is applied
      * (no offset) to avoid deep-pagination scans of the {@code (user_id, started_at)} index.
@@ -51,7 +55,10 @@ public interface PracticeMapper {
             @Param("questionSetId") String questionSetId,
             @Param("status") String status,
             @Param("totalQuestions") int totalQuestions,
-            @Param("startedAt") Instant startedAt);
+            @Param("startedAt") Instant startedAt,
+            @Param("paperId") String paperId,
+            @Param("skill") String skill,
+            @Param("timeLimitSeconds") Integer timeLimitSeconds);
 
     /**
      * Conditional submit (ADR 0004): 1 row means this call performed the transition, 0 rows means
@@ -71,6 +78,6 @@ public interface PracticeMapper {
             @Param("sessionId") String sessionId,
             @Param("questionId") String questionId,
             @Param("answerJson") String answerJson,
-            @Param("isCorrect") boolean isCorrect,
+            @Param("isCorrect") Boolean isCorrect,
             @Param("createdAt") Instant createdAt);
 }

@@ -6,6 +6,7 @@ public record AuthSession(
         String accessToken,
         int accessTokenExpiresIn,
         String refreshToken,
-        String refreshTokenExpiresAt
+        String refreshTokenExpiresAt,
+        boolean mustChangePassword
 ) {
 }

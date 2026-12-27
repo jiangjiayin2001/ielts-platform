@@ -33,6 +33,16 @@ export function formatElapsedSeconds(seconds?: number | null): string {
   return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
 }
 
+/** 文件大小统一展示：B / KB / MB，空值或非法值显示占位符。 */
+export function formatFileSize(bytes?: number | null): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
+    return EMPTY_PLACEHOLDER
+  }
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 /**
  * 账号时区的中文说法。界面不给普通用户看 IANA 名称（Asia/Shanghai 这类字符串），
  * 未收录的时区原样显示，避免把用户的数据改错。
