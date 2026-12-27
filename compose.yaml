@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-76
+    image: ielts-web:m0-77
     volumes:
       # 词库单词发音音频（静态 mp3），只读挂进 nginx 的 /audio/ 目录
       - ./data/vocab-audio:/usr/share/nginx/html/audio:ro
@@ -112,7 +112,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-56
+    image: ielts-business-api:m0-57
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -128,7 +128,7 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-56
+    image: ielts-business-api:m0-57
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}

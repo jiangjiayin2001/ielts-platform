@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -57,11 +58,23 @@ def download(names: list[str], dest: Path) -> bool:
         return True
     for name in names:
         url = f"{TWEMOJI_BASE}/{name}.svg"
-        try:
-            with urllib.request.urlopen(url, timeout=20) as resp:
-                body = resp.read()
-        except urllib.error.HTTPError as exc:  # 404 = 这个 emoji 没有对应文件
-            print(f"  ! {name}: HTTP {exc.code}", file=sys.stderr)
+        body = b""
+        for attempt in range(1, 4):  # CDN 偶发读超时，重试三次再放弃
+            try:
+                with urllib.request.urlopen(url, timeout=30) as resp:
+                    body = resp.read()
+                break
+            except urllib.error.HTTPError as exc:  # 404 = 这个 emoji 没有对应文件
+                print(f"  ! {name}: HTTP {exc.code}", file=sys.stderr)
+                body = b""
+                break
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                print(f"  ~ {name}: 第 {attempt} 次失败（{exc}）", file=sys.stderr)
+                if attempt == 3:
+                    body = b""
+                else:
+                    time.sleep(2 * attempt)
+        if not body:
             continue
         if not body.lstrip().startswith(b"<svg"):
             print(f"  ! {name}: 不是 SVG", file=sys.stderr)

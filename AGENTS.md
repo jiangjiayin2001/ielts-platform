@@ -71,9 +71,9 @@
 | V1–V9 | M0 骨架 |
 | V10–V11 | 身份与角色、管理员学员管理 |
 | V12–V15 | 练习、四技能、试卷 |
-| V16–V40 | 词汇为主（V20 题库元数据、V21 写作、V23 题库库、V24 运维、V25 账户安全、V26 资产；V37 自建词书唯一键、V38 删 `vocab_progress`、V39 词书选择软删除、V40 词库插图 URL 回填） |
+| V16–V41 | 词汇为主（V20 题库元数据、V21 写作、V23 题库库、V24 运维、V25 账户安全、V26 资产；V37 自建词书唯一键、V38 删 `vocab_progress`、V39 词书选择软删除、V40 词库插图 URL 回填、V41 再补 36 个具体名词插图） |
 | V18 / V19 | **历史空号**，不得补占位文件 |
-| V41+ | 新任务从 V41 起连续编号（V40 已被 T95 插图回填占用） |
+| V42+ | 新任务从 V42 起连续编号（V40/V41 已被 T95 插图回填占用） |
 
 规则：
 
@@ -190,7 +190,7 @@ pwsh -NoProfile -File scripts/governance/check-project.ps1
 
 ## 11. 当前阶段（2026-12-26）
 
-- 版本基线：数据库 **V40**、镜像 `ielts-web:m0-76` / `ielts-business-api:m0-56` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
+- 版本基线：数据库 **V41**、镜像 `ielts-web:m0-77` / `ielts-business-api:m0-57` / `ielts-ai-service:m0-11`、Java 21 / Spring Boot 4.2.0、Vue 3.5 / Vite 8.4、Node 24.19 / pnpm 11.25。
 - 门禁基线：Java **538 例**（business-api 519 + api-gateway 19）、Web **46 文件 336 例**、`check:openapi` exit 0、`check:python` exit 0（pytest 25）、`vocabulary-books.ps1` **70 项**、`vocabulary-notebook.ps1` **9 项**、`writing-review.ps1` **19 项**、`smoke.ps1` **30 项**。（T79 删 15 个旧 SRS 用例、T72 加 1 个，538 是当前基线。）
 - 里程碑：M1 完成、M2 基本完成；M3 AI 批改只有规则引擎（见 `ROADMAP.md`）。
 - 任务与待办：`docs/project-management/TASK_REGISTRY.md`（唯一状态源）。历史流水在 `docs/backlog/board.md`。

@@ -30,7 +30,7 @@ nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4
 |---|---|---|
 | Vue SPA + nginx 反代 | 有 | `apps/web/Dockerfile`、compose `web` |
 | Spring Cloud Gateway（traceId 注入） | 有 | `services/java/api-gateway` |
-| 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V40 |
+| 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V41 |
 | MySQL / Redis | 有 | compose `mysql`、`redis`（均有健康检查） |
 | Python AI 服务 | 有 | 11 个 `.py`：健康/指标 + `POST /v1/writing/review`（确定性启发式）；`APP_WRITING_AI_ENABLED` 默认 **true**（T93），业务侧默认走启发式，AI 不可用时降级为规则引擎 |
 | Kubernetes | 有 kind + Helm chart | `infra/kind`、`infra/helm/ielts-platform` |
@@ -81,7 +81,7 @@ MySQL, Redis, RocketMQ, OSS, Observability, ACR, ACK
 | 业务服务 | Java + Spring Boot | 现状（Java 21 / Spring Boot 4.2.0 / MyBatis 4.1.0） |
 | API 网关 | Spring Cloud Gateway；入口层可配合 Ingress/ALB | 网关现状；Ingress/ALB 规划 |
 | AI 服务 | Python + FastAPI | 现状：健康/指标 + 写作启发式接口（FastAPI 0.165.1 / Python 3.12.16） |
-| 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V40） |
+| 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V41） |
 | 缓存/短期状态 | Redis | 现状（Redis 8.2.12，题库短缓存） |
 | 消息队列 | RocketMQ | **规划：未接入** |
 | 文件存储 | 阿里云 OSS | **规划：现为本地卷 `uploads`** |
