@@ -14,6 +14,8 @@ export interface WordDetailData {
   cefr?: string | null
   topicLabel?: string | null
   mastered?: boolean | null
+  /** 词库插图（Twemoji 图标）；没有就不渲染，绝不拿字母或占位图凑数。 */
+  illustrationUrl?: string | null
 }
 </script>
 
@@ -73,6 +75,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </header>
 
       <div class="detail__body">
+        <img
+          v-if="detail.illustrationUrl"
+          :src="detail.illustrationUrl"
+          alt=""
+          class="detail__illustration"
+          data-testid="word-detail-illustration"
+        />
         <div class="detail__word-line">
           <h2 class="detail__word" data-testid="word-detail-word">{{ detail.word }}</h2>
           <button
@@ -251,6 +260,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-content: start;
   padding: var(--space-5);
   overflow-y: auto;
+}
+
+.detail__illustration {
+  width: 5rem;
+  height: 5rem;
+  padding: 0.2rem;
+  background: #f8f4ea;
+  border-radius: 16px;
+  object-fit: contain;
 }
 
 .detail__word-line {

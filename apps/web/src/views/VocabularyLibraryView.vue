@@ -160,6 +160,7 @@ const detailData = computed<WordDetailData>(() => {
     collocation: item.collocation,
     tags: itemTags(item),
     cefr: item.cefr,
+    illustrationUrl: item.illustrationUrl,
   }
 })
 
@@ -411,6 +412,10 @@ onMounted(() => {
       </WordDetailDrawer>
     </div>
 
+    <p class="library-credit" data-testid="library-illustration-credit">
+      部分词条配图来自 Twemoji（CC-BY 4.0），仅为帮助记忆，不代表词义全貌。
+    </p>
+
     <p v-if="favoriteMessage" class="library-toast" role="status" data-testid="library-toast">
       {{ favoriteMessage }}
     </p>
@@ -642,18 +647,19 @@ onMounted(() => {
 .library-card__avatar {
   display: grid;
   flex: 0 0 auto;
-  width: 2rem;
-  height: 2rem;
+  width: 2.5rem;
+  height: 2.5rem;
   overflow: hidden;
   place-items: center;
   background: var(--color-primary-soft);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .library-card__image {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  padding: 0.15rem;
+  object-fit: contain;
 }
 
 .library-card__letter {
@@ -773,6 +779,13 @@ onMounted(() => {
 }
 
 /* 收藏成功的提示：轻提示条，不打断浏览。 */
+.library-credit {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  text-align: right;
+}
+
 .library-toast {
   position: fixed;
   bottom: 1.5rem;

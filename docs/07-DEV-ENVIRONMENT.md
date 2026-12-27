@@ -35,7 +35,7 @@ ielts-platform/
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
 ├── data/                            # 运行时数据（.gitignore）：vocab-audio/{uk,us} 发音 mp3
-├── tools/                           # 一次性数据工具：vocab-audio 抓音频/音标、生成入库 SQL
+├── tools/                           # 一次性数据工具：vocab-audio 抓音频/音标、vocab-illustrations 生成词库插图
 ├── infra/                           # helm / kind / mysql / redis
 └── _local/                          # 本机工作区（.gitignore）：db-backups、docker-ctx、ui-verify
 ```
@@ -54,6 +54,8 @@ ielts-platform/
 | `_local/` | 本机工作区：`db-backups`（mysqldump）、`docker-ctx`（离线打包上下文）、`ui-verify`（截图脚本与 shots） | 数百 MB | 按需重建，不属于代码 |
 
 `compose.yaml` 把 `./data/vocab-audio` 只读挂到 web 容器的 `/usr/share/nginx/html/audio`；这些目录缺失时页面音频全部 404（不影响启动，也不影响测试）。音标与音频怎么回填见 `tools/vocab-audio/README.md`。
+
+词库插图走另一条路：SVG 很小（225 张合计约 0.6 MB），**直接入库**到 `apps/web/public/illustrations/`，随 web 镜像发布在 `/illustrations/<word>.svg`，所以新克隆的仓库不需要额外下载。版权与来源见该目录的 `ATTRIBUTION.md`（Twemoji，CC-BY 4.0）。重新生成：`python tools\vocab-illustrations\fetch_illustrations.py --words <词表tsv>`，映射表在 `tools/vocab-illustrations/emoji_map.json`。
 
 ## 2. 当前实施状态
 
@@ -272,7 +274,7 @@ Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business 
 
 ## 6.1 演示与端到端冒烟
 
-一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-55`（web `m0-75` / gateway `m0-9` / ai `m0-11`））：
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-56`（web `m0-76` / gateway `m0-9` / ai `m0-11`））：
 
 ```powershell
 docker compose up -d --wait

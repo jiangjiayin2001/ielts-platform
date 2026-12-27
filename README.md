@@ -14,10 +14,10 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 工程底座 | 完成 | Docker Compose 七服务（6 个常驻容器 + `db-migrate` 一次性 Job）、Flyway 到 **V39**（**24 张**业务表）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M0 工程底座 | 完成 | Docker Compose 七服务（6 个常驻容器 + `db-migrate` 一次性 Job）、Flyway 到 **V40**（**24 张**业务表）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
 | M1-1 身份与管理员学员管理 | 完成 | 认证、令牌、限流、管理员学员管理 API + 后台页面、越权测试矩阵 |
 | M1-2 学员练习（题库 + 作答 + 判分） | 可用 | 练习四表 + 四技能 + 试卷中心（`V15`）+ 题库（`V23`）、**9 种题型**（7 种自动判分 + 写作/口语待评分）、学员侧 7 个练习接口、接口文档页 `/docs`、冒烟脚本 |
-| M1-3 词汇模块（背单词） | 可用 | 词库 **5057 词**、`vocab_*` **10 张表**（`V16`–`V39`）、五种学习模式、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、**学员自建词书**（`V37`）、**英/美双音标 + 双口音音频**（T94）、管理端词书与标签维护 |
+| M1-3 词汇模块（背单词） | 可用 | 词库 **5057 词**、`vocab_*` **10 张表**（`V16`–`V40`）、五种学习模式、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、**学员自建词书**（`V37`）、**英/美双音标 + 双口音音频**（T94）、**具体名词插图 225 词**（T95）、管理端词书与标签维护 |
 | M1-4 写作批改与目标/运维 | 可用 | 写作提交与批改（`V21`：Java 规则引擎 + ai-service 启发式，**默认启发式**，失败自动降级）、学习目标（`V17`）、运维端总览/事件/健康（`V24`）、资产库（`V26`） |
 | M1-5 起（真实模型评分、RocketMQ 异步、生产部署） | 未开始 | 见 `docs/11-ROADMAP.md`、`docs/08-ALIYUN-DEPLOYMENT.md`（均为规划稿） |
 
@@ -66,14 +66,14 @@
 - 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
 - 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
 - `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`；`/api/v1/ops/**` 只给 `OPS`
-- Flyway 迁移只增不改，`V1`–`V39` 已应用（`V2`–`V9`、`V18`/`V19` 为历史空号，不要补占位文件）
+- Flyway 迁移只增不改，`V1`–`V40` 已应用（`V2`–`V9`、`V18`/`V19` 为历史空号，不要补占位文件）
 
 ## 三、尚未实现
 
 - **真实模型评分**：现在只有启发式；prompt 版本、成本记账、模型路由都没有
 - **异步化**：Outbox → RocketMQ → Worker 这条目标链路不存在，写作批改走的是同步 HTTP + 自带重试
 - **对象存储**：上传目前落本地卷 `/media`，OSS/ACR 未接；生产 TLS、ACK 部署未做
-- **插图**：`vocab_words.illustration_url` 全为 `NULL`（图源与授权待定，见 `docs/project-management/progress/进展-2026-12-27.md` §11）
+- **插图只做了试点**：225 个含义单一的具体名词有配图（Twemoji 图标，`/illustrations/<word>.svg`），占 5057 词的 4.4%；抽象词与多义词故意留空，扩量方案见 `docs/modules/vocabulary.md` §7
 - **听说训练**：语音转写与口语评分未做
 
 ## 四、技术栈
@@ -175,7 +175,7 @@ corepack pnpm check:openapi
 corepack pnpm check:python
 ```
 
-当前基线（2026-12-27 实测，T94 之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 335** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V39**、**24 张**业务表（`vocab_progress` 已删，`vocab_settings` 加 `deselected_at`）；镜像 `ielts-web:m0-75`、`ielts-business-api:m0-55`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS。
+当前基线（2026-12-27 实测，T95 之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 336** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V40**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 225 条）；镜像 `ielts-web:m0-76`、`ielts-business-api:m0-56`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

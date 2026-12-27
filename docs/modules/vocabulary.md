@@ -89,8 +89,11 @@
 
 ## 7. 已知限制
 
-- **词条字段覆盖率（T94 实测，5057 词）**：`audio_uk_url` 5054、`audio_us_url` 5054、`phonetic_uk` 5006、`phonetic_us` 5025、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 60、`illustration_url` **0**。缺的主要是复数/连字符/词组（`libraries`、`open-book`、`account for`）和 3 个 e2e 残留词（`e2etoken*`）；缺音标时前端显示「暂无音标」、缺美音时退回单音标，不编造。
-- **插图仍为空**：`illustration_url` 目前 0 条，词库卡片只有 `v-if` 占位（`VocabularyLibraryView.vue`）。批量补需要先定图源与授权（见 `docs/project-management/progress/进展-2026-12-27.md` §11），未擅自填充。
+- **词条字段覆盖率（T94 实测，5057 词）**：`audio_uk_url` 5054、`audio_us_url` 5054、`phonetic_uk` 5006、`phonetic_us` 5025、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 60、`illustration_url` 225（T95）。缺的主要是复数/连字符/词组（`libraries`、`open-book`、`account for`）和 3 个 e2e 残留词（`e2etoken*`）；缺音标时前端显示「暂无音标」、缺美音时退回单音标，不编造。
+- **插图只覆盖具体名词**（T95 起步）：`illustration_url` **225 条**（225/5057 ≈ 4.4%），全部是词库里含义单一、画得出来的具体名词（`airport`、`ambulance`、`animal`、`zoo`…）。图源是 **Twemoji 15.1.0（CC-BY 4.0）**，SVG 随 web 镜像发布在 `/illustrations/<word>.svg`，映射表在 `tools/vocab-illustrations/emoji_map.json`，重跑 `fetch_illustrations.py` 可再生成、再由 `V40` 那种 `UPDATE … WHERE illustration_url IS NULL` 回填。
+  - 为什么不全量：`allocate`、`inevitable`、`subsidy` 这类抽象词硬配图只会误导；多义词（`spring`、`paper`、`table`）一图一义也会错。**配错图比没图更糟**，所以宁缺勿滥。
+  - 授权要求：CC-BY 4.0 必须署名，署名位置已固定三处——`apps/web/public/illustrations/ATTRIBUTION.md`、词库页页脚、本文档。换图源（AI 生成 / 商用图库）时必须先登记授权再入库。
+  - 扩量路线（未定，需拍板）：① 继续人工映射到 400–600 个具体词；② 抽象词改用「话题级插图」（technology / environment 每个话题一张，卡片按 `topic` 取图，不再一图一词）；③ AI 生成统一风格插图，成本高且需要逐张复核。
 - 取消选择是软删除：`vocab_settings` 行留着（`deselected_at` 非空），重选复用原计划；真正删书（自建书/管理端删书）才硬删这些行（T72）。
 - 旧 `vocab_progress` 表与三个旧端点已于 T79 删除（`V38` drop 表、端点 404）；老客户端若仍调用旧路径会拿 404，属预期。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

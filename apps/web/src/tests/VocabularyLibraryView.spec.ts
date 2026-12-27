@@ -266,6 +266,30 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     expect(wrapper.findAll('[data-testid="library-drawer"]')).toHaveLength(0)
   })
 
+  it('有插图的词在卡片和详情抽屉里都显示配图，没图的词退回首字母', async () => {
+    const scenario = setupFetch(() => ({
+      items: [
+        makeItem({
+          wordId: 'word-1',
+          word: 'airport',
+          illustrationUrl: '/illustrations/airport.svg',
+        }),
+        makeItem({ wordId: 'word-2', word: 'benefit', illustrationUrl: null }),
+      ],
+    }))
+    const wrapper = mountLibrary()
+    await flushPromises()
+
+    expect(wrapper.findAll('.library-card__image')).toHaveLength(1)
+    expect(wrapper.get('.library-card__image').attributes('src')).toBe('/illustrations/airport.svg')
+    expect(wrapper.findAll('.library-card__letter')).toHaveLength(1)
+    expect(scenario.requests.length).toBeGreaterThan(0)
+
+    await wrapper.get('[data-testid="library-card-word-1"]').trigger('click')
+    const image = wrapper.get('[data-testid="word-detail-illustration"]')
+    expect(image.attributes('src')).toBe('/illustrations/airport.svg')
+  })
+
   it('加载失败时显示错误与重试按钮', async () => {
     setupFetch(() => null)
     const wrapper = mountLibrary()
