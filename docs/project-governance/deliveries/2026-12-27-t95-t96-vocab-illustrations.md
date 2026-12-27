@@ -1,5 +1,8 @@
 # T95 + T96 词库插图（试点 261 词）与配图接入学习链路
 
+> 状态：已完成并部署（试点口径，未全量覆盖）
+> 依据：`V40`/`V41` 迁移、`tools/vocab-illustrations/emoji_map.json`、`apps/web/public/illustrations/`、`VocabularyNotebookItemDto` / `VocabularyMistakeItemDto`、四个视图组件、容器内接口返回与实跑门禁
+
 ## 1. 问题
 
 词库 5057 个词条只有文字：`/vocabulary/library` 每张卡片是首字母占位，背单词卡、生词本、错词本都没有视觉锚点。学员反馈「生词本里没有详细的解析」之后（T92 补了解析字段），配图成了下一个明显缺口。
