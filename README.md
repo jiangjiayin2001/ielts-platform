@@ -175,7 +175,7 @@ corepack pnpm check:openapi
 corepack pnpm check:python
 ```
 
-当前基线（2026-12-27 实测，T95 之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 336** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V40**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 225 条）；镜像 `ielts-web:m0-76`、`ielts-business-api:m0-56`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS。
+当前基线（2026-12-27 实测，T95 之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 336** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V40**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 225 条）；镜像 `ielts-web:m0-76`、`ielts-business-api:m0-56`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

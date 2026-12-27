@@ -129,6 +129,7 @@
 | 2026-12-27 | T95 插图试点 | `pnpm --filter @ielts/web check` | **46 文件 / 336 例**全通过（新增 `有插图的词在卡片和详情抽屉里都显示配图，没图的词退回首字母`），`vue-tsc` + ESLint + Prettier + `vite build` 全绿 |
 | 2026-12-27 | T95 插图试点 | `node _local\ui-verify\shot-illustration.mjs` | 搜 `ani` 页 20 卡里 1 张带图（animal），抽屉 `word-detail-illustration` src=`/illustrations/airport.svg`；1440 与 390 两档布局未破 |
 
+| 2026-12-27 | T95 部署后回归 | `smoke.ps1` / `vocabulary-notebook.ps1` / `writing-review.ps1` | **30/30、9/9、19/19 全 PASS**（镜像 `m0-76`/`m0-56`，6 容器 healthy）；`vocabulary-books.ps1` 未复跑（T95 未改动词汇接口，且脚本会新建 e2e 词书加重已有残留，等清理授权一起做） |
 ## 4. 任务写法约定
 
 - 一行一个任务；ID 用 `T<数字>`（产品/技术）或 `G<数字>`（治理），不复用。
