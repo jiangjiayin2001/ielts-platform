@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 远端分支 | **31** 支 | **2** 支（`main`、`develop`） |
 | 本地分支 | 11 支 | **2** 支（`main`、`develop`；本文的临时分支合并后即删） |
-| `develop` | `32fb099`（只有 #29 一个压缩提交，落后开发线 **99** 提交） | `d36ef9c`，含开发线全部 100 个提交，共 **150** 提交 |
+| `develop` | `32fb099`（只有 #29 一个压缩提交，落后开发线 **99** 提交） | `d36ef9c`，含开发线全部 100 个提交，共 **152** 提交 |
 | 长跑支线 | `feat/m1-2-practice-backend`：99 个提交未进主干 | 已并入 `develop`，分支删除（tip `2e7f0cb`） |
 | 默认分支 | `develop` | `develop`（不变，`origin/HEAD -> origin/develop`） |
 | 强推 | 未使用 | 未使用（全程快进 `git push` / `git push --delete`） |
@@ -84,7 +84,7 @@ in .../vue-tsc@3.3.14_typescript@7.1.2/node_modules/typescript/package.json
 ## 6. 风险清单
 
 1. **分支保护没能落地**：用仓库 token 查 `GET /repos/{owner}/{repo}/branches/develop/protection` 返回 **403**（token scopes 只有 `gist, repo, workflow`）。需要在网页 Settings → Branches 手工勾：Require a pull request before merging、Do not allow force pushes、Do not allow deletions（`main` 同样）。
-2. **`main` 落后 `develop` 144 个提交**：这是 Git Flow 的正常状态（`main` 只吃 `release/*`），但也意味着「生产稳定分支」目前不代表线上状态；下次发版要建 `release/vX.Y.Z` 再合 `main`。
+2. **`main` 落后 `develop` 146 个提交**：这是 Git Flow 的正常状态（`main` 只吃 `release/*`），但也意味着「生产稳定分支」目前不代表线上状态；下次发版要建 `release/vX.Y.Z` 再合 `main`。
 3. **同一批工作在历史里存在两份提交**：#29 的压缩提交与开发线的 100 个细提交都在 `develop` 历史里（没有重写历史）。这是「不覆盖主干有效提交」的代价，仓库体积略增，不影响内容。
 4. **凭据**：`origin` URL 里内嵌访问 token，且对话中出现过明文密码。建议改用 PAT 并轮换密码；token 不要进文档、日志、截图。
 5. **dependabot 待办**：TypeScript 7（等 `vue-tsc` 支持）、@types/node 26（等运行时升到 Node 26）。已关闭的 PR 会在新版本出现时自动重开。
