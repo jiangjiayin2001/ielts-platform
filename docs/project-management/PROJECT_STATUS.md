@@ -11,12 +11,12 @@
 | 仓库根 | `E:\桌面\雅思平台项目\ielts-platform` | `git rev-parse --show-toplevel` |
 | 分支 | `feat/m1-2-practice-backend` | `git branch --show-current` |
 | 里程碑 | M1 身份与管理员（完成）、M2 学习核心（词汇/练习/仪表盘基本完成）、M3 AI 批改（规则引擎 + ai-service 启发式端点，默认仍走规则引擎） | 见 `TASK_REGISTRY.md` |
-| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V38**，**24 张表**（其中 vocab_* **10 张**） | `flyway_schema_history` / `information_schema` |
+| 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V39**，**24 张表**（其中 vocab_* **10 张**） | `flyway_schema_history` / `information_schema` |
 | 后端 | Spring Boot **4.2.0** / Java **21** / MyBatis 4.1.0，模块 `business-api`(8081) + `api-gateway`(8080) | `pom.xml` |
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-75`、`ielts-business-api:m0-53`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-75`、`ielts-business-api:m0-54`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，84 条路径 | 文件 |
 

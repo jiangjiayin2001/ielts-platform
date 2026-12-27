@@ -1137,8 +1137,18 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public int removeBook(UUID userId, UUID bookId) {
-            return settings.remove(userId) == null ? 0 : 1;
+        public int removeBook(UUID userId, UUID bookId, Instant now) {
+            VocabularySettingsRow row = settings.get(userId);
+            if (row == null || !row.bookId().equals(bookId)) {
+                return 0;
+            }
+            settings.remove(userId);
+            return 1;
+        }
+
+        @Override
+        public int reactivateSettings(UUID userId, UUID bookId, Instant now) {
+            return 0;  // 假仓储不保留「取消过的计划」，恢复永远失败，调用方写默认计划
         }
 
         @Override
@@ -1533,7 +1543,7 @@ class VocabularyAuthorizationTest {
         }
 
         @Override
-        public int deselectBooksExcept(UUID userId, List<UUID> bookIds) {
+        public int deselectBooksExcept(UUID userId, List<UUID> bookIds, Instant now) {
             VocabularySettingsRow row = settings.get(userId);
             if (row == null) {
                 return 0;

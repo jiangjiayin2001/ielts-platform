@@ -100,7 +100,7 @@ public interface VocabularyRepository {
     void upsertSettings(VocabularySettingsRow settings);
 
     /** Removes one added book; callers are responsible for re-activating another book. */
-    int removeBook(UUID userId, UUID bookId);
+    int removeBook(UUID userId, UUID bookId, Instant now);
 
     /** Due reviews joined with word metadata, ordered by due_at ascending. */
     List<VocabularyStudyWordRow> findDueReviewWords(UUID userId, Instant now, int limit);
@@ -228,8 +228,14 @@ public interface VocabularyRepository {
 
     int countLearnedBetween(UUID userId, List<UUID> bookIds, Instant start, Instant end);
 
-    /** 取消选择除 bookIds 之外的词书；不动学习流水。 */
-    int deselectBooksExcept(UUID userId, List<UUID> bookIds);
+    /** 取消选择除 bookIds 之外的词书：软删除（写 deselected_at），不动行、不动学习流水。 */
+    int deselectBooksExcept(UUID userId, List<UUID> bookIds, Instant now);
+
+    /**
+     * 重新选中一本曾取消过的书：清掉 {@code deselected_at}，保留原来的计划数字。
+     * 返回 1 表示确实复用了一份历史计划，返回 0 表示这本书从没选过（调用方写默认计划）。
+     */
+    int reactivateSettings(UUID userId, UUID bookId, Instant now);
 
     /** Marks one added book as active and clears the flag on the learner's other books. */
     int activateBook(UUID userId, UUID bookId);

@@ -97,8 +97,29 @@ class VocabularyCatalogServiceTest {
 
         service.removeBook(BOOK_A.toString());
 
-        verify(repository).removeBook(STUDENT_ID, BOOK_A);
+        verify(repository).removeBook(eq(STUDENT_ID), eq(BOOK_A), any());
         verify(repository).activateBook(STUDENT_ID, BOOK_B);
+    }
+
+    @Test
+    @DisplayName("T72：重选曾经取消过的词书，复用原计划数字而不是回落默认值")
+    void reselectArchivedBookKeepsOriginalPlan() {
+        when(repository.findBookId(BOOK_A)).thenReturn(Optional.of(BOOK_A));
+        // 取消过 → 常规查询看不到这一行
+        when(repository.findBookSettings(STUDENT_ID, BOOK_A)).thenReturn(Optional.empty());
+        // 但库里仍有归档计划，reactivate 成功
+        when(repository.reactivateSettings(eq(STUDENT_ID), eq(BOOK_A), any())).thenReturn(1);
+        when(repository.findActiveBookId(STUDENT_ID)).thenReturn(Optional.empty());
+        when(repository.findUserSettings(STUDENT_ID))
+                .thenReturn(List.of(settings(BOOK_A, 40, 120, 0.92, true)));
+        when(repository.findSelectedBookIds(STUDENT_ID)).thenReturn(List.of(BOOK_A));
+        when(repository.findEffectiveBookId(STUDENT_ID)).thenReturn(Optional.of(BOOK_A));
+        stubStats(List.of(stat(BOOK_A, "IELTS 核心词汇", 100, 10, 2, 3)));
+
+        service.selectBooks(new VocabularySelectionRequest(List.of(BOOK_A.toString()), null));
+
+        verify(repository).reactivateSettings(eq(STUDENT_ID), eq(BOOK_A), any());
+        verify(repository, never()).upsertSettings(any());
     }
 
     @Test
@@ -132,7 +153,7 @@ class VocabularyCatalogServiceTest {
                         List.of(BOOK_A.toString(), BOOK_B.toString()), null));
 
         verify(repository).deselectBooksExcept(
-                STUDENT_ID, List.of(BOOK_A, BOOK_B));
+                eq(STUDENT_ID), eq(List.of(BOOK_A, BOOK_B)), any());
         ArgumentCaptor<VocabularySettingsRow> plans =
                 ArgumentCaptor.forClass(VocabularySettingsRow.class);
         verify(repository, org.mockito.Mockito.times(2)).upsertSettings(plans.capture());
@@ -168,7 +189,7 @@ class VocabularyCatalogServiceTest {
         VocabularyCatalogItemDto.Data data = service.selectBooks(
                 new VocabularySelectionRequest(List.of(), null));
 
-        verify(repository).deselectBooksExcept(STUDENT_ID, List.of());
+        verify(repository).deselectBooksExcept(eq(STUDENT_ID), eq(List.of()), any());
         verify(repository, org.mockito.Mockito.never())
                 .activateBook(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         assertThat(data.state()).isEqualTo("NO_BOOK");

@@ -112,7 +112,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-53
+    image: ielts-business-api:m0-54
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -128,7 +128,7 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-53
+    image: ielts-business-api:m0-54
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}

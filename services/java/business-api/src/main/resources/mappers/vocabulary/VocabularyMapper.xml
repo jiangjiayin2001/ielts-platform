@@ -625,6 +625,7 @@
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.is_active = 1
+          AND s.deselected_at IS NULL
         LIMIT 1
     </select>
 
@@ -635,6 +636,7 @@
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.book_id = #{bookId, jdbcType=CHAR}
+          AND s.deselected_at IS NULL
         LIMIT 1
     </select>
 
@@ -644,6 +646,7 @@
                s.selected_at, s.created_at, s.updated_at
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.deselected_at IS NULL
         ORDER BY s.selected_at ASC, s.created_at ASC
     </select>
 
@@ -676,11 +679,16 @@
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
     </insert>
 
-    <delete id="removeBook">
-        DELETE FROM vocab_settings
+    <!-- 取消一本书的选择：T72 起是软删除，只写 deselected_at，行与计划数字都保留。 -->
+    <update id="removeBook">
+        UPDATE vocab_settings
+        SET deselected_at = #{now, jdbcType=TIMESTAMP},
+            is_active = 0,
+            updated_at = #{now, jdbcType=TIMESTAMP}
         WHERE user_id = #{userId, jdbcType=CHAR}
           AND book_id = #{bookId, jdbcType=CHAR}
-    </delete>
+          AND deselected_at IS NULL
+    </update>
 
     <select id="selectDueReviewWords" resultMap="VocabularyStudyWordResultMap">
         SELECT
@@ -975,6 +983,7 @@
         FROM vocab_settings s
         WHERE s.user_id = #{userId, jdbcType=CHAR}
           AND s.is_active = 1
+          AND s.deselected_at IS NULL
         LIMIT 1
     </select>
 
@@ -983,6 +992,7 @@
         FROM vocab_settings s
         INNER JOIN vocab_books b ON b.id = s.book_id
         WHERE s.user_id = #{userId, jdbcType=CHAR}
+          AND s.deselected_at IS NULL
         ORDER BY s.selected_at ASC, s.created_at ASC
     </select>
 
@@ -991,22 +1001,45 @@
         SET is_active = (book_id = #{bookId, jdbcType=CHAR}),
             updated_at = #{updatedAt, jdbcType=TIMESTAMP}
         WHERE user_id = #{userId, jdbcType=CHAR}
+          AND deselected_at IS NULL
     </update>
 
     <!--
-      取消选择：只删掉不在保留集合里的书。学习流水（vocab_reviews / vocab_answer_logs）
-      不跟着删，历史进度因此得以保留，重新选回这本书即可继续。
+      取消选择（T72 / V39 软删除）：只把不在保留集合里的书标成 deselected_at，不动行。
+      学习流水（vocab_reviews / vocab_answer_logs）本来就不跟着删，现在连计划数字
+      （new_per_day / review_per_day / target_retention / study_scope 等）也一并保留，
+      重新选回这本书时由 reactivateSettings 把 deselected_at 清空，数字原样复用。
+      只更新仍是「已选」的行，重复调用是幂等的，不会刷新别人的取消时间。
     -->
-    <delete id="deselectBooksExcept">
-        DELETE FROM vocab_settings
+    <update id="deselectBooksExcept">
+        UPDATE vocab_settings
+        SET deselected_at = #{now, jdbcType=TIMESTAMP},
+            is_active = 0,
+            updated_at = #{now, jdbcType=TIMESTAMP}
         WHERE user_id = #{userId, jdbcType=CHAR}
+          AND deselected_at IS NULL
         <if test="bookIds != null and bookIds.size() > 0">
             AND book_id NOT IN
             <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
                 #{bookId, jdbcType=CHAR}
             </foreach>
         </if>
-    </delete>
+    </update>
+
+    <!--
+      重新选中一本曾取消过的书：只清 deselected_at 并刷新选择时间，计划数字一律不动。
+      返回 1 表示确实恢复了一份历史计划（调用方就不要再用默认值覆盖它）。
+    -->
+    <update id="reactivateSettings">
+        UPDATE vocab_settings
+        SET deselected_at = NULL,
+            is_active = 0,
+            selected_at = #{now, jdbcType=TIMESTAMP},
+            updated_at = #{now, jdbcType=TIMESTAMP}
+        WHERE user_id = #{userId, jdbcType=CHAR}
+          AND book_id = #{bookId, jdbcType=CHAR}
+          AND deselected_at IS NOT NULL
+    </update>
 
     <!--
       词书选择页的每本书统计。learned = 这本书里留下过复习记录的词；

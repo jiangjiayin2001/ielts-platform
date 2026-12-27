@@ -50,7 +50,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 - 词汇模块现行 **10 张表**（V16–V36 建 11 张，`V38` 删掉 `vocab_progress`；`V37` 只给学员自建词书加 `(owner_user_id, name)` 唯一键，不新增表），见 §3.1；早期规划的 `vocabulary_items` / `user_vocabulary` 没有建，以实际表名 `vocab_words` / `vocab_reviews` 为准
 - 练习四表已于 V12 落地，见上一节；新增练习内容只改数据，不改表结构
 
-### 3.1 词汇模块实际表结构（V38 实测，`information_schema` 核对，2026-12-27；全库 24 张业务表）
+### 3.1 词汇模块实际表结构（V39 实测，`information_schema` 核对，2026-12-27；全库 24 张业务表）
 
 词书选择业务依赖下面 5 张表，其余 5 张（`vocab_words`、`vocab_book_words`、`vocab_answer_logs`、`vocab_favorites`、`vocab_folders`、`vocab_tags`、`vocab_word_tags` 中的词库/生词本/标签部分）属于词库、生词本与标签，不在选择流程里改结构；`vocab_progress` 已于 `V38` 删除。
 
@@ -62,7 +62,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
   - 主键 `(user_id, book_id)`：一个用户对一本书只有一行计划，重复写不会产生第二条
   - `new_per_day`（默认 15，服务层 5–200）、`review_per_day`（默认 200，`CHECK 20–1000`）、`target_retention`（默认 0.9）、`listen_enabled`、`spelling_enabled`（默认 1）
   - `study_scope`（V36 加，`CHECK IN ('ALL','UNLEARNED','FAVORITES')`，默认 `ALL`）
-  - `is_active`：仅表示「统计口径的默认书」，**不影响能不能学**；`selected_at`（V36 加）：本书记录被选中的时间
+  - `is_active`：仅表示「统计口径的默认书」，**不影响能不能学**；`selected_at`（V36 加）：本书记录被选中的时间；`deselected_at`（V39 加）：非空 = 已取消选择（软删除），行与计划数字保留，重选时清回 NULL
 - `vocab_reviews` — 用户单词学习状态（SM-2 风格调度）
   - `UNIQUE(user_id, word_id)`：同一用户同一单词**只有一行**状态，因此不可能为同一个词生成两条学习记录
   - `state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at`
@@ -118,7 +118,7 @@ V11 及以后，按任务实际需要建，不要提前批量建表。
 
 ## 6. 迁移要求
 
-- 每个迁移文件唯一递增版本；**V1–V38 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
+- 每个迁移文件唯一递增版本；**V1–V39 已部署并冻结**，一旦部署到任何共享环境只增不改（`V18`/`V19` 为历史空号，不补占位文件）。
 - 迁移内不写业务种子数据；管理员账号由受控运维脚本创建。
 - 生产变更优先 expand-and-contract，避免一次发布同时破坏旧版本。
 - 删除列/表必须先确认无旧代码依赖并有备份。

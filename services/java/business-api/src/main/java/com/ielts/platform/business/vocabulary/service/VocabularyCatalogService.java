@@ -171,19 +171,20 @@ public class VocabularyCatalogService {
             requested.add(requireBook(raw));
         }
 
-        Map<UUID, VocabularySettingsRow> existing = new LinkedHashMap<>();
-        for (VocabularySettingsRow row : repository.findUserSettings(userId)) {
-            existing.put(row.bookId(), row);
-        }
-
-        // 先取消不再需要的书（只删计划行），再补齐新书，避免中间态把 active 清空后没书可选。
-        repository.deselectBooksExcept(userId, new ArrayList<>(requested));
+        // 先取消不再需要的书（T72：软删除，只写 deselected_at，行与计划数字都保留），
+        // 再补齐新书，避免中间态把 active 清空后没书可选。
+        repository.deselectBooksExcept(userId, new ArrayList<>(requested), now);
 
         for (UUID bookId : requested) {
-            VocabularySettingsRow current = existing.get(bookId);
-            if (current == null) {
-                repository.upsertSettings(VocabularyPlanRules.defaultPlan(userId, bookId, now));
+            VocabularySettingsRow current = repository.findBookSettings(userId, bookId).orElse(null);
+            if (current != null) {
+                continue;  // 本来就在学，计划原样保留
             }
+            // 取消过的书回来时先尝试恢复历史计划（new_per_day 等数字不动），恢复不到才写默认值。
+            if (repository.reactivateSettings(userId, bookId, now) > 0) {
+                continue;
+            }
+            repository.upsertSettings(VocabularyPlanRules.defaultPlan(userId, bookId, now));
         }
 
         UUID active = parseOptional(request.activeBookId());
@@ -192,7 +193,7 @@ public class VocabularyCatalogService {
         }
         // 取消全部词书是合法操作（前端「全部取消」会提交空集合）：此时没有生效书，
         // 但不能在这里 iterator().next() 抛 NoSuchElementException 变成 500。
-        // 上面 deselectBooksExcept(空集合) 已把所有计划行删掉，历史学习记录仍保留。
+        // 上面 deselectBooksExcept(空集合) 已把所有计划行软删除（deselected_at 非空），历史学习记录仍保留。
         if (requested.isEmpty()) {
             return catalogOf(userId, null, null);
         }
@@ -214,6 +215,10 @@ public class VocabularyCatalogService {
         UUID bookId = requireBook(rawBookId);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularySettingsRow existing = repository.findBookSettings(userId, bookId).orElse(null);
+        if (existing == null && repository.reactivateSettings(userId, bookId, now) > 0) {
+            // 曾取消过这本书：复用原计划数字，不回落默认值（T72）。
+            existing = repository.findBookSettings(userId, bookId).orElse(null);
+        }
         if (existing == null) {
             VocabularySettingsRow base = VocabularyPlanRules.defaultPlan(userId, bookId, now);
             repository.upsertSettings(
@@ -258,16 +263,18 @@ public class VocabularyCatalogService {
     }
 
     /**
-     * 取消选择一本书。只删计划行，学习流水保留；若取消的是 active，则把剩下任意一本设为 active。
+     * 取消选择一本书（T72 软删除：只写 deselected_at，计划数字与学习流水都保留）；
+     * 若取消的是 active，则把剩下任意一本设为 active。
      */
     @PreAuthorize("hasRole('STUDENT')")
     @Transactional
     public VocabularyCatalogItemDto.Data removeBook(String rawBookId) {
         UUID userId = requireStudentId();
         UUID bookId = requireBook(rawBookId);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         VocabularySettingsRow removed = repository.findBookSettings(userId, bookId)
                 .orElseThrow(VocabularyException::bookNotAdded);
-        repository.removeBook(userId, bookId);
+        repository.removeBook(userId, bookId, now);
         if (removed.active()) {
             List<VocabularySettingsRow> remaining = repository.findUserSettings(userId);
             if (!remaining.isEmpty()) {

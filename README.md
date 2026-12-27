@@ -159,7 +159,7 @@ corepack pnpm check:openapi
 uv --directory services/ai-service run pytest
 ```
 
-当前基线（2026-12-27 实测，T79 旧词汇 SRS 退役之后）：Java **537** 例通过（`business-api` 518 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是删掉的旧 SRS 用例）；Web **46 文件 / 335** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（84 条 path，0 error / 3 条路径歧义警告）；`check:python` exit 0（pytest 25）；数据库迁移到 **V38**（24 张业务表，`vocab_progress` 已删）；镜像 `ielts-web:m0-75`、`ielts-business-api:m0-53`。词书验收脚本 `scripts/e2e/vocabulary-books.ps1` **67 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理，以及自建词书建/改名/删/加词/移词/词表与私有隔离）；冒烟 `smoke.ps1` 30 项全通过。
+当前基线（2026-12-27 实测，T79 旧词汇 SRS 退役之后）：Java **538** 例通过（`business-api` 519 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是删掉的旧 SRS 用例）；Web **46 文件 / 335** 例通过；`pnpm check`（vue-tsc + ESLint + Prettier + Vitest + vite build）exit 0；契约 `redocly lint` 通过（84 条 path，0 error / 3 条路径歧义警告）；`check:python` exit 0（pytest 25）；数据库迁移到 **V39**（24 张业务表，`vocab_progress` 已删，`vocab_settings` 加 `deselected_at` 支持取消可逆）；镜像 `ielts-web:m0-75`、`ielts-business-api:m0-54`。词书验收脚本 `scripts/e2e/vocabulary-books.ps1` **67 项断言全通过**（覆盖边界 A–H、用户隔离、计划保存、考试筛选、删书清理，以及自建词书建/改名/删/加词/移词/词表与私有隔离）；冒烟 `smoke.ps1` 30 项全通过。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

@@ -182,7 +182,8 @@ public interface VocabularyMapper {
 
     int removeBook(
             @Param("userId") String userId,
-            @Param("bookId") String bookId
+            @Param("bookId") String bookId,
+            @Param("now") Instant now
     );
 
     List<VocabularyStudyWordRow> selectDueReviewWords(
@@ -380,7 +381,14 @@ public interface VocabularyMapper {
 
     int deselectBooksExcept(
             @Param("userId") String userId,
-            @Param("bookIds") List<String> bookIds
+            @Param("bookIds") List<String> bookIds,
+            @Param("now") Instant now
+    );
+
+    int reactivateSettings(
+            @Param("userId") String userId,
+            @Param("bookId") String bookId,
+            @Param("now") Instant now
     );
 
     int activateBook(

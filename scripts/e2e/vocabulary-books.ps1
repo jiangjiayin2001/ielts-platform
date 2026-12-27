@@ -371,6 +371,21 @@ Write-Check 'T71 平台词书不可被删除 404' ($deniedPlatform.Status -eq 40
 $deleted = Invoke-Json -Method Delete -Path "/vocabulary/custom-books/$myBookId" -Headers $headersA
 Write-Check 'T71 删除自建书后目录里消失' (-not (@($deleted.data.items.bookId) -contains $myBookId)) "items=$(@($deleted.data.items).Count)"
 
+# ---------- 11.5 T72：取消选择是软删除，重选后计划数字不回落 ----------
+$beforeCancel = Invoke-Json -Method Get -Path '/vocabulary/books' -Headers $headersA
+$tempItemBefore = @($beforeCancel.data.items | Where-Object { $_.bookId -eq $tempBookId })
+Write-Check 'T72 取消前这本书计划是 30' ($tempItemBefore.Count -eq 1 -and $tempItemBefore[0].newPerDay -eq 30) "newPerDay=$(if ($tempItemBefore.Count -eq 1) { $tempItemBefore[0].newPerDay } else { 'n/a' })"
+
+# 单本取消（走 DELETE /vocabulary/books/{id}）
+$afterCancel = Invoke-Json -Method Delete -Path "/vocabulary/books/$tempBookId" -Headers $headersA
+$tempItemAfter = @($afterCancel.data.items | Where-Object { $_.bookId -eq $tempBookId })
+Write-Check 'T72 取消后这本书不再算已选' ($tempItemAfter.Count -eq 1 -and $tempItemAfter[0].selected -eq $false) "selected=$(if ($tempItemAfter.Count -eq 1) { $tempItemAfter[0].selected } else { 'n/a' })"
+
+# 重选：计划行仍在，只是 deselected_at 非空，必须复用 30 而不是回落 15
+$reselect = Invoke-Json -Method Put -Path '/vocabulary/books' -Headers $headersA -Body @{ bookIds = @($tempBookId) } | Out-Null
+$entryReselect = Invoke-Json -Method Get -Path '/vocabulary/entry' -Headers $headersA
+Write-Check 'T72 重选后计划数字保持 30（不回落默认 15）' ($entryReselect.data.plan.newPerDay -eq 30) "newPerDay=$($entryReselect.data.plan.newPerDay)"
+
 # ---------- 12. 清理 ----------
 Invoke-Json -Method Put -Path '/vocabulary/books' -Headers $headersA -Body @{ bookIds = @() } | Out-Null
 $entry = Invoke-Json -Method Get -Path '/vocabulary/entry' -Headers $headersA

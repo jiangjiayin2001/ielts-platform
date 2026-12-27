@@ -2,7 +2,7 @@
 
 > 状态：有效（以代码与迁移为准）
 > 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/vocabulary/**`、`resources/mappers/vocabulary/VocabularyMapper.xml`、`db/migration/V16…V37`、`contracts/openapi/platform.yaml`
-> 最后核对：2026-12-26（V37，T71 自建词书上线）
+> 最后核对：2026-12-27（V39，T72 词书选择软删除；T79 旧 SRS 已退役）
 
 ## 1. 边界
 
@@ -18,7 +18,7 @@
 | `vocab_words` | `id`、`spelling`、`phonetic`、`meaning_cn`、`part_of_speech`、`cefr`、`audio_url`、`example_*` | `spelling` 唯一 | 5040 词（`ielts-ecdict` 书） |
 | `vocab_books` | `id`、`slug`、`name`、`level`、`exam_type`(V36)、`built_in`、`owner_user_id`(V36)、`sort_order`、`description` | `slug` 唯一；`(owner_user_id, name)` 唯一(V37) | 5 本预设书（`owner_user_id IS NULL`）＋学员自建书（`owner_user_id = me`）；MySQL 允许多行 NULL，预设书之间不受该唯一键约束 |
 | `vocab_book_words` | `book_id`、`word_id`、`seq` | `(book_id, word_id)` 唯一 | 多对多：一词可属多书 |
-| `vocab_settings` | `user_id`、`book_id`、`new_per_day`、`review_per_day`(V36)、`target_retention`、`study_scope`(V36)、`listen_enabled`、`spelling_enabled`、`selected_at`(V36) | `(user_id, book_id)` 主键 | **每书一份计划**；有行 = 已选该书 |
+| `vocab_settings` | `user_id`、`book_id`、`new_per_day`、`review_per_day`(V36)、`target_retention`、`study_scope`(V36)、`listen_enabled`、`spelling_enabled`、`selected_at`(V36)、`deselected_at`(V39) | `(user_id, book_id)` 主键 | **每书一份计划**；`deselected_at IS NULL` = 已选（V39 起取消选择是软删除，行与计划数字都保留） |
 | `vocab_reviews` | `user_id`、`word_id`、`state`、`stability`、`difficulty`、`reps`、`lapses`、`wrong_count`、`correct_streak`、`last_wrong_at`、`last_review_at`、`due_at` | `(user_id, word_id)` 唯一 | FSRS 状态，**唯一学习进度源** |
 | `vocab_answer_logs` | `user_id`、`word_id`、`mode`、`rating`、`correct`、`elapsed_ms`、`answered_at` | 追加写 | 周报/月报、正确率 |
 | `vocab_favorites` | `user_id`、`word_id`、`folder_id` | `(user_id, word_id)` 唯一 | 收藏 |
@@ -29,7 +29,7 @@
 ## 3. 业务规则（每条都能指到实现）
 
 1. **未选书不得学习**：`GET /vocabulary/entry` 返回 `state` ∈ `NO_BOOK` / `BOOK_EMPTY` / `READY` / `ALL_DONE`；`NO_BOOK` 时 `GET /study/queue` 直接 409 `VOCABULARY_BOOK_REQUIRED`、空词书 409 `VOCABULARY_BOOK_EMPTY`。实现：`VocabularyStudyService.getEntry/getQueue`。
-2. **选择是覆盖式**：`PUT /vocabulary/books {bookIds:[]}` = 全部取消 → 返回 `state=NO_BOOK`；非空则只保留提交的集合（`deselectBooksExcept`）。空数组不得抛 500（已修 `NoSuchElementException`）。
+2. **选择是覆盖式且取消可逆**：`PUT /vocabulary/books {bookIds:[]}` = 全部取消 → 返回 `state=NO_BOOK`；非空则只保留提交的集合（`deselectBooksExcept` 软删除，写 `deselected_at`）。取消不删行、不动学习流水，也不会丢计划数字；重选时 `reactivateSettings` 先把 `deselected_at` 清回 NULL，`new_per_day` 等原样复用（T72）。空数组不得抛 500（已修 `NoSuchElementException`）。
 3. **每书一份计划**：`PUT /vocabulary/books/{bookId}/settings`；新词 5–200、复习 20–1000、记忆率只收 0.8/0.85/0.9/0.95、范围 `ALL|UNLEARNED|FAVORITES`、听音/拼写开关；没传的字段沿用旧值。唯一实现：`VocabularyPlanRules.merge`（校验与合并集中在此，别处不得再写一套）。
 4. **默认值**：新词 15、复习 200、记忆率 0.9、听音/拼写开、范围 `ALL`（`VocabularySettingsRow.DEFAULT_*`）。
 5. **两道独立配额**：新词额度 = 今日已新建的复习行数；复习额度 = 今日到期数。`mode=MIXED|NEW|REVIEW`，响应带 `source`。实现：`getQueue`。
@@ -91,6 +91,6 @@
 
 - 生词本解析字段多为空：现有词库数据 `phonetic_uk`/`phonetic_us` 全为 `NULL`，只有旧单字段 `phonetic` 与英音音频（`audio_us_url` 也为空）。前端因此**英音块退回单音标、没有美音音标且没有美音音频时不渲染美音块**，缺音标时显示「暂无音标」，不编造（T92）。
 - 自建词书**私有**（别人目录里不出现、接口 404），暂不支持共享/导出；上限 20 本（T71 产品语义待确认是否放开）。
-- 取消选择会删计划行、重选回落默认（T72）。
+- 取消选择是软删除：`vocab_settings` 行留着（`deselected_at` 非空），重选复用原计划；真正删书（自建书/管理端删书）才硬删这些行（T72）。
 - 旧 `vocab_progress` 表与三个旧端点已于 T79 删除（`V38` drop 表、端点 404）；老客户端若仍调用旧路径会拿 404，属预期。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

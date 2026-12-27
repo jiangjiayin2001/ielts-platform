@@ -235,8 +235,8 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public int removeBook(UUID userId, UUID bookId) {
-        return mapper.removeBook(userId.toString(), bookId.toString());
+    public int removeBook(UUID userId, UUID bookId, Instant now) {
+        return mapper.removeBook(userId.toString(), bookId.toString(), now);
     }
 
     @Override
@@ -542,8 +542,13 @@ public class MyBatisVocabularyRepository implements VocabularyRepository {
     }
 
     @Override
-    public int deselectBooksExcept(UUID userId, List<UUID> bookIds) {
-        return mapper.deselectBooksExcept(userId.toString(), toStrings(bookIds));
+    public int deselectBooksExcept(UUID userId, List<UUID> bookIds, Instant now) {
+        return mapper.deselectBooksExcept(userId.toString(), toStrings(bookIds), now);
+    }
+
+    @Override
+    public int reactivateSettings(UUID userId, UUID bookId, Instant now) {
+        return mapper.reactivateSettings(userId.toString(), bookId.toString(), now);
     }
 
     private static List<String> toStrings(Collection<UUID> ids) {
