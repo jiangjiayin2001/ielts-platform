@@ -2,7 +2,7 @@
 
 > 状态：有效（以代码与迁移为准）
 > 依据：`services/java/business-api/src/main/java/com/ielts/platform/business/vocabulary/**`、`resources/mappers/vocabulary/VocabularyMapper.xml`、`db/migration/V16…V37`、`contracts/openapi/platform.yaml`
-> 最后核对：2026-12-27（V39，T72 词书选择软删除；T79 旧 SRS 已退役）
+> 最后核对：2026-12-27（V40，T72 词书选择软删除、T95 具体名词插图试点；T79 旧 SRS 已退役）
 
 ## 1. 边界
 
@@ -90,7 +90,7 @@
 ## 7. 已知限制
 
 - **词条字段覆盖率（T94 实测，5057 词）**：`audio_uk_url` 5054、`audio_us_url` 5054、`phonetic_uk` 5006、`phonetic_us` 5025、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 60、`illustration_url` 225（T95）。缺的主要是复数/连字符/词组（`libraries`、`open-book`、`account for`）和 3 个 e2e 残留词（`e2etoken*`）；缺音标时前端显示「暂无音标」、缺美音时退回单音标，不编造。
-- **插图只覆盖具体名词**（T95 起步）：`illustration_url` **225 条**（225/5057 ≈ 4.4%），全部是词库里含义单一、画得出来的具体名词（`airport`、`ambulance`、`animal`、`zoo`…）。图源是 **Twemoji 15.1.0（CC-BY 4.0）**，SVG 随 web 镜像发布在 `/illustrations/<word>.svg`，映射表在 `tools/vocab-illustrations/emoji_map.json`，重跑 `fetch_illustrations.py` 可再生成、再由 `V40` 那种 `UPDATE … WHERE illustration_url IS NULL` 回填。
+- **插图只覆盖具体名词**（T95 起步）：`illustration_url` **225 条**（225/5057 ≈ 4.4%），全部是词库里含义单一、画得出来的具体名词（`airport`、`ambulance`、`animal`、`zoo`…）。图源是 **Twemoji 15.1.0（CC-BY 4.0）**，SVG 随 web 镜像发布在 `/illustrations/<码位>.svg`，映射表在 `tools/vocab-illustrations/emoji_map.json`，重跑 `fetch_illustrations.py` 可再生成、再由 `V40` 那种 `UPDATE … WHERE illustration_url IS NULL` 回填。
   - 为什么不全量：`allocate`、`inevitable`、`subsidy` 这类抽象词硬配图只会误导；多义词（`spring`、`paper`、`table`）一图一义也会错。**配错图比没图更糟**，所以宁缺勿滥。
   - 授权要求：CC-BY 4.0 必须署名，署名位置已固定三处——`apps/web/public/illustrations/ATTRIBUTION.md`、词库页页脚、本文档。换图源（AI 生成 / 商用图库）时必须先登记授权再入库。
   - 扩量路线（未定，需拍板）：① 继续人工映射到 400–600 个具体词；② 抽象词改用「话题级插图」（technology / environment 每个话题一张，卡片按 `topic` 取图，不再一图一词）；③ AI 生成统一风格插图，成本高且需要逐张复核。

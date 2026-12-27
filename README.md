@@ -73,7 +73,7 @@
 - **真实模型评分**：现在只有启发式；prompt 版本、成本记账、模型路由都没有
 - **异步化**：Outbox → RocketMQ → Worker 这条目标链路不存在，写作批改走的是同步 HTTP + 自带重试
 - **对象存储**：上传目前落本地卷 `/media`，OSS/ACR 未接；生产 TLS、ACK 部署未做
-- **插图只做了试点**：225 个含义单一的具体名词有配图（Twemoji 图标，`/illustrations/<word>.svg`），占 5057 词的 4.4%；抽象词与多义词故意留空，扩量方案见 `docs/modules/vocabulary.md` §7
+- **插图只做了试点**：225 个含义单一的具体名词有配图（Twemoji 图标，`/illustrations/<码位>.svg`），占 5057 词的 4.4%；抽象词与多义词故意留空，扩量方案见 `docs/modules/vocabulary.md` §7
 - **听说训练**：语音转写与口语评分未做
 
 ## 四、技术栈

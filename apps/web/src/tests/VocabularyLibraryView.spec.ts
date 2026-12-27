@@ -272,7 +272,7 @@ describe('词库浏览页 VocabularyLibraryView', () => {
         makeItem({
           wordId: 'word-1',
           word: 'airport',
-          illustrationUrl: '/illustrations/airport.svg',
+          illustrationUrl: '/illustrations/1f6eb.svg',
         }),
         makeItem({ wordId: 'word-2', word: 'benefit', illustrationUrl: null }),
       ],
@@ -281,13 +281,13 @@ describe('词库浏览页 VocabularyLibraryView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.library-card__image')).toHaveLength(1)
-    expect(wrapper.get('.library-card__image').attributes('src')).toBe('/illustrations/airport.svg')
+    expect(wrapper.get('.library-card__image').attributes('src')).toBe('/illustrations/1f6eb.svg')
     expect(wrapper.findAll('.library-card__letter')).toHaveLength(1)
     expect(scenario.requests.length).toBeGreaterThan(0)
 
     await wrapper.get('[data-testid="library-card-word-1"]').trigger('click')
     const image = wrapper.get('[data-testid="word-detail-illustration"]')
-    expect(image.attributes('src')).toBe('/illustrations/airport.svg')
+    expect(image.attributes('src')).toBe('/illustrations/1f6eb.svg')
   })
 
   it('加载失败时显示错误与重试按钮', async () => {

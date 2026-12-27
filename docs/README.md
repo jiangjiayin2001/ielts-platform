@@ -17,7 +17,7 @@
 |---|---|---|
 | 知道产品做什么、给谁做、有哪些功能 | [01-PROJECT-CHARTER.md](01-PROJECT-CHARTER.md) | 规划（2026-12-24 已并入原 02-PRD） |
 | 知道系统怎么分层、服务怎么切 | [03-ARCHITECTURE.md](03-ARCHITECTURE.md) | 有效 |
-| 知道表怎么设计、数据谁能看 | [04-DATABASE-DESIGN.md](04-DATABASE-DESIGN.md) | 有效（以 V39 迁移为准） |
+| 知道表怎么设计、数据谁能看 | [04-DATABASE-DESIGN.md](04-DATABASE-DESIGN.md) | 有效（以 V40 迁移为准） |
 | 写接口、对齐字段与错误码 | [05-API-CONTRACTS.md](05-API-CONTRACTS.md) | **冻结**（事实源是 `contracts/openapi/platform.yaml`） |
 | 知道试卷包导入导出格式（formatVersion 1） | [paper-package-format.md](paper-package-format.md) | 有效（T58） |
 | 查安全红线（鉴权、管理员访问、密钥） | [06-SECURITY.md](06-SECURITY.md) | 有效 |
@@ -44,7 +44,7 @@ docs/
 ├── README.md                    # 本页：导航
 ├── 01-PROJECT-CHARTER.md        # 产品：定位、角色、功能、验收（原 02-PRD 已并入）
 ├── 03-ARCHITECTURE.md           # 架构：分层与服务边界（含「现状/目标」分层标注）
-├── 04-DATABASE-DESIGN.md        # 数据：表、访问边界、索引、迁移纪律（V39）
+├── 04-DATABASE-DESIGN.md        # 数据：表、访问边界、索引、迁移纪律（V40）
 ├── 05-API-CONTRACTS.md          # 接口：响应信封、错误码（冻结）
 ├── 06-SECURITY.md               # 安全：认证、授权、管理员四道闸、密钥
 ├── 07-DEV-ENVIRONMENT.md        # 工程：本地环境 + 分支环境 + 测试门禁

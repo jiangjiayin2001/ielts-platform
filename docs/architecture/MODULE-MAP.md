@@ -51,8 +51,8 @@
 
 ## 4. 数据与迁移
 
-- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，当前最大 **V39**（`V18`/`V19` 历史空号，不得补；下一个可用号 V40）。
-- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V39 词汇为主（`V38` 删旧表 `vocab_progress`、`V39` 词书选择软删除）（V20、V21、V23–V26 为题库/运营/账户/资产）。
+- 迁移目录：`services/java/business-api/src/main/resources/db/migration`，当前最大 **V40**（`V18`/`V19` 历史空号，不得补；下一个可用号 V41）。
+- 版本分段实况：V1–V9 骨架、V10–V11 身份、V12–V15 练习与试卷、V16–V40 词汇为主（`V38` 删旧表 `vocab_progress`、`V39` 词书选择软删除、`V40` 词库插图 URL 回填）（V20、V21、V23–V26 为题库/运营/账户/资产）。
 - 表清单与访问边界：`docs/04-DATABASE-DESIGN.md`；`AGENTS.md` §5 的分段表已于 2026-12-26 按实际占用重写。
 
 ## 5. 部署与基础设施

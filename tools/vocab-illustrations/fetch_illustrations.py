@@ -77,6 +77,11 @@ def main() -> int:
     parser.add_argument("--words", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=ROOT / "apps/web/public/illustrations")
     parser.add_argument("--sql", type=Path, default=ROOT / "_local/apply-illustrations.sql")
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="SQL 写成无条件覆盖（用于把已回填的旧路径换成新路径）；默认只填空值",
+    )
     args = parser.parse_args()
 
     mapping: dict[str, str] = json.loads(args.map.read_text(encoding="utf-8"))
@@ -87,27 +92,37 @@ def main() -> int:
     skipped = sorted(set(mapping) - {w for w, _ in mapped})
     print(f"词库命中 {len(mapped)} / 映射表 {len(mapping)}；词库里没有的 {len(skipped)} 个：{', '.join(skipped) or '无'}")
 
-    ok: list[str] = []
+    ok: list[tuple[str, str]] = []
     failed: list[str] = []
     for word, emoji in mapped:
-        if download(codepoint_names(emoji), args.out / f"{word}.svg"):
-            ok.append(word)
+        # 文件按图形（码位）命名，不按单词命名：多个词共用同一张图时磁盘上只有一个文件，
+        # 免得治理自检把「含义相近的词共用图标」误报成重复文件。
+        stubs = codepoint_names(emoji)
+        if download(stubs, args.out / f"{stubs[0]}.svg"):
+            ok.append((word, stubs[0]))
         else:
             failed.append(word)
 
     lines = [
-        "-- 由 tools/vocab-illustrations/fetch_illustrations.py 生成；只填空值，不覆盖人工修改。",
+        "-- 由 tools/vocab-illustrations/fetch_illustrations.py 生成；"
+        + ("无条件对齐到映射表。" if args.replace else "只填空值，不覆盖人工修改。"),
         "USE ielts_platform;",
     ]
-    for word in ok:
-        lines.append(
-            "UPDATE vocab_words SET illustration_url = '/illustrations/%s.svg' "
-            "WHERE word = '%s' AND illustration_url IS NULL;" % (word, word)
-        )
+    for word, stub in ok:
+        url = f"/illustrations/{stub}.svg"
+        if args.replace:
+            lines.append(
+                "UPDATE vocab_words SET illustration_url = '%s' WHERE word = '%s';" % (url, word)
+            )
+        else:
+            lines.append(
+                "UPDATE vocab_words SET illustration_url = '%s' "
+                "WHERE word = '%s' AND illustration_url IS NULL;" % (url, word)
+            )
     args.sql.parent.mkdir(parents=True, exist_ok=True)
     args.sql.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(f"成功 {len(ok)} 张 → {args.out}")
+    print(f"成功 {len(ok)} 个词 → {len(set(s for _, s in ok))} 个 SVG 文件，目录 {args.out}")
     print(f"失败 {len(failed)} 个：{', '.join(failed) or '无'}")
     print(f"SQL 已写 → {args.sql}")
     return 0 if not failed else 1

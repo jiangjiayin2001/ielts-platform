@@ -4,7 +4,7 @@
 
 - 项目：<https://github.com/jdecked/twemoji>
 - 许可：**CC-BY 4.0**（<https://creativecommons.org/licenses/by/4.0/>）
-- 改动：仅按单词挑选文件、重命名为 `<word>.svg`，未修改图形本身。
+- 改动：按单词挑选图形，文件以 Unicode 码位命名（如 `1f6eb.svg` = ✈️），未修改图形本身；多个同义词共用同一文件。
 
 CC-BY 4.0 要求署名。项目内署名位置：
 
