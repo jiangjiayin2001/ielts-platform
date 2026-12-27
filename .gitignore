@@ -71,6 +71,8 @@ check-out.txt
 .tmp-dict/
 
 # 词库发音音频（上万个 mp3，体积大，不进仓库）
+# 词库抓取的中间产物（词表、抓取报告、生成的 SQL），可用 tools/vocab-audio 脚本随时重跑
+tools/vocab-audio/work/
 data/vocab-audio/
 
 # 本地工作区：数据库备份、镜像构建上下文、UI 截图、研究资料、历史归档

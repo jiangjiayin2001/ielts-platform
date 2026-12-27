@@ -11,11 +11,11 @@
 - 不依赖：AI 服务、MQ。
 - 出口给：`dashboard`（今日已背词数，读 `vocab_reviews`）。
 
-## 2. 数据模型（11 张表）
+## 2. 数据模型（10 张表）
 
 | 表 | 关键列 | 唯一/约束 | 说明 |
 |---|---|---|---|
-| `vocab_words` | `id`、`spelling`、`phonetic`、`meaning_cn`、`part_of_speech`、`cefr`、`audio_url`、`example_*` | `spelling` 唯一 | 5040 词（`ielts-ecdict` 书） |
+| `vocab_words` | `id`、`word`、`phonetic`(旧单音标)、`phonetic_uk`、`phonetic_us`、`audio_uk_url`、`audio_us_url`、`illustration_url`、`part_of_speech`、`meaning_cn`、`meaning_en`、`example_sentence`、`example_translation`、`collocation`、`tags`、`topic`、`cefr`、`level` | `word` 唯一 | **5057 词**（T94 实测）。音标与音频覆盖率见 §7；`phonetic` 是导入期的单音标列，新数据只写 `phonetic_uk`/`phonetic_us` |
 | `vocab_books` | `id`、`slug`、`name`、`level`、`exam_type`(V36)、`built_in`、`owner_user_id`(V36)、`sort_order`、`description` | `slug` 唯一；`(owner_user_id, name)` 唯一(V37) | 5 本预设书（`owner_user_id IS NULL`）＋学员自建书（`owner_user_id = me`）；MySQL 允许多行 NULL，预设书之间不受该唯一键约束 |
 | `vocab_book_words` | `book_id`、`word_id`、`seq` | `(book_id, word_id)` 唯一 | 多对多：一词可属多书 |
 | `vocab_settings` | `user_id`、`book_id`、`new_per_day`、`review_per_day`(V36)、`target_retention`、`study_scope`(V36)、`listen_enabled`、`spelling_enabled`、`selected_at`(V36)、`deselected_at`(V39) | `(user_id, book_id)` 主键 | **每书一份计划**；`deselected_at IS NULL` = 已选（V39 起取消选择是软删除，行与计划数字都保留） |
@@ -85,12 +85,12 @@
 
 - 后端：`VocabularyStudyServiceTest`、`VocabularyCatalogServiceTest`、`VocabularyServiceTest`、`VocabularyAuthorizationTest`（20 例，含 T71 越权/重名）、`VocabularyCustomBookServiceTest`（11 例）、`VocabularyMapperXmlBindingTest`（3 例，钉住词表查询必须走 UuidTypeHandler，防 500 回归）、`AdminVocabularyBookServiceTest`（合计含在 609+ 例中）。
 - 前端：`VocabularyBooksView.spec.ts`（19 例，含 T71 5 例）、`VocabularyView.spec.ts`、`VocabularyLibraryView.spec.ts`、`VocabularyNotebookView.spec.ts`（16 例，T92 加解析卡与分口音发音 2 例）、`AdminVocabularyBooks.spec.ts`（含在 46 文件 / 335 例中）。
-- 端到端：`scripts/e2e/vocabulary-notebook.ps1`（**9 项**只读检查：401/生词本结构/9 个解析字段键齐全/tags 是数组/topicLabel 是中文/至少一条完整解析/音标存在/管理员 403）；`scripts/e2e/vocabulary-books.ps1`（**67 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项）。
+- 端到端：`scripts/e2e/vocabulary-notebook.ps1`（**9 项**只读检查：401/生词本结构/9 个解析字段键齐全/tags 是数组/topicLabel 是中文/至少一条完整解析/音标存在/管理员 403）；`scripts/e2e/vocabulary-books.ps1`（**70 项断言**：A–H + 隔离 + 计划 + 筛选 + 删书清理 + T71 自建书 24 项 + T72 软删除 3 项）。
 
 ## 7. 已知限制
 
-- 生词本解析字段多为空：现有词库数据 `phonetic_uk`/`phonetic_us` 全为 `NULL`，只有旧单字段 `phonetic` 与英音音频（`audio_us_url` 也为空）。前端因此**英音块退回单音标、没有美音音标且没有美音音频时不渲染美音块**，缺音标时显示「暂无音标」，不编造（T92）。
-- 自建词书**私有**（别人目录里不出现、接口 404），暂不支持共享/导出；上限 20 本（T71 产品语义待确认是否放开）。
+- **词条字段覆盖率（T94 实测，5057 词）**：`audio_uk_url` 5054、`audio_us_url` 5054、`phonetic_uk` 5006、`phonetic_us` 5025、`cefr` 5054、`example_sentence` 3638、`collocation` 3635、非空 `tags` 60、`illustration_url` **0**。缺的主要是复数/连字符/词组（`libraries`、`open-book`、`account for`）和 3 个 e2e 残留词（`e2etoken*`）；缺音标时前端显示「暂无音标」、缺美音时退回单音标，不编造。
+- **插图仍为空**：`illustration_url` 目前 0 条，词库卡片只有 `v-if` 占位（`VocabularyLibraryView.vue`）。批量补需要先定图源与授权（见 `docs/project-management/progress/进展-2026-12-27.md` §11），未擅自填充。
 - 取消选择是软删除：`vocab_settings` 行留着（`deselected_at` 非空），重选复用原计划；真正删书（自建书/管理端删书）才硬删这些行（T72）。
 - 旧 `vocab_progress` 表与三个旧端点已于 T79 删除（`V38` drop 表、端点 404）；老客户端若仍调用旧路径会拿 404，属预期。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。

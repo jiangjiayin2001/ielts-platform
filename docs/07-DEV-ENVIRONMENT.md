@@ -33,12 +33,27 @@ ielts-platform/
 ├── .env.example
 ├── package.json
 ├── pnpm-workspace.yaml
-└── pnpm-lock.yaml
+├── pnpm-lock.yaml
+├── data/                            # 运行时数据（.gitignore）：vocab-audio/{uk,us} 发音 mp3
+├── tools/                           # 一次性数据工具：vocab-audio 抓音频/音标、生成入库 SQL
+├── infra/                           # helm / kind / mysql / redis
+└── _local/                          # 本机工作区（.gitignore）：db-backups、docker-ctx、ui-verify
 ```
 
 本仓库已有完整工程结构；任何 agent 接入时先读现状，不得重建、覆盖或"整理"掉既有实现。
 
 当前本地全项目检查脚本位于 `scripts/ci-check.mjs`。仓库目前没有 `infra/scripts/`；未来基础设施阶段如增加 Windows 专用脚本，再统一放入 `infra/scripts/` 并使用 PowerShell。CI 直接调用各项目的构建和测试命令。
+
+### 1.1 不在 Git 里的数据资产（换机器必须重建）
+
+| 目录 | 内容 | 体积 | 重建方式 |
+|---|---|---|---|
+| `data/vocab-audio/uk` | 词库英音 mp3（`/audio/uk/<slug>.mp3`） | 379 MB / 14929 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent uk` |
+| `data/vocab-audio/us` | 词库美音 mp3（`/audio/us/<slug>.mp3`） | 63 MB / 5054 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent us` |
+| `secrets/` | MySQL root 密码、JWT 密钥 | 小 | 按 §10 重新生成 |
+| `_local/` | 本机工作区：`db-backups`（mysqldump）、`docker-ctx`（离线打包上下文）、`ui-verify`（截图脚本与 shots） | 数百 MB | 按需重建，不属于代码 |
+
+`compose.yaml` 把 `./data/vocab-audio` 只读挂到 web 容器的 `/usr/share/nginx/html/audio`；这些目录缺失时页面音频全部 404（不影响启动，也不影响测试）。音标与音频怎么回填见 `tools/vocab-audio/README.md`。
 
 ## 2. 当前实施状态
 
