@@ -35,7 +35,7 @@ updates:
           - minor
           - patch
 
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /services/ai-service
     schedule:
       interval: weekly
