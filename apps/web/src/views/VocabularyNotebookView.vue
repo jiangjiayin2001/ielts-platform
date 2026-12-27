@@ -709,6 +709,13 @@ onMounted(() => {
 
           <div class="notebook-row__usage" :data-testid="`notebook-usage-${item.wordId}`">
             <div class="notebook-row__detail-head">
+              <img
+                v-if="item.illustrationUrl"
+                class="notebook-row__illustration"
+                :src="item.illustrationUrl"
+                alt=""
+                :data-testid="`notebook-illustration-${item.wordId}`"
+              />
               <div
                 class="notebook-row__phonetics"
                 :data-testid="`notebook-phonetics-${item.wordId}`"
@@ -1434,6 +1441,17 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 0.2rem;
+}
+
+/* 具体名词才有的小配图，跟在音标左边当记忆锚点；抽象词不渲染节点。 */
+.notebook-row__illustration {
+  flex: 0 0 auto;
+  width: 2.2rem;
+  height: 2.2rem;
+  object-fit: contain;
+  padding: 0.12rem;
+  background: #f8f4ea;
+  border-radius: 8px;
 }
 
 .notebook-row__phonetics {

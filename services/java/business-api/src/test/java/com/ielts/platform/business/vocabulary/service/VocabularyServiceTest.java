@@ -201,6 +201,7 @@ class VocabularyServiceTest {
         assertThat(first.partOfSpeech()).isEqualTo("n.");
         assertThat(first.phoneticUk()).isEqualTo("/ˈbenɪfɪt/");
         assertThat(first.audioUkUrl()).isEqualTo("/audio/uk/benefit.mp3");
+        assertThat(first.illustrationUrl()).isEqualTo("/illustrations/1f6eb.svg");
         assertThat(first.cefr()).isEqualTo("B1");
         assertThat(first.topic()).isEqualTo("HEALTH");
         assertThat(first.topicLabel()).isEqualTo("健康");
@@ -247,6 +248,7 @@ class VocabularyServiceTest {
                 "/ˈbenɪfɪt/",
                 "/audio/uk/benefit.mp3",
                 "/audio/us/benefit.mp3",
+                "/illustrations/1f6eb.svg",
                 "B1",
                 "HEALTH",
                 "health,writing",

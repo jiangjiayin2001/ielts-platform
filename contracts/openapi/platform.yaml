@@ -11203,6 +11203,14 @@ components:
             - type: string
               maxLength: 255
             - type: 'null'
+        illustrationUrl:
+          oneOf:
+            - type: string
+              maxLength: 255
+            - type: 'null'
+          description: >-
+            Relative URL of the word's illustration, when the entry has one; only concrete nouns
+            are illustrated today, so most words return null and the notebook shows no image.
         cefr:
           oneOf:
             - type: string

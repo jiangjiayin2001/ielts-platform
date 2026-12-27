@@ -1,4 +1,4 @@
-﻿name: ielts-platform
+name: ielts-platform
 
 x-logging: &default-logging
   driver: json-file
@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-78
+    image: ielts-web:m0-79
     volumes:
       # 璇嶅簱鍗曡瘝鍙戦煶闊抽锛堥潤鎬?mp3锛夛紝鍙鎸傝繘 nginx 鐨?/audio/ 鐩綍
       - ./data/vocab-audio:/usr/share/nginx/html/audio:ro
@@ -112,7 +112,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-57
+    image: ielts-business-api:m0-58
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -128,7 +128,7 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-57
+    image: ielts-business-api:m0-58
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}

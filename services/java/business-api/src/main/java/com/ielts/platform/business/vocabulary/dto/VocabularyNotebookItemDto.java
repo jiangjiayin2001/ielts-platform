@@ -26,6 +26,7 @@ public record VocabularyNotebookItemDto(
         String phoneticUs,
         String audioUkUrl,
         String audioUsUrl,
+        String illustrationUrl,
         String cefr,
         String topic,
         String topicLabel,

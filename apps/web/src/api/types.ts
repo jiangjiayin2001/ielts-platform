@@ -762,6 +762,8 @@ export interface VocabularyNotebookItem {
   audioUkUrl?: string | null
   /** 美式发音音频地址（相对路径），没有音频时为空。 */
   audioUsUrl?: string | null
+  /** 词条配图（相对路径）；目前只有具体名词有，抽象词为空。 */
+  illustrationUrl?: string | null
   /** CEFR 难度等级。 */
   cefr?: VocabularyLevel | null
   /** 词条主题（管理员维护的原始值，例如 EDUCATION）。 */

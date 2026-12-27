@@ -1,8 +1,8 @@
 # SOURCE OF TRUTH — 项目唯一事实来源
 
-> 状态：生效中V治理基线，冲突时以本表为准）
+> 状态：生效中（治理基线，冲突时以本表为准）
 > 本文件定义「哪类信息以什么为准」。任何与之冲突的文档、任务卡、聊天记录、AI 报告，一律以本表为准。
-> 最后核对：2026-12-27（V41 / `ielts-business-api:m0-57` / `ielts-web:m0-77`）
+> 最后核对：2026-12-27（V41 / `ielts-business-api:m0-58` / `ielts-web:m0-79`）
 
 ## 1. 事实来源对照表
 
@@ -12,7 +12,7 @@
 | API 契约 | OpenAPI | `contracts/openapi/platform.yaml` | `corepack pnpm -w run check:openapi`V必须 exit 0） |
 | 后端接口实现 | 源代码 | `services/java/business-api/src/main/**`VController + Mapper XML） | 契约与实现同 PR；新增路由必须出现在契约里 |
 | 数据库结构 | Flyway 迁移 | `services/java/business-api/src/main/resources/db/migration/V*.sql` | `flyway_schema_history` 最新版本 = 文件名最大版本 |
-| 线上库实际状态 | 在跑的 MySQL | 容器 `ielts-platform-mysql-1`，库 `ielts_platform` | `SHOW TABLES`（24 张）、`SELECT MAX(version)`（40） |
+| 线上库实际状态 | 在跑的 MySQL | 容器 `ielts-platform-mysql-1`，库 `ielts_platform` | `SHOW TABLES`（24 张）、`SELECT MAX(version)`（41） |
 | 架构决策 | ADR | `docs/adr/NNNN-*.md`VAccepted 的正文不得改写） | 决策冲突先查 ADR |
 | 业务规则 | 源代码 + 测试 | `service` 层 + `*Test.java` / `*.spec.ts` | 文档描述的规则必须能在代码里指到具体方法 |
 | 功能状态 | 代码与测试证据 | `docs/project-management/TASK_REGISTRY.md` | 每行必须有「测试证据」列，写不出证据即不得标 DONE |

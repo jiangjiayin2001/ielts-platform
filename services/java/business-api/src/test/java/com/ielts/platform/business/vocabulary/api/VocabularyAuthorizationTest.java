@@ -757,6 +757,7 @@ class VocabularyAuthorizationTest {
                             null,
                             null,
                             null,
+                            null,
                             entry.source(),
                             entry.lastReviewedAt(),
                             entry.lastReviewedAt(),

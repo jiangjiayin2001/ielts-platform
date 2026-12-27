@@ -268,6 +268,7 @@ public class VocabularyService {
                 row.phoneticUs(),
                 row.audioUkUrl(),
                 row.audioUsUrl(),
+                row.illustrationUrl(),
                 row.cefr(),
                 row.topic(),
                 VocabularyTopic.labelOf(row.topic()),

@@ -231,19 +231,19 @@ Business API 的默认配置依赖 Compose 服务名 `mysql` 和容器内 `/run/
 
 ### 5.1 新增迁移后必须重建镜像（血泪教训）
 
-`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-57`，镜像内已打包 `db/migration/*.sql`。
+`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-58`，镜像内已打包 `db/migration/*.sql`。
 **只改仓库里的 SQL、不重建镜像，`db-migrate` 跑的还是旧 jar 里的旧迁移**——看起来"迁移已执行"，实际新版本根本没进库。
 
 新增/修改迁移后的正确流程：
 
 ```powershell
 # 1. 重建镜像（构建上下文是 services/java，不是 business-api 子目录）
-docker build -t ielts-business-api:m0-57 -f services/java/business-api/Dockerfile services/java
+docker build -t ielts-business-api:m0-58 -f services/java/business-api/Dockerfile services/java
 
 # 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
 #     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
 #     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
-#     docker build -t ielts-business-api:m0-57 _local\docker-ctx
+#     docker build -t ielts-business-api:m0-58 _local\docker-ctx
 
 # 2. 起库并执行迁移
 docker compose up -d mysql
@@ -274,7 +274,7 @@ Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business 
 
 ## 6.1 演示与端到端冒烟
 
-一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-57`（web `m0-78` / gateway `m0-9` / ai `m0-11`））：
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-58`（web `m0-79` / gateway `m0-9` / ai `m0-11`））：
 
 ```powershell
 docker compose up -d --wait

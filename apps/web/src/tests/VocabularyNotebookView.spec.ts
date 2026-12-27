@@ -23,6 +23,7 @@ function makeItem(overrides: Partial<VocabularyNotebookItem> = {}): VocabularyNo
     phoneticUs: '/ˈbenɪfɪt/',
     audioUkUrl: '/audio/uk/benefit.mp3',
     audioUsUrl: '/audio/us/benefit.mp3',
+    illustrationUrl: null,
     cefr: 'B1',
     topic: 'HEALTH',
     topicLabel: '健康',
@@ -248,6 +249,22 @@ describe('生词本页 VocabularyNotebookView', () => {
     await wrapper.get('[data-testid="notebook-speak-us-word-1"]').trigger('click')
     expect(played).toEqual(['/audio/uk/benefit.mp3', '/audio/us/benefit.mp3'])
     vi.unstubAllGlobals()
+  })
+
+  it('有配图的生词在展开区显示小图，抽象词不渲染图片节点', async () => {
+    stubVocabularyApi({
+      notebookItems: [
+        makeItem({ illustrationUrl: '/illustrations/1f6eb.svg' }),
+        makeItem({ wordId: 'word-2', word: 'climate', illustrationUrl: null }),
+      ],
+      folders: [],
+    })
+    const wrapper = mountNotebook()
+    await flushPromises()
+
+    const img = wrapper.get('[data-testid="notebook-illustration-word-1"]')
+    expect(img.attributes('src')).toBe('/illustrations/1f6eb.svg')
+    expect(wrapper.findAll('[data-testid="notebook-illustration-word-2"]')).toHaveLength(0)
   })
 
   it('没有生词时显示空态文案和去背单词按钮', async () => {
