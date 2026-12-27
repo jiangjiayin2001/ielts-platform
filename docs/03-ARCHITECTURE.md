@@ -22,7 +22,7 @@ Browser
    |
 nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4 / Redis 8.2
                                                     |
-                                                    +--> ai-service(8000, /health + /v1/writing/review；默认开关关闭，业务侧不调用)
+                                                    +--> ai-service(8000, /health + /v1/writing/review；默认开启，创建作文时同步调用)
 上传文件 --> business-api --> 本地卷 uploads（无对象存储）
 ```
 

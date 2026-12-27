@@ -19,7 +19,7 @@
 | 运行镜像 | `ielts-web:m0-80`、`ielts-business-api:m0-59`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，84 条路径 | 文件 |
-| 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **225**（T94 时 0，T95 起为具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
+| 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **261**（T94 时 0，T95/T96 具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
 ## 2. 门禁真值（最近一次实跑，2026-12-27）
 
 | 门禁 | 命令 | 结果 |
@@ -56,8 +56,8 @@
 | 生产部署 | 只有 `compose` 与 kind + helm；`docs/08-ALIYUN-DEPLOYMENT.md` 是规划，未实施 |
 | 学员自建词书 | T71 已上线：建/改名/删/加词/移词/词表，私有隔离，最多 20 本；暂不支持共享给他人（见 `docs/modules/vocabulary.md`） |
 | 旧词汇 SRS | **已退役（T79 / ADR 0008，2026-12-27）**：三个旧端点（`/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress`）连同契约 schema 全部删除，实测均返回 404；`V38` 已 DROP 表 `vocab_progress`（执行前 0 行，全量备份 `_local/db-backups/ielts_platform_pre_v38_20261227.sql`）。生词本行上的「阶段 X/5」与阶段筛选一并删除 |
-| Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧默认不调用（开关关闭），开启后才会走 AI。`check:python` exit 0（pytest 25） |
-| gateway / ai-service 镜像 | tag 数字仍是 `m0-9`，但**内容与各自代码最新提交一致**：ai-service 源码最后改动 2026-12-05 = 镜像创建日；api-gateway 最后改动 2026-12-24 = 镜像创建日。属命名不统一，不是内容落后（T83 已按此结论关闭） |
+| Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧**默认调用（T93 起开关默认 true）**，`APP_WRITING_AI_ENABLED=false` 时退回规则引擎。`check:python` exit 0（pytest 25） |
+| gateway 镜像 tag | `ielts-api-gateway:m0-9` 的编号与其他服务（web `m0-80` / business-api `m0-59` / ai-service `m0-11`）不在同一序列，但 api-gateway 源码最后改动 2026-12-24 = 镜像创建日，属命名不统一，不是内容落后（T83 已按此结论关闭） |
 
 ## 5. 环境与运行态（本机，2026-12-26）
 
