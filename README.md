@@ -84,7 +84,7 @@
 | Web | Vue 3 + TypeScript + Vite | 3.5.x / 6.0.x / 8.4.x |
 | 业务后端 | Spring Boot（Servlet）+ Spring Security | 4.2.0 / 7.2.0 |
 | 网关 | Spring Cloud Gateway（WebFlux） | 5.1.0 |
-| AI 服务 | Python + FastAPI | 3.12.16 / 0.165.x |
+| AI 服务 | Python + FastAPI | 3.12.16 / 0.168.x |
 | 数据库 | MySQL + Flyway | 8.4 |
 | 缓存 | Redis | 8.2 |
 | 持久层 | MyBatis 原生（3.5.x + mybatis-spring 4.1.x，见 `docs/adr/0006-*`；JdbcTemplate 只剩两处过渡期 + 健康探针，边界见 `docs/adr/0007-*` D7.3-b） | — |
@@ -186,7 +186,7 @@ corepack pnpm check:python
 |---|---|
 | `main` | 生产，只接受 `release/*`、`hotfix/*`，打 `vX.Y.Z` 标签 |
 | `develop` | 默认分支，所有 `feature/*` 合入这里 |
-| `feature/<task-id>` | 单个任务（当前开发线是 `feat/m1-2-practice-backend`） |
+| `feature/<task-id>` / `fix/<task-id>` | 单个任务 / 单个缺陷，短生命周期，合入即删（2026-12-27 起不再有长期 `feat/*`：原 `feat/m1-2-practice-backend` 已并入 `develop`） |
 | `release/vX.Y.Z` / `hotfix/<task-id>` | 发布验收 / 线上紧急修复 |
 
 环境：本地开发 → `test` → `production`。细节见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md)。
