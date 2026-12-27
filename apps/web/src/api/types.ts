@@ -1140,6 +1140,8 @@ export interface VocabularyMistakeItem {
   cefr: VocabularyLevel | null
   audioUkUrl: string | null
   audioUsUrl: string | null
+  /** 词条配图（相对路径）；只有具体名词有，抽象词为 null。 */
+  illustrationUrl?: string | null
   wrongCount: number
   correctStreak: number
   lastWrongAt: string | null

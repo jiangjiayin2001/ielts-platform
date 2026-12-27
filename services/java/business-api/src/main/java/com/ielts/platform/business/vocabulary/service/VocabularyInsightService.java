@@ -353,6 +353,7 @@ public class VocabularyInsightService {
                 row.cefr(),
                 row.audioUkUrl(),
                 row.audioUsUrl(),
+                row.illustrationUrl(),
                 row.wrongCount(),
                 row.correctStreak(),
                 formatUtc(row.lastWrongAt()),

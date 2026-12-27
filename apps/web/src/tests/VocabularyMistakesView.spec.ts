@@ -25,6 +25,7 @@ function makeMistake(overrides: Partial<VocabularyMistakeItem> = {}): Vocabulary
     cefr: 'B2',
     audioUkUrl: null,
     audioUsUrl: null,
+    illustrationUrl: null,
     wrongCount: 2,
     correctStreak: 0,
     lastWrongAt: '2026-12-25T08:00:00Z',
@@ -144,6 +145,24 @@ describe('错词本 VocabularyMistakesView', () => {
     expect(item.text()).toContain('再连续答对 2 次移出')
     expect(item.text()).toContain('Regular exercise has many benefits.')
     expect(item.text()).toContain('健康')
+  })
+
+  it('有配图的错词显示小图，无图（抽象词）不渲染图片节点', async () => {
+    stubMistakesApi({
+      mistakes: makeList({
+        items: [
+          makeMistake({ illustrationUrl: '/illustrations/1fa91.svg' }),
+          makeMistake({ wordId: 'word-2', word: 'climate', illustrationUrl: null }),
+        ],
+        total: 2,
+      }),
+    })
+    const wrapper = await mountMistakes()
+    await flushPromises()
+
+    const img = wrapper.get('[data-testid="mistakes-illustration-word-1"]')
+    expect(img.attributes('src')).toBe('/illustrations/1fa91.svg')
+    expect(wrapper.findAll('[data-testid="mistakes-illustration-word-2"]')).toHaveLength(0)
   })
 
   it('错词本为空时展示空状态与去背单词入口', async () => {

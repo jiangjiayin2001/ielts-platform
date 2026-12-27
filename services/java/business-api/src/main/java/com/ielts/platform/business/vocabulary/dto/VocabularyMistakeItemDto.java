@@ -15,6 +15,7 @@ public record VocabularyMistakeItemDto(
         String cefr,
         String audioUkUrl,
         String audioUsUrl,
+        String illustrationUrl,
         int wrongCount,
         int correctStreak,
         String lastWrongAt,

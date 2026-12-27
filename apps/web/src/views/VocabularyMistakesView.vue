@@ -227,6 +227,13 @@ onMounted(() => {
           >
             <div class="mistakes-item__main">
               <div class="mistakes-item__title-row">
+                <img
+                  v-if="item.illustrationUrl"
+                  class="mistakes-item__illustration"
+                  :src="item.illustrationUrl"
+                  alt=""
+                  :data-testid="`mistakes-illustration-${item.wordId}`"
+                />
                 <h3 class="mistakes-item__word">{{ item.word }}</h3>
                 <button
                   type="button"
@@ -529,6 +536,17 @@ onMounted(() => {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 750;
+}
+
+/* 具体名词才有的小配图，跟在词前当记忆锚点；抽象词不渲染节点。 */
+.mistakes-item__illustration {
+  flex: 0 0 auto;
+  width: 1.9rem;
+  height: 1.9rem;
+  object-fit: contain;
+  padding: 0.1rem;
+  background: #f8f4ea;
+  border-radius: 8px;
 }
 
 .mistakes-item__speak {

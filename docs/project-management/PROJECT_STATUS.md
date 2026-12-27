@@ -16,7 +16,7 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.165.1** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-79`、`ielts-business-api:m0-58`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-80`、`ielts-business-api:m0-59`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，84 条路径 | 文件 |
 | 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **225**（T94 时 0，T95 起为具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
@@ -25,7 +25,7 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 后端测试 | `services\java\mvnw.cmd -o -B test` | **538 例 / 0 失败 / 0 error**（business-api **519** + api-gateway 19），0 skipped；比 T92 的 552 少 15 例，全部是 T79 删掉的旧词汇 SRS 用例 |
-| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 338 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
+| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 339 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
 | 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（3 条历史 `no-ambiguous-paths` 警告） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 14 文件格式正确 / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
 | 生词本验收 | `scripts\e2e\vocabulary-notebook.ps1` | **9 项全 PASS**（匿名 401、9 个解析字段键齐全、`tags` 是数组、`topicLabel` 为中文、至少一条 `pos+CEFR+tags` 齐全、管理员 403） |
