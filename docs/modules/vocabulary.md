@@ -95,7 +95,8 @@
 - **插图只覆盖具体名词**（T95 起步）：`illustration_url` **261 条**（261/5057 ≈ 5.2%，`V40` 225 + `V41` 36），全部是词库里含义单一、画得出来的具体名词（`airport`、`ambulance`、`animal`、`zoo`…）。图源是 **Twemoji 15.1.0（CC-BY 4.0）**，SVG 随 web 镜像发布在 `/illustrations/<码位>.svg`；词库卡片、单词详情抽屉、背单词卡（词形旁 38px 缩略图）与生词本展开行（22px 缩略图）、错词本列表（词前 30px 缩略图）都会显示，映射表在 `tools/vocab-illustrations/emoji_map.json`，重跑 `fetch_illustrations.py` 可再生成、再由 `V40`/`V41` 那种 `UPDATE … WHERE illustration_url IS NULL` 回填（`V41` 的词用 emoji 官方名与词条逐字匹配筛出，避免 `nail → nail polish` 这类偏差）。
   - 为什么不全量：`allocate`、`inevitable`、`subsidy` 这类抽象词硬配图只会误导；多义词（`spring`、`paper`、`table`）一图一义也会错。**配错图比没图更糟**，所以宁缺勿滥。
   - 授权要求：CC-BY 4.0 必须署名，署名位置已固定三处——`apps/web/public/illustrations/ATTRIBUTION.md`、词库页页脚、本文档。换图源（AI 生成 / 商用图库）时必须先登记授权再入库。
-  - 扩量路线（未定，需拍板）：① 继续人工映射到 400–600 个具体词；② 抽象词改用「话题级插图」（technology / environment 每个话题一张，卡片按 `topic` 取图，不再一图一词）；③ AI 生成统一风格插图，成本高且需要逐张复核。
+  - **严格规则的候选池已经用尽（2026-12-27 实测）**：`_local/emoji/propose.py` 拿 Unicode 15.1 的 760 个 emoji 官方名对 5057 词做「逐字相同 + 限定四组 + 非 ZWJ」筛选，扣掉已映射的 465 词后只剩 **4 个**（`link` 🔗 / `pick` ⛏️ / `sake` 🍶 / `x-ray` 🩻），前三个都是一词多义陷阱，`x-ray` 是唯一可用的。也就是说 261 词基本就是这条自动路的尽头，再往上必须换成人工判断。
+- 扩量路线（未定，需拍板）：① 人工映射到 400–600 个具体词（一次 30–50 词、每词人工确认「图形=词义」再入库）；② 抽象词改用「话题级插图」（technology / environment 每个话题一张，卡片按 `topic` 取图，不再一图一词）；③ AI 生成统一风格插图，成本高且需要逐张复核。
 - 取消选择是软删除：`vocab_settings` 行留着（`deselected_at` 非空），重选复用原计划；真正删书（自建书/管理端删书）才硬删这些行（T72）。
 - 旧 `vocab_progress` 表与三个旧端点已于 T79 删除（`V38` drop 表、端点 404）；老客户端若仍调用旧路径会拿 404，属预期。
 - `vocab_books.is_active` 语义为「统计默认书」，**不参与学不学的判断**，容易误解，读代码时注意。
