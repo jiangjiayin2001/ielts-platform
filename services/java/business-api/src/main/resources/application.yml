@@ -102,6 +102,14 @@ app:
     max-audio-bytes: 52428800
     max-image-bytes: 8388608
     max-pdf-bytes: 52428800
+  writing:
+    ai:
+      # T93：默认打开 ai-service 启发式批改（失败自动降级规则引擎，不会阻塞提交）。
+      # 想回到纯规则引擎，设 APP_WRITING_AI_ENABLED=false 即可，不需要改代码。
+      enabled: ${APP_WRITING_AI_ENABLED:true}
+      base-url: ${APP_WRITING_AI_BASE_URL:http://ai-service:8000}
+      connect-timeout: ${APP_WRITING_AI_CONNECT_TIMEOUT:1s}
+      read-timeout: ${APP_WRITING_AI_READ_TIMEOUT:3s}
 
 mybatis:
   mapper-locations: classpath:mappers/**/*.xml

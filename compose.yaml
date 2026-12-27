@@ -112,7 +112,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-54
+    image: ielts-business-api:m0-55
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -128,7 +128,7 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-54
+    image: ielts-business-api:m0-55
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -136,7 +136,7 @@ services:
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       APP_STORAGE_ROOT: /data/uploads
-      APP_WRITING_AI_ENABLED: ${APP_WRITING_AI_ENABLED:-false}
+      APP_WRITING_AI_ENABLED: ${APP_WRITING_AI_ENABLED:-true}
       APP_WRITING_AI_BASE_URL: ${APP_WRITING_AI_BASE_URL:-http://ai-service:8000}
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
     depends_on:

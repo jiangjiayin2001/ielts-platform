@@ -44,7 +44,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 5. **有限重试**：`MAX_ATTEMPTS=3`，退避 `30s × attempt`（`handleFailure`），超限置 `FAILED` 并截断错误信息到 255 字符。
 6. **引擎选择与降级**：`WritingReviewProvider.runReview` 返回 `WritingReviewOutcome(report, modelId)`；
    `DegradingWritingReviewer` 先试 AI，任何异常退回规则引擎并记 `rule-based-v1-fallback`。**提交不会因 AI 故障失败**。
-7. **开关**：`app.writing.ai.enabled`（env `APP_WRITING_AI_ENABLED`，默认 `false`）。关闭时不会创建 AI 评审器 bean。
+7. **开关**：`app.writing.ai.enabled`（env `APP_WRITING_AI_ENABLED`，**默认 `true`**，T93 起）。`application.yml` 里显式给出默认值，`compose.yaml` 的 `${APP_WRITING_AI_ENABLED:-true}` 与之对齐；设成 `false` 时不注册 AI 评审器 bean，完全回到规则引擎，不需要改代码。
 8. **必须声明非官方**：`WritingReportDto.confidenceOrLimitations` 必填，规则与 AI 两侧都写成「非官方分数」。
 9. **正文长度上限**：ai-service 侧 `WritingReviewRequest.essayText` 有 `max_length=MAX_ESSAY_CHARS`（20000 字符），
    超限直接 422，不进入打分（真实雅思作文远低于此，超限视为客户端错误或滥用）。
@@ -71,7 +71,7 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 | 降级链 | `... -Dtest=DegradingWritingReviewerTest` | 4 例 |
 | SQL 绑定 | `... -Dtest=WritingReviewMapperXmlBindingTest` | 7 例 |
 | AI 服务 | `pnpm check:python` | `tests/test_writing.py` 6 例 + golden 回归 `tests/test_writing_golden.py` 6 例，总 **25 passed** |
-| 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | **19/19 PASS**（提交→轮询→4 维度→同文幂等→**改写生成 v2→轮询→两版对比 deltas**→引擎来源；默认关闭时 `model_id=rule-based-v1`，结束时按 `reviewId` 自清理 2 条） |
+| 端到端 | `pwsh scripts/e2e/writing-review.ps1 -StudentEmail … -StudentPassword …` | **19/19 PASS**（提交→轮询→4 维度→同文幂等→**改写生成 v2→轮询→两版对比 deltas**→引擎来源；默认 `model_id=ai-service-heuristic-v1`，显式 `false` 时 `rule-based-v1`，停掉 ai-service 时 `rule-based-v1-fallback`，结束时按 `reviewId` 自清理 2 条） |
 
 ### 5.1 运行时指标（Prometheus）
 
@@ -90,6 +90,6 @@ api/WritingReviewController        HTTP 入口（鉴权、参数校验、归属�
 
 - **AI 侧不是模型**：`ai_service/writing/analyzer.py` 是确定性启发式（词数/段落/衔接词/TTR/常见错误表），与 Java 规则是**两套独立实现**，同一篇作文可能得到不同分值。
 - **没有 MQ/Outbox**：靠 worker + HTTP 同步调用 + 重试，见 `docs/adr/0009`。
-- **开关默认关闭**：容器里已具备 AI 分支，但学员看到的分值仍是规则引擎；是否切换需产品决定（T88 已把开关与镜像备好）。
+- **开关默认打开（T93）**：学员看到的分值来自 ai-service 的确定性启发式（`model_id=ai-service-heuristic-v1`），ai-service 不可用时自动降级为规则引擎并记 `rule-based-v1-fallback`。它**仍不是真模型**，只是规则更细；要回退到纯规则引擎，重启 business-api 时带 `APP_WRITING_AI_ENABLED=false` 即可。
 - **无真实成本/模型记账**：`model_id` 只记引擎名，不记 token、费用；条数与耗时只有聚合指标（§5.1），没有按用户/按次明细。
 - **ai-service 端口不对外**：只能容器网络内访问（`ai-network`），本机调试需 `docker exec`。

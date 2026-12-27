@@ -32,7 +32,7 @@ nginx(web:8080) --/api--> api-gateway(8080) --> business-api(8081) --> MySQL 8.4
 | Spring Cloud Gateway（traceId 注入） | 有 | `services/java/api-gateway` |
 | 模块化单体业务服务 + Flyway | 有 | `services/java/business-api`，V1–V39 |
 | MySQL / Redis | 有 | compose `mysql`、`redis`（均有健康检查） |
-| Python AI 服务 | 有 | 11 个 `.py`：健康/指标 + `POST /v1/writing/review`（确定性启发式）；`APP_WRITING_AI_ENABLED` 默认 false，业务侧**默认不调用** |
+| Python AI 服务 | 有 | 11 个 `.py`：健康/指标 + `POST /v1/writing/review`（确定性启发式）；`APP_WRITING_AI_ENABLED` 默认 **true**（T93），业务侧默认走启发式，AI 不可用时降级为规则引擎 |
 | Kubernetes | 有 kind + Helm chart | `infra/kind`、`infra/helm/ielts-platform` |
 | 消息队列（RocketMQ） | **无** | 代码/配置零引用 |
 | 对象存储（OSS） | **无** | 上传落本地卷 `uploads` |

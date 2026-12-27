@@ -28,7 +28,7 @@
 - 现状（2026-12-26）：`writing` 包 34 个类 + `writing_reviews` 表；评分默认来自确定性规则引擎；
   ai-service 已有 `POST /v1/writing/review`（**仍是确定性启发式，不是模型**），Java 侧
   `DegradingWritingReviewer` 先试 AI、失败退回规则并记 `model_id=rule-based-v1-fallback`。
-  开关 `APP_WRITING_AI_ENABLED` 默认 false；容器内三分支已实测（T85 / T88）。
+  开关 `APP_WRITING_AI_ENABLED` 自 T93 起默认 **true**（默认启发式 / 显式 false 走规则 / AI 不可用降级），三分支均已实测。
 - 已完成：引擎端口抽象、AI 客户端（超时/非 2xx/空 body 失败）、降级链、`model_id` 真值落库、
   写作 e2e 12 项（`scripts/e2e/writing-review.ps1`）、运行时指标（T89：`writing_review_completed_total{engine}` /
   `writing_review_processing_seconds{engine}` / `writing_review_failed_total`）。

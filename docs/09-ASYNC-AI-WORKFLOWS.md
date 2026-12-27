@@ -24,7 +24,7 @@ Client
 事实约束（都可在代码里核）：
 - **没有 MQ**：`compose.yaml` 无 RocketMQ，链路是「HTTP 调用 + worker 既有重试」，不是 Outbox。
 - **AI 侧是确定性启发式，不是模型**：`services/ai-service/src/ai_service/writing/analyzer.py` 按词数/段落/衔接词/TTR/常见错误表打分，`LIMITATIONS_NOTE` 明确「非官方分数」，与 Java 规则引擎是**两套独立实现**，分数可能不同。
-- **默认关闭**：`app.writing.ai.enabled=false`，未配置时不注册 `AiServiceWritingReviewer`，全部走规则引擎，`model_id=rule-based-v1`。
+- **默认打开（T93）**：`app.writing.ai.enabled` 默认 `true`，注册 `AiServiceWritingReviewer`，`model_id=ai-service-heuristic-v1`；显式设 `APP_WRITING_AI_ENABLED=false` 才回到纯规则引擎（`rule-based-v1`），AI 不可用时降级记 `rule-based-v1-fallback`。
 - **降级可追溯**：AI 失败时记 `model_id=rule-based-v1-fallback`，不谎称来自 AI。
 - 已测：`AiServiceWritingReviewerTest` 5 例（HTTP 桩映射/500/空 criteria/超时/modelId）、`DegradingWritingReviewerTest` 4 例、ai-service `tests/test_writing.py` 4 例。
 

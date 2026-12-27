@@ -11,10 +11,10 @@ import java.time.Duration;
 /**
  * Wires the optional AI-service-backed writing reviewer (T85).
  *
- * <p>Off by default on purpose: enabling it changes the engine that produces student-facing reports,
- * so it is an explicit switch ({@code app.writing.ai.enabled=true}) rather than a silent default.
- * When enabled but the AI service is unhealthy, {@code DegradingWritingReviewer} still answers from
- * the rules and records {@code model_id = rule-based-v1-fallback}.
+ * <p>On by default since T93 ({@code app.writing.ai.enabled} defaults to {@code true} in
+ * {@code application.yml}); set {@code APP_WRITING_AI_ENABLED=false} to get the pure rule engine back
+ * without touching code. When enabled but the AI service is unhealthy, {@code DegradingWritingReviewer}
+ * still answers from the rules and records {@code model_id = rule-based-v1-fallback}.
  */
 @Configuration
 public class WritingProviderConfiguration {

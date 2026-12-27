@@ -2,7 +2,8 @@
 
 - 状态：Accepted（2026-12-26）
 - 决策范围：`business.writing` 的评分引擎选择与 `services/ai-service` 的写作接口
-- 关联任务：T85（已实现 Step 1）、T88（启用与镜像联调，TODO）
+- 关联任务：T85（Step 1 实现）、T88（启用与镜像联调，DONE）、T93（默认打开开关，DONE）
+- 修订：2026-12-27 由 T93 更新第 3 条：开关默认值由 false 改为 true（见第 2 节第 3 条标注），其余决策不变
 
 ## 1. 背景
 
@@ -22,9 +23,11 @@ M3 目标是「写作批改接 AI」。此前 `business.writing` 只有 `RuleBas
 2. **端口先抽象再实现**：`WritingReviewProvider.runReview(...)` 返回
    `WritingReviewOutcome(report, modelId)`；`modelId` 由真正产出报告的引擎填写，worker 原样写入
    `writing_reviews.model_id`。这样「降级」不能谎报来源。
-3. **默认关闭**：`AiServiceWritingReviewer` 只在 `app.writing.ai.enabled=true` 时由
-   `WritingProviderConfiguration` 注册；默认仍走规则引擎，`model_id=rule-based-v1`。
-   理由：换引擎会改变学员看到的分值，属于产品语义变更，必须显式开启。
+3. **默认关闭（T93 已改为默认开启）**：`AiServiceWritingReviewer` 只在 `app.writing.ai.enabled=true` 时由
+   `WritingProviderConfiguration` 注册；当时默认仍走规则引擎，`model_id=rule-based-v1`。
+   原始理由：换引擎会改变学员看到的分值，属于产品语义变更，必须显式开启。
+   **T93 修订（2026-12-27）**：产品决定让学员直接看到启发式分值，`application.yml` 与 `compose.yaml` 的默认值改为 `true`；
+   `APP_WRITING_AI_ENABLED=false` 仍是完整回退开关（实测回到 `rule-based-v1`），降级链与 `model_id` 口径不变。
 4. **降级而非报错**：`DegradingWritingReviewer`（`@Primary`）先试 AI，任何 `RuntimeException`
    （连接失败、超时、非 2xx、空 body、无 criteria）都退回规则引擎并记
    `model_id=rule-based-v1-fallback`，同时打一条 `writing_ai_review_failed_fallback_to_rules` 告警日志。

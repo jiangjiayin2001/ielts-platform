@@ -2,7 +2,7 @@
 
 > 状态：有效
 > 依据：每行「证据」列必须能在仓库里指到文件/命令；写不出证据的行不得标 DONE
-> 最后核对：2026-12-26
+> 最后核对：2026-12-27
 > 状态词：`TODO` / `IN_PROGRESS` / `REVIEW` / `BLOCKED` / `DONE`（与 `SOURCE_OF_TRUTH.md` §3 对应）
 
 ## 1. 进行中与待办
@@ -25,6 +25,7 @@
 | T90 | 治理自检去噪：已知副本降级 | tooling | 让重复文件 WARN 只剩真问题，不再被 Helm 必需副本淹没 | `scripts/governance/check-project.ps1` 第 4 项 | 已知成对副本判 INFO；注入任意同内容副本仍判 WARN | DONE | 第 4 项新增已知成对判定（`helm files/{mysql-init,redis-start-secure}.sh` ↔ `infra/` 源，且组内恰好 2 个），命中记 INFO 并说明漂移由第 5 项守护；探针验证：复制 `FILE_NAMING.md` 为 `FILE_NAMING_copy_probe.md` 后脚本 ERROR 0 / WARN 2（新副本被报「内容完全相同」），探针删除后回到 WARN 1（仅未提交改动）、INFO 5；`AGENTS.md` 新增 §6.2 说明口径 |
 | T91 | 写作 e2e 补改写/对比链路 | writing / qa | 让「改写→v2→两版对比」也有可重复的自动化证据，不只靠单测 | `scripts/e2e/writing-review.ps1`、`docs/modules/writing.md` | 脚本 19 项全 PASS；改写得 v2、`root_id` 指向首版、`comparison` 有 current/previous 与 4 维 deltas；产生记录自清理 | DONE | 新增 §5：POST `/reviews/{id}/revise` → 新 `reviewId`、`version=2`、`rootId=首版 id` → 轮询 COMPLETED → `GET /reviews/{id}/comparison` 得到 `current.version=2` / `previous.version=1` / `deltas.criteria=4` / `deltas.wordCount=-34`；实跑 **19/19 PASS**，清理 2 条验证记录（`writing_reviews` 回到 1 条历史）；顺带把「首版 `root_id` 为 NULL」「`comparison.current` 无 `id` 字段」两个口径写进 `writing.md` §2 |
 | T92 | 生词本每行可展开完整词条解析 | vocabulary / web | 用户反馈生词本只有「单词 + 音标 + 中文释义」，看不到词性、发音、CEFR、主题标签、例句，等于收藏了还得回词库重查 | `services/java/.../vocabulary/{domain/VocabularyNotebookRow,dto/VocabularyNotebookItemDto,service/VocabularyService}.java`、`mappers/vocabulary/VocabularyMapper.xml`、`contracts/openapi/platform.yaml`、`apps/web/src/{api/types.ts,views/VocabularyNotebookView.vue,tests/VocabularyNotebookView.spec.ts}`、`scripts/e2e/vocabulary-notebook.ps1` | 接口返回 `partOfSpeech/phoneticUk/phoneticUs/audioUkUrl/audioUsUrl/cefr/topic/topicLabel/tags`；展开行渲染双音标+分口音发音+CEFR/主题/标签+释义/搭配/例句，缺字段不造假 | DONE | `VocabularyMapper.xml` 的 `Notebook_Union` 补 8 个词条字段、`selectNotebook` 改 `MAX(t.xxx)` 聚合、resultMap 补 8 个 `<arg>`；`VocabularyService.toNotebookItemDto` 传新字段 + `splitTags` + `VocabularyTopic.labelOf`；Java **552 例 0 失败**（含 `VocabularyServiceTest` 新增 7 条解析字段断言）、web **46 文件 / 335 例**通过、`check:openapi` exit 0；重建 `ielts-business-api:m0-52` + `ielts-web:m0-74` 部署，实测 `GET /api/v1/vocabulary/notebook` 返回 `partOfSpeech:"adj."`、`cefr:"B1"`、`topicLabel:"科技"`、`tags:["technology","writing"]`；新增只读 e2e `vocabulary-notebook.ps1` **9/9 PASS**；回归 smoke 30/30、词书 67/67、写作 19/19 |
+| T93 | 写作 AI 开关默认打开 | writing / infra | 让学员直接看到 ai-service 启发式分值，同时保留一键回退与可用性降级 | `application.yml` 加 `app.writing.ai.{enabled,base-url,connect-timeout,read-timeout}`（enabled 默认 true）、`compose.yaml` 默认值 false→true、`WritingProviderConfiguration` 注释、镜像 `m0-55` | 默认部署下 `model_id=ai-service-heuristic-v1`；显式 `APP_WRITING_AI_ENABLED=false` 回到 `rule-based-v1`；停 ai-service 仍能完成且记 `rule-based-v1-fallback` | DONE | 三分支实测：默认 `printenv …=true` → `model_id=ai-service-heuristic-v1`（`writing-review.ps1` 19/19）；`APP_WRITING_AI_ENABLED=false` 重建容器 → `rule-based-v1`（19/19）；`docker stop ai-service` → `rule-based-v1-fallback` + WARN `writing_ai_review_failed_fallback_to_rules`（19/19），随后恢复；Java **538 例 / 0 失败**，镜像 `m0-55` 6 容器 healthy；文档同步 `writing.md`、`PROJECT_STATUS`、`ROADMAP`、`03-ARCHITECTURE`、`09-ASYNC-AI-WORKFLOWS`、`ADR 0009`（第 3 条加修订注记） |
 
 ## 2. 本轮已交付（治理与词书）
 
@@ -108,6 +109,11 @@
 | 2026-12-27 | T79 旧词汇 SRS 退役 | Flyway + 容器内实测 | `V38` 日志 `Migrating ... to version "38 - drop legacy vocab progress"` → `now at version v38`；业务表 25→**24**、`vocab_progress` 存在性 0；学员 token 实测 `/vocabulary/today` 404、`/vocabulary/progress` 404、`POST /vocabulary/{id}/review` 404、`/vocabulary/notebook` 200 且 item 无 `stage` 键 |
 
 | 2026-12-27 | T79 旧词汇 SRS 退役 | `smoke` / `vocabulary-books` / `vocabulary-notebook` / `writing-review` | 30/30、67/67、9/9、19/19 全 PASS（镜像 `m0-53` / `m0-75`，6 容器 healthy）；`check-project.ps1` ERROR 0 / WARN 0 / INFO 5 |
+
+| 2026-12-27 | T93 开关默认打开 | `docker exec … printenv APP_WRITING_AI_ENABLED` + `writing-review.ps1` | 默认 `true` → `model_id=ai-service-heuristic-v1`，**19/19 PASS** |
+| 2026-12-27 | T93 开关默认打开 | `APP_WRITING_AI_ENABLED=false` + `docker compose up -d --force-recreate business-api` | 容器内 `printenv=false` → `model_id=rule-based-v1`，**19/19 PASS**（回退开关有效） |
+| 2026-12-27 | T93 开关默认打开 | `docker stop ielts-platform-ai-service-1` 后跑 e2e | `model_id=rule-based-v1-fallback`，**19/19 PASS**；日志 WARN `writing_ai_review_failed_fallback_to_rules … I/O error on POST … http://ai-service:8000/v1/writing/review`；随后 `docker start` 恢复 healthy |
+| 2026-12-27 | T93 开关默认打开 | `mvnw -o -B test`（services/java 根） | **538 例 / 0 失败**（business-api 519 + api-gateway 19），`clean package` 后镜像 `ielts-business-api:m0-55` 部署 6 容器 healthy |
 
 ## 4. 任务写法约定
 
