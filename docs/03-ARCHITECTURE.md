@@ -80,7 +80,7 @@ MySQL, Redis, RocketMQ, OSS, Observability, ACR, ACK
 | 前端 | Vue 3 + TypeScript + Vite + Pinia + Vue Router | 现状（Vue 3.5.47 / Vite 8.4.1 / TS 6.0.3） |
 | 业务服务 | Java + Spring Boot | 现状（Java 21 / Spring Boot 4.2.0 / MyBatis 4.1.0） |
 | API 网关 | Spring Cloud Gateway；入口层可配合 Ingress/ALB | 网关现状；Ingress/ALB 规划 |
-| AI 服务 | Python + FastAPI | 现状：健康/指标 + 写作启发式接口（FastAPI 0.165.1 / Python 3.12.16） |
+| AI 服务 | Python + FastAPI | 现状：健康/指标 + 写作启发式接口（FastAPI 0.168.3 / Python 3.12.16） |
 | 主数据库 | MySQL 8 | 现状（MySQL 8.4，Flyway V1–V41） |
 | 缓存/短期状态 | Redis | 现状（Redis 8.2.12，题库短缓存） |
 | 消息队列 | RocketMQ | **规划：未接入** |
