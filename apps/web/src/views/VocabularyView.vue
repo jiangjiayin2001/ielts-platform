@@ -1236,6 +1236,13 @@ onBeforeUnmount(() => {
           <!-- 单词主体：词形只在「不会被提前泄题」的时机出现，答错时正确答案放进反馈区。 -->
           <div v-if="showWordFace" class="word-face">
             <div class="word-face__line">
+              <img
+                v-if="currentItem.illustrationUrl"
+                class="word-face__illustration"
+                :src="currentItem.illustrationUrl"
+                alt=""
+                data-testid="study-illustration"
+              />
               <h2 class="word-face__word" data-testid="study-word">{{ currentItem.word }}</h2>
               <button
                 type="button"
@@ -2189,6 +2196,18 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--space-2);
   align-items: baseline;
+}
+
+/* 只有具体名词才有配图；它跟词形同排，作为记忆锚点，不占额外行高。 */
+.word-face__illustration {
+  flex: 0 0 auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  object-fit: contain;
+  padding: 0.15rem;
+  background: #f8f4ea;
+  border-radius: 10px;
+  align-self: center;
 }
 
 .word-face__word {

@@ -1,4 +1,4 @@
-name: ielts-platform
+﻿name: ielts-platform
 
 x-logging: &default-logging
   driver: json-file
@@ -8,9 +8,9 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-77
+    image: ielts-web:m0-78
     volumes:
-      # 词库单词发音音频（静态 mp3），只读挂进 nginx 的 /audio/ 目录
+      # 璇嶅簱鍗曡瘝鍙戦煶闊抽锛堥潤鎬?mp3锛夛紝鍙鎸傝繘 nginx 鐨?/audio/ 鐩綍
       - ./data/vocab-audio:/usr/share/nginx/html/audio:ro
     logging: *default-logging
     ports:

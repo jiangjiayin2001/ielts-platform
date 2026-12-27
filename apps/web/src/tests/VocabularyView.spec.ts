@@ -778,6 +778,28 @@ describe('今日学习页 VocabularyView', () => {
     })
   })
 
+  it('有配图的具体名词在单词卡上出图，无图（抽象词）不占位', async () => {
+    stubRandom(0.85)
+    setupFetch([
+      makeItem({
+        word: 'airport',
+        illustrationUrl: '/illustrations/1f6eb.svg',
+        exampleSentence: 'The airport was crowded at dawn.',
+      }),
+    ])
+    const withImage = mountView()
+    await flushPromises()
+    const img = withImage.get('[data-testid="study-illustration"]')
+    expect(img.attributes('src')).toBe('/illustrations/1f6eb.svg')
+    expect(withImage.findAll('[data-testid="study-word"]')).toHaveLength(1)
+
+    stubRandom(0.85)
+    setupFetch([makeItem({ word: 'benefit', illustrationUrl: null })])
+    const withoutImage = mountView()
+    await flushPromises()
+    expect(withoutImage.findAll('[data-testid="study-illustration"]')).toHaveLength(0)
+  })
+
   it('看义选词答题前不读，答完才读一遍并出反馈里的喇叭按钮', async () => {
     stubRandom(0)
     setupFetch([makeItem()])
