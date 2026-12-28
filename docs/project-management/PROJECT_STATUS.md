@@ -9,7 +9,7 @@
 | 项 | 事实 | 怎么核的 |
 |---|---|---|
 | 仓库根 | `E:\桌面\雅思平台项目\ielts-platform` | `git rev-parse --show-toplevel` |
-| 分支 | `develop`（默认集成分支；原 `feat/m1-2-practice-backend` 已于 2026-12-27 并入并删除） | `git branch --show-current` |
+| 分支 | `develop`（默认集成分支；原 `feat/m1-2-practice-backend` 已于 2026-12-27 并入并删除）；`main` 已于 2026-12-28 经 PR #40 对齐到 `develop`（两支树同为 `c131ca7`，只差一个合并提交） | `git branch --show-current` / `git diff origin/main origin/develop` |
 | 仓库可见性与保护 | `public`；`develop`、`main` 均要求 PR（必需批准 **0**）+ 必需检查 `Web/Java/Python/OpenAPI` + 禁强推 + 禁删除，管理员同受约束 | `GET /repos/jiangjiayin2001/ielts-platform/branches/{develop,main}/protection` |
 | 里程碑 | M1 身份与管理员（完成）、M2 学习核心（词汇/练习/仪表盘基本完成）、M3 AI 批改（规则引擎 + ai-service 启发式端点，**T93 起默认走启发式**，AI 不可用自动降级规则引擎） | 见 `TASK_REGISTRY.md` |
 | 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V41**，**24 张表**（其中 vocab_* **10 张**） | `flyway_schema_history` / `information_schema` |
