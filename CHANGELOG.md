@@ -3,6 +3,19 @@
 > 口径：只记录对外可见的版本变更。版本号遵循 `vMAJOR.MINOR.PATCH`，且 `services/java/pom.xml`、`services/ai-service/pyproject.toml`、`apps/web/package.json`、根 `package.json`、`contracts/openapi/platform.yaml`、`infra/helm/ielts-platform/Chart.yaml` 六处必须一致；另需同步两个 Dockerfile 的 jar 文件名、`services/ai-service/src/ai_service/` 的 `__version__` 与 FastAPI `version`。
 > 更细的任务级记录见 `docs/project-management/TASK_REGISTRY.md`；每轮交付的证据见 `docs/project-governance/deliveries/`。
 
+## [未发布]
+
+### 修复
+
+- 契约补全：学员端词库浏览 `GET /api/v1/vocabulary/library` 此前在 `contracts/openapi/platform.yaml`
+  里完全缺失（前端 `apps/web/src/constants/routes.ts` 与词库页测试都在用），等于该接口没有事实源。
+  现补齐 path、5 个查询参数（`tag`/`cefr`/`keyword`/`page`/`size`）与
+  `VocabularyLibraryItem` / `VocabularyLibraryData` / `VocabularyLibraryEnvelope` 三个 schema，并写明：
+  `page` 为 0 基、`size` 上限夹到 100、结果限定学员当前选中词书、检索排序为「完全匹配 → 词首匹配 → 其余」、
+  仅 STUDENT 可调（匿名 401 / 管理员 403）、响应 `Cache-Control: no-store`。
+- 文档口径：契约计数由 84 条路径 / 281 个 schema 更正为 **85 / 284**，并把「3 条历史
+  `no-ambiguous-paths` 警告」更正为实测 **0 warning**（`README.md`、`collab/00-状态快照.md`、
+  `PROJECT_STATUS.md` 门禁表）。
 ## [0.2.0] - 2026-12-28
 
 自 `v0.1.0`（2026-12-24）以来的第一个功能版本，区间 154 个提交。
