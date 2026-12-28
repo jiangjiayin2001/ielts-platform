@@ -40,6 +40,10 @@ apiGateway:
 
 businessApi:
   replicaCount: 1
+  # 只有对端地址命中这些 CIDR 时才解析 X-Forwarded-For / X-Real-IP（api-gateway 所在 Pod 网段）。
+  # 默认 10.244.0.0/16 对应 Kind（kindnet）默认 Pod CIDR；不要放宽到 10.0.0.0/8。
+  # 换集群（ACK/其他 CNI）请改成该集群真实的 Pod 网段，否则所有用户共用一个限流桶。
+  trustedProxies: "10.244.0.0/16"
   image: ielts-business-api:m0-61
   resources:
     requests:

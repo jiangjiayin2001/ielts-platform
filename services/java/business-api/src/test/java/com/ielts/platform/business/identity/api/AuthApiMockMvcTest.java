@@ -1,5 +1,6 @@
 package com.ielts.platform.business.identity.api;
 
+import com.ielts.platform.business.identity.domain.AuditEntry;
 import com.ielts.platform.business.identity.domain.RefreshTokenRecord;
 import com.ielts.platform.business.identity.domain.UserAccount;
 import com.ielts.platform.business.identity.security.JwtProperties;
@@ -546,6 +547,46 @@ class AuthApiMockMvcTest {
         }
     }
 
+    // --- T100: trusted proxy / client ip resolution ---
+
+    @Test
+    void spoofedForwardedForFromUntrustedPeerCannotForgeAuditIp() throws Exception {
+        MvcResult result = performPostFrom(
+                "/api/v1/auth/register", registerBody(EMAIL, PASSWORD), "198.51.100.9", "1.2.3.4")
+                .andExpect(status().isCreated())
+                .andReturn();
+        assertSuccessEnvelope(result);
+
+        assertThat(lastAuditIp()).isEqualTo("198.51.100.9");
+    }
+
+    @Test
+    void trustedProxyChainRecordsRightmostUntrustedHopAsAuditIp() throws Exception {
+        MvcResult result = performPostFrom(
+                "/api/v1/auth/register", registerBody(EMAIL, PASSWORD), "127.0.0.1", "1.2.3.4, 203.0.113.55")
+                .andExpect(status().isCreated())
+                .andReturn();
+        assertSuccessEnvelope(result);
+
+        assertThat(lastAuditIp()).isEqualTo("203.0.113.55");
+    }
+
+    @Test
+    void loginRateLimitCountsResolvedIpSoRotatingSpoofedHeaderDoesNotResetIt() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            performPostFrom("/api/v1/auth/login",
+                    "{\"email\":\"nobody" + i + "@example.com\",\"password\":\"WrongPass123!\"}",
+                    "198.51.100.9", "10.0.0." + (i + 1))
+                    .andExpect(status().isUnauthorized());
+        }
+        MvcResult limited = performPostFrom("/api/v1/auth/login",
+                "{\"email\":\"nobody99@example.com\",\"password\":\"WrongPass123!\"}",
+                "198.51.100.9", "10.0.0.99")
+                .andExpect(status().isTooManyRequests())
+                .andReturn();
+        assertErrorEnvelope(limited, "RATE_LIMITED", 429);
+    }
+
     // --- helpers ---
 
     private org.springframework.test.web.servlet.ResultActions performPost(String path, String body, String ip)
@@ -556,14 +597,36 @@ class AuthApiMockMvcTest {
     private org.springframework.test.web.servlet.ResultActions performPost(
             String path, String body, String ip, String authorization
     ) throws Exception {
+        return performPostFrom(path, body, "127.0.0.1", ip, authorization);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions performPostFrom(
+            String path, String body, String remoteAddr, String forwardedFor
+    ) throws Exception {
+        return performPostFrom(path, body, remoteAddr, forwardedFor, null);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions performPostFrom(
+            String path, String body, String remoteAddr, String forwardedFor, String authorization
+    ) throws Exception {
         var builder = post(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("X-Forwarded-For", ip)
+                .header("X-Forwarded-For", forwardedFor)
+                .with(request -> {
+                    request.setRemoteAddr(remoteAddr);
+                    return request;
+                })
                 .content(body);
         if (authorization != null) {
             builder.header(HttpHeaders.AUTHORIZATION, authorization);
         }
         return mockMvc.perform(builder);
+    }
+
+    private String lastAuditIp() {
+        List<AuditEntry> entries = fakeAudit.entries();
+        assertThat(entries).isNotEmpty();
+        return entries.get(entries.size() - 1).ipAddress();
     }
 
     private static String registerBody(String email, String password) {

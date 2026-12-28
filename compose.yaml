@@ -136,6 +136,9 @@ services:
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       APP_STORAGE_ROOT: /data/uploads
+      # 只有对端落在 backend-network（api-gateway）内的请求才允许贡献 X-Forwarded-For。
+      # 实测 gateway 原样透传该头（不追加），因此不需要信任 nginx 所在网段；更不要放宽到 172.16.0.0/12。
+      APP_TRUSTED_PROXIES: ${APP_TRUSTED_PROXIES:-172.19.0.0/16}
       APP_WRITING_AI_ENABLED: ${APP_WRITING_AI_ENABLED:-true}
       APP_WRITING_AI_BASE_URL: ${APP_WRITING_AI_BASE_URL:-http://ai-service:8000}
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
@@ -194,6 +197,10 @@ networks:
   backend-network:
     driver: bridge
     internal: true
+    # 固定子网：可信代理白名单要精确到 gateway 所在网络，不能依赖自动分配（换机器可能换成别的 172.x）。
+    ipam:
+      config:
+        - subnet: 172.19.0.0/16
   ai-network:
     driver: bridge
     internal: true

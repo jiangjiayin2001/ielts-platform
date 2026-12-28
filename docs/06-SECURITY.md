@@ -9,6 +9,7 @@
 - 密码用 BCrypt（cost 12）保存，禁止明文或可逆加密。
 - 密码超过 72 字节直接拒绝（BCrypt 静默截断会带来安全问题）。
 - 登录、注册、验证码、密码重置必须限流。
+- 客户端 IP 只认 socket 对端地址：仅当对端命中 `app.security.trusted-proxies.cidrs` 时才解析 `X-Forwarded-For`，并从右向左跳过可信代理取第一个不可信跳点；`X-Real-IP` 只在转发链缺失时使用。当前拓扑：边缘 nginx 覆盖写 `X-Forwarded-For $remote_addr`（禁止 `$proxy_add_x_forwarded_for`），gateway 原样透传，business-api 只信任 `api-gateway` 所在网段（compose `APP_TRUSTED_PROXIES=172.19.0.0/16`，Helm `businessApi.trustedProxies=10.244.0.0/16`），不得放宽到 `10.0.0.0/8`、`172.16.0.0/12` 这类大网段。
 - access token 短有效期（900s）；refresh token 30 天、轮换、可撤销、防重放，库存 SHA-256，整族撤销。
 - 仅用 Authorization Header 传令牌，令牌不进 localStorage。
 - 管理员账号在进入生产前必须启用 MFA。

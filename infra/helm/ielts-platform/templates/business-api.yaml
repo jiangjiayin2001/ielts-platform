@@ -66,6 +66,9 @@ spec:
           env:
             - name: SPRING_CONFIG_IMPORT
               value: configtree:/run/secrets/
+            # 只有来自这些 CIDR 的请求才允许贡献 X-Forwarded-For；默认取 Kind( kindnet ) 的 Pod 网段。
+            - name: APP_TRUSTED_PROXIES
+              value: {{ .Values.businessApi.trustedProxies | default "10.244.0.0/16" | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
