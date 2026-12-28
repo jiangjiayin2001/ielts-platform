@@ -47,6 +47,10 @@ export const ROUTES = {
   OPS_HOME: '/ops',
   OPS_EVENTS: '/ops/events',
   OPS_HEALTH: '/ops/health',
+  /** 系统与容量（T98）：运行时、上传存储、数据库连接池与表容量、缓存、数据量。 */
+  OPS_SYSTEM: '/ops/system',
+  /** 审计日志（T98）：管理员与运维敏感操作的追溯查询。 */
+  OPS_AUDIT: '/ops/audit',
   OPS_API_DOCS: '/ops/api-docs',
   /** 接口文档旧地址：重定向到运维端文档页（需登录且为 OPS）。 */
   API_DOCS: '/docs',

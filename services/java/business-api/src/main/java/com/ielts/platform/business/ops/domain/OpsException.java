@@ -70,6 +70,15 @@ public final class OpsException extends RuntimeException {
         );
     }
 
+    public static OpsException auditNotFound() {
+        return new OpsException(
+                HttpStatus.NOT_FOUND,
+                OpsErrorCodes.OPS_AUDIT_NOT_FOUND,
+                OpsErrorCodes.MESSAGE_OPS_AUDIT_NOT_FOUND,
+                List.of()
+        );
+    }
+
     public HttpStatus status() {
         return status;
     }

@@ -147,7 +147,14 @@ describe('全站左侧栏菜单', () => {
 
     expect(wrapper.get('[data-testid="shell-area"]').text()).toBe('运维中心')
     const navLabels = wrapper.findAll('[data-testid="shell-nav"] a').map((link) => link.text())
-    expect(navLabels).toEqual(['监控总览', '消息流', '系统健康', '接口文档'])
+    expect(navLabels).toEqual([
+      '监控总览',
+      '消息流',
+      '系统健康',
+      '系统与容量',
+      '审计日志',
+      '接口文档',
+    ])
     expect(wrapper.get('[data-testid="shell-menu-/ops"]').attributes('href')).toBe(ROUTES.OPS_HOME)
     expect(wrapper.get('[data-testid="shell-menu-/ops/events"]').attributes('aria-current')).toBe(
       'page',
