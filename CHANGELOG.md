@@ -1,6 +1,6 @@
 # 变更日志
 
-> 口径：只记录对外可见的版本变更。版本号遵循 `vMAJOR.MINOR.PATCH`，且 `services/java/pom.xml`、`services/ai-service/pyproject.toml`、`apps/web/package.json`、根 `package.json`、`contracts/openapi/platform.yaml`、`infra/helm/ielts-platform/Chart.yaml` 六处必须一致。
+> 口径：只记录对外可见的版本变更。版本号遵循 `vMAJOR.MINOR.PATCH`，且 `services/java/pom.xml`、`services/ai-service/pyproject.toml`、`apps/web/package.json`、根 `package.json`、`contracts/openapi/platform.yaml`、`infra/helm/ielts-platform/Chart.yaml` 六处必须一致；另需同步两个 Dockerfile 的 jar 文件名、`services/ai-service/src/ai_service/` 的 `__version__` 与 FastAPI `version`。
 > 更细的任务级记录见 `docs/project-management/TASK_REGISTRY.md`；每轮交付的证据见 `docs/project-governance/deliveries/`。
 
 ## [0.2.0] - 2026-12-28
