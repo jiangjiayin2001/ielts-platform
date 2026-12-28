@@ -626,6 +626,17 @@ function dependencyLabel(name: string): string {
   font-weight: 600;
 }
 
+@media (max-width: 720px) {
+  .ops-table {
+    font-size: 0.82rem;
+  }
+
+  .ops-table th,
+  .ops-table td {
+    padding: 0.35rem 0.4rem;
+  }
+}
+
 .ops-components {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));

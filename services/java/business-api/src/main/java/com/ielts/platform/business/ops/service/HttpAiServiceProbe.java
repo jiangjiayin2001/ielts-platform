@@ -11,7 +11,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 /**
- * Probes the writing AI service ({@code GET /health}) for the operations system snapshot.
+ * Probes the writing AI service ({@code GET /health/readiness}) for the operations system
+ * snapshot.
  *
  * <p>The probe is intentionally cheap and bounded: 1 s connect timeout, 2 s response timeout,
  * one request, no retries. Failures become {@code DOWN} with the exception class name only; the
@@ -25,7 +26,7 @@ public class HttpAiServiceProbe implements OpsAiProbe {
     private static final long SLOW_MILLIS = 1500L;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(1);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
-    private static final String HEALTH_PATH = "/health";
+    private static final String HEALTH_PATH = "/health/readiness";
 
     private final String baseUrl;
     private final HttpClient client;
@@ -51,10 +52,10 @@ public class HttpAiServiceProbe implements OpsAiProbe {
             }
             if (elapsedMs >= SLOW_MILLIS) {
                 return new OpsDependencyDto(
-                        NAME, "DEGRADED", elapsedMs, "响应偏慢，耗时 " + elapsedMs + "ms");
+                        NAME, "DEGRADED", elapsedMs, "响应偏慢（超过 1500ms）");
             }
             return new OpsDependencyDto(
-                    NAME, "UP", elapsedMs, "健康检查通过，耗时 " + elapsedMs + "ms");
+                    NAME, "UP", elapsedMs, "健康检查通过");
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return new OpsDependencyDto(NAME, "DOWN", elapsedMillis(started), "探测被中断");

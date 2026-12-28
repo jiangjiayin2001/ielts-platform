@@ -83,7 +83,7 @@ class OpsSystemServiceTest {
                 .thenReturn(List.of(new OpsStorageKindRow("IMAGE", 2L, 4_096L)));
         stubRedis("8.2.12", "1048576", "0", "5", "90", "10", 12L);
         when(aiProbe.probe())
-                .thenReturn(new OpsDependencyDto("ai-service", "UP", 12L, "健康检查通过，耗时 12ms"));
+                .thenReturn(new OpsDependencyDto("ai-service", "UP", 12L, "健康检查通过"));
 
         OpsSystemDto system = service.getSystem();
 

@@ -6651,11 +6651,12 @@ paths:
         heap), upload storage (configured root, files and bytes on disk, file-system total/free
         space and per-kind asset usage), database (server version, applied Flyway version, total
         table bytes, Hikari pool counters and the largest tables), Redis (status, version, memory,
-        keys, hit rate and connected clients), outbound dependencies (writing AI service health
-        probe) and production row counts. Each section is probed in isolation and degrades on its
-        own: a failing probe reports DOWN/DEGRADED or null counters instead of failing the whole
-        snapshot. Upload storage walk stops after 20000 files or four levels deep and then sets
-        truncated to true. OPS role only; every response is Cache-Control no-store.
+        keys, hit rate and connected clients), outbound dependencies (writing AI service
+        `GET /health/readiness` probe) and production row counts. Each section is probed in
+        isolation and degrades on its own: a failing probe reports DOWN/DEGRADED or null counters
+        instead of failing the whole snapshot. Upload storage walk stops after 20000 files or four
+        levels deep and then sets truncated to true. OPS role only; every response is
+        Cache-Control no-store.
       security:
         - bearerAuth: []
       parameters:

@@ -125,6 +125,10 @@ function resultText(result: OpsAuditResult): string {
 function resultClass(result: OpsAuditResult): string {
   return result === 'SUCCESS' ? 'audit-badge--success' : 'audit-badge--failure'
 }
+
+function shortTrace(traceId: string): string {
+  return traceId.length > 8 ? `${traceId.slice(0, 8)}…` : traceId
+}
 </script>
 
 <template>
@@ -286,22 +290,32 @@ function resultClass(result: OpsAuditResult): string {
                 :key="item.id"
                 :data-testid="`ops-audit-row-${item.id}`"
               >
-                <td class="audit-nowrap">{{ formatDateTime(item.occurredAt) }}</td>
-                <td>
-                  <span class="audit-actor">{{ actorText(item) }}</span>
+                <td class="audit-nowrap" :data-label="T.colTime">
+                  {{ formatDateTime(item.occurredAt) }}
+                </td>
+                <td :data-label="T.colActor">
+                  <span class="audit-actor" :title="actorText(item)">{{ actorText(item) }}</span>
                   <span class="audit-role">{{ actorRoleText(item.actorRole) }}</span>
                 </td>
-                <td class="audit-mono">{{ item.action }}</td>
-                <td>
+                <td class="audit-mono audit-action" :data-label="T.colAction" :title="item.action">
+                  {{ item.action }}
+                </td>
+                <td :data-label="T.colResult">
                   <span class="audit-badge" :class="resultClass(item.result)">
                     {{ resultText(item.result) }}
                   </span>
                 </td>
-                <td>{{ item.targetEmail || T.targetNone }}</td>
-                <td class="audit-mono">{{ item.ipAddress || EMPTY_PLACEHOLDER }}</td>
-                <td class="audit-note">
+                <td class="audit-target" :data-label="T.colTarget">
+                  {{ item.targetEmail || T.targetNone }}
+                </td>
+                <td class="audit-mono" :data-label="T.colIp">
+                  {{ item.ipAddress || EMPTY_PLACEHOLDER }}
+                </td>
+                <td class="audit-note" :data-label="T.colNote">
                   {{ item.note || EMPTY_PLACEHOLDER }}
-                  <span v-if="item.traceId" class="audit-trace">链路 {{ item.traceId }}</span>
+                  <span v-if="item.traceId" class="audit-trace" :title="item.traceId">
+                    链路 {{ shortTrace(item.traceId) }}
+                  </span>
                 </td>
               </tr>
             </tbody>
@@ -495,6 +509,7 @@ function resultClass(result: OpsAuditResult): string {
 
 .audit-table {
   width: 100%;
+  min-width: 46rem;
   border-collapse: collapse;
   font-size: 0.88rem;
 }
@@ -523,10 +538,23 @@ function resultClass(result: OpsAuditResult): string {
   white-space: nowrap;
 }
 
+.audit-action {
+  white-space: nowrap;
+}
+
+.audit-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .audit-actor {
   display: block;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--color-text);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .audit-role {
@@ -536,13 +564,20 @@ function resultClass(result: OpsAuditResult): string {
 }
 
 .audit-note {
-  min-width: 14rem;
+  min-width: 10rem;
   color: var(--color-text-muted);
   line-height: 1.5;
+  white-space: nowrap;
+}
+
+.audit-table th:nth-child(3),
+.audit-table td:nth-child(3) {
+  min-width: 7.5rem;
+  white-space: nowrap;
 }
 
 .audit-trace {
-  display: block;
+  margin-left: 0.5rem;
   color: var(--color-text-subtle);
   font-size: 0.78rem;
 }
@@ -586,5 +621,82 @@ function resultClass(result: OpsAuditResult): string {
 .audit-pager__buttons {
   display: flex;
   gap: var(--space-2);
+}
+
+@media (max-width: 720px) {
+  .audit-field--grow {
+    grid-column: auto;
+  }
+
+  .audit-actions {
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+
+  .audit-actions > * {
+    flex: 1 1 8rem;
+  }
+
+  .audit-table {
+    min-width: 0;
+    font-size: 0.86rem;
+  }
+
+  .audit-table thead {
+    display: none;
+  }
+
+  .audit-table tbody,
+  .audit-table tr,
+  .audit-table td {
+    display: block;
+    width: auto;
+  }
+
+  .audit-table tr {
+    display: grid;
+    gap: 0.35rem;
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .audit-table td {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  .audit-table td::before {
+    flex: 0 0 4.5rem;
+    color: var(--color-text-subtle);
+    font-size: 0.76rem;
+    font-weight: 600;
+    content: attr(data-label);
+  }
+
+  .audit-table td.audit-note {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .audit-actor {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-action {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-target {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 </style>
