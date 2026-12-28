@@ -17,7 +17,7 @@ RUN groupadd --gid 10001 app \
 
 WORKDIR /app
 
-COPY --from=build --chown=app:app /workspace/api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar /app/app.jar
+COPY --from=build --chown=app:app /workspace/api-gateway/target/api-gateway-0.2.0.jar /app/app.jar
 
 ARG VERSION=m0-9
 LABEL org.opencontainers.image.version=$VERSION
