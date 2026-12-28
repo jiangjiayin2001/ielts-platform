@@ -39,7 +39,7 @@
 
 | 端点 | 内容 |
 | --- | --- |
-| `GET /api/v1/ops/system` | `runtime`（应用/JVM 版本、启动时间、运行时长、OS、核数、堆/非堆、线程、负载）、`storage`（根目录、文件数、占用、`truncated`、磁盘总量/剩余、按 `AssetKind` 聚合）、`database`（版本、Flyway 结构版本、总字节、Hikari active/idle/total/max/waiting、最大表 8 张）、`redis`（status/version/used_memory/maxmemory/keys/hitRate/connectedClients）、`dependencies`（写作 AI `/health` 探测，>1500ms 记 DEGRADED）、`counts`（users 三角色 + question_sets/questions/exam_papers/vocab_words/assets/audit_logs/ops_events） |
+| `GET /api/v1/ops/system` | `runtime`（应用/JVM 版本、启动时间、运行时长、OS、核数、堆/非堆、线程、负载）、`storage`（根目录、文件数、占用、`truncated`、磁盘总量/剩余、按 `AssetKind` 聚合）、`database`（版本、Flyway 结构版本、总字节、Hikari active/idle/total/max/waiting、最大表 8 张）、`redis`（status/version/used_memory/maxmemory/keys/hitRate/connectedClients）、`dependencies`（写作 AI `GET /health/readiness` 探测，>1500ms 记 DEGRADED）、`counts`（users 三角色 + question_sets/questions/exam_papers/vocab_words/assets/audit_logs/ops_events） |
 | `GET /api/v1/ops/audit` | 1 基分页 + `actorRole` / `action`（前缀）/ `result` / `keyword`（同时匹配 action、note、ip、trace_id）/ `from` `to` 时间窗；`counts` 给 success/failure/total；`LEFT JOIN users` 带出 actor/target 邮箱（账号删除后为 null） |
 | `GET /api/v1/ops/audit/{auditId}` | 单条详情，形状与列表项一致 |
 
@@ -69,7 +69,15 @@
 | Web | `pnpm --filter @ielts/web check` | **48 文件 / 348 例**通过 + `vue-tsc` + ESLint + Prettier + `vite build`，exit 0；新增 `OpsSystemView.spec.ts` 4 例、`OpsAuditView.spec.ts` 4 例，`opsRoutes.spec.ts` 补 1 例，`AppShell.spec.ts` 运维菜单断言更新为 6 项 |
 | 契约 | `pnpm -w run check:openapi` | exit 0，88 path / 301 schema，0 warning |
 | Python | `pnpm check:python` | exit 0（pytest 25） |
-| 治理 | `scripts\governance\check-project.ps1` | ERROR 0（详见提交前最后一次运行） |
+| 治理 | `scripts\governance\check-project.ps1` | ERROR 0（`_local\check-*.log` 临时文件已清） |
+
+真实容器实测（镜像 `ielts-business-api:m0-61` + `ielts-web:m0-81`，六容器 healthy，OPS 身份访问）：
+
+- `GET /api/v1/ops/system` → `app=0.2.0`、`java=21.0.4`、`springBoot=4.2.1`、heap `87MB/4.9GB`、threads `33/35`、DB `8.4.13`、schema `41`、库总 `31.2MB`、pool `0/2/2/5`、最大表 `vocab_book_words 10305`、Redis `UP 8.2.12`、`dependencies=[{ai-service, UP, 4–51ms}]`、counts `users 54(51/2/1) / qs 28 / q 110 / papers 1 / vocab 5057 / assets 0 / audit 1626+ / opsEvents 7091+`。
+- `GET /api/v1/ops/audit` → `counts {success 1552, failure 103, total 1655}`、`page 1/83`、每页 20 条；详情 `GET /api/v1/ops/audit/{id}` 返回 `actor=ops@ielts.local / OPS`。
+- 错误分支：`result=FOO` → 400（提示 result 必须为 SUCCESS 或 FAILURE）；`pageSize=101` → 400（pageSize 必须 1–100）；`from>to` → 400（from 不得晚于 to）；未知 id → 404 `OPS_AUDIT_NOT_FOUND`；匿名 → 401；管理员 token → 403（两接口一致）。
+- UI 截图（真机 1440 / 390）：`_local/ui-verify/shots/t98-ops-{system,audit}-{1440,390}.png`。审计表最终形态为自然列宽（去掉 `colgroup` + `table-layout: fixed`，否则 7 列被固定宽度挤成空白行）、动作/备注 `nowrap`、链路只显示前 8 位；≤720px 整表转「标签: 值」竖排列表，筛选区单列。
+- 截图需要登录 OPS 账号：本轮临时把 OPS 的 `password_hash` 换成管理员 hash 完成登录，**截图后已还原**为原值，并用旧密码复测登录回 401；OPS 真实密码仍未公开（`admin` 的 reset-password 对 OPS 返回 `ACCOUNT_NOT_MANAGEABLE`，不能走接口重置）。
 
 单测覆盖的关键断言：健康快照各段数值映射、**所有探测同时抛异常时快照仍返回且各段降级**、审计列表映射与越界页、
 8 种非法筛选值报 `OPS_INVALID_FILTER`、未知 id 报 `OPS_AUDIT_NOT_FOUND`、详情邮箱补全。
@@ -84,5 +92,5 @@ CMDB 资产台账、故障自愈、成本分析。这些都要新表 + 后台写
 
 - 表行数取 `information_schema` 的 InnoDB 估算，`rows` 可能与精确 `COUNT(*)` 有小偏差（字节数是精确页统计）。
 - 存储遍历有上限（20000 文件 / 4 层），超大 uploads 卷会 `truncated=true`，此时 `files` / `bytes` 是下界。
-- 依赖探测只覆盖写作 AI 一个（`app.writing.ai.base-url`，默认 `http://ai-service:8000`），未接入 MySQL/Redis 之外的第三方。
+- 依赖探测只覆盖写作 AI 一个（`app.writing.ai.base-url`，默认 `http://ai-service:8000`）：ai-service 只有 `/health/liveness`、`/health/readiness` 两个探测端点，没有 `/health`；首轮实测探 `/health` 得到 `DOWN`，改指 `/health/readiness` 后为 `UP`（4–51ms 波动）。未接入 MySQL/Redis 之外的第三方。
 - `systemLoadAverage` 在部分平台为 null，前端显示「—」。

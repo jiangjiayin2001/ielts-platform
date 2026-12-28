@@ -18,7 +18,7 @@
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
 | AI 服务 | FastAPI **0.168.4** / uvicorn **0.58.0** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
-| 运行镜像 | `ielts-web:m0-80`、`ielts-business-api:m0-60`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
+| 运行镜像 | `ielts-web:m0-81`、`ielts-business-api:m0-61`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，88 条路径 / 301 个 schema 组件 | 文件 |
 | 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **261**（T94 时 0，T95/T96 具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
@@ -61,7 +61,7 @@
 | 学员自建词书 | T71 已上线：建/改名/删/加词/移词/词表，私有隔离，最多 20 本；暂不支持共享给他人（见 `docs/modules/vocabulary.md`） |
 | 旧词汇 SRS | **已退役（T79 / ADR 0008，2026-12-27）**：三个旧端点（`/vocabulary/today`、`/{wordId}/review`、`/vocabulary/progress`）连同契约 schema 全部删除，实测均返回 404；`V38` 已 DROP 表 `vocab_progress`（执行前 0 行，全量备份 `_local/db-backups/ielts_platform_pre_v38_20261227.sql`）。生词本行上的「阶段 X/5」与阶段筛选一并删除 |
 | Python 服务 | 除健康检查/指标外新增 `/v1/writing/review`；business-api 侧**默认调用（T93 起开关默认 true）**，`APP_WRITING_AI_ENABLED=false` 时退回规则引擎。`check:python` exit 0（pytest 25） |
-| gateway 镜像 tag | `ielts-api-gateway:m0-9` 的编号与其他服务（web `m0-80` / business-api `m0-59` / ai-service `m0-11`）不在同一序列，但 api-gateway 源码最后改动 2026-12-24 = 镜像创建日，属命名不统一，不是内容落后（T83 已按此结论关闭） |
+| gateway 镜像 tag | `ielts-api-gateway:m0-9` 的编号与其他服务（web `m0-81` / business-api `m0-61` / ai-service `m0-11`）不在同一序列，但 api-gateway 源码最后改动 2026-12-24 = 镜像创建日，属命名不统一，不是内容落后（T83 已按此结论关闭） |
 
 ## 5. 环境与运行态（本机，2026-12-26）
 

@@ -176,7 +176,7 @@ corepack pnpm check:openapi
 corepack pnpm check:python
 ```
 
-当前基线（2026-12-28 实测，T98 之后）：Java **546** 例通过（`business-api` 527 + `api-gateway` 19，0 失败）；Web **48 文件 / 348** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**88 条 path / 301 个 schema**，0 warning；T98 新增 `/api/v1/ops/system`、`/api/v1/ops/audit`、`/api/v1/ops/audit/{auditId}` 三条 path 与 17 个 schema 组件）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-80`、`ielts-business-api:m0-60`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
+当前基线（2026-12-28 实测，T98 之后）：Java **546** 例通过（`business-api` 527 + `api-gateway` 19，0 失败）；Web **48 文件 / 348** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**88 条 path / 301 个 schema**，0 warning；T98 新增 `/api/v1/ops/system`、`/api/v1/ops/audit`、`/api/v1/ops/audit/{auditId}` 三条 path 与 17 个 schema 组件）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-81`、`ielts-business-api:m0-61`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
 
 规则：**没实际运行的命令，不许写“通过”**。
 

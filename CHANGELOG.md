@@ -10,7 +10,7 @@
 - 运维端「系统与容量」（T98）：`GET /api/v1/ops/system` 一次返回运行时（版本/JVM/堆/线程/负载）、
   上传存储（根目录、文件数、占用、`truncated`、磁盘总量与剩余、按 `AssetKind` 聚合）、
   数据库（版本、Flyway 结构版本、总大小、Hikari 连接池、最大表）、Redis（状态/版本/内存/键数/命中率/客户端）、
-  出站依赖探测（写作 AI `/health`，慢响应记 DEGRADED）与生产表行数；每段独立降级，单段失败不影响整体快照。前端新增 `/ops/system`。
+  出站依赖探测（写作 AI `GET /health/readiness`，慢响应记 DEGRADED）与生产表行数；每段独立降级，单段失败不影响整体快照。前端新增 `/ops/system`。
 - 运维端「审计日志」（T98）：`GET /api/v1/ops/audit`（角色/动作前缀/结果/关键词/时间窗 + 1 基分页 + 成功失败计数）
   与 `GET /api/v1/ops/audit/{auditId}`；非法参数统一 `OPS_INVALID_FILTER`，未知 id `OPS_AUDIT_NOT_FOUND`（新码）。前端新增 `/ops/audit`。
 - 契约：补 `/api/v1/ops/system`、`/api/v1/ops/audit`、`/api/v1/ops/audit/{auditId}` 三条 path 与 17 个 schema 组件，
