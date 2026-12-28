@@ -242,7 +242,7 @@ docker build -t ielts-business-api:m0-60 -f services/java/business-api/Dockerfil
 
 # 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
 #     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
-#     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
+#     把 business-api/target/business-api-0.2.0.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
 #     docker build -t ielts-business-api:m0-60 _local\docker-ctx
 
 # 2. 起库并执行迁移
@@ -625,22 +625,18 @@ main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
 
 ---
 
-### 7. 分支保护（当前受限，已用本地钩子兜底）
+### 7. 分支保护（2026-12-28 起已在服务端生效）
 
-**现状**：仓库是 GitHub Free 的私有仓库，服务端分支保护不可用，API 会返回：
+**现状**：仓库已于 2026-12-28 由 private 转为 **public**，`develop`、`main` 的服务端分支保护已写入并回读确认（此前 Free 私有仓库一律 403：`Upgrade to GitHub Pro or make this repository public to enable this feature.`）。
 
-```text
-Upgrade to GitHub Pro or make this repository public to enable this feature.
-```
-
-所以现在用三层兜底：
+平台侧生效后，仍保留三层兜底：
 
 1. **本地 `pre-push` 钩子**：直接推送 `main` / `develop` 会被拒绝，必须走 PR。
    安装：`.\scripts\dev\setup-git.ps1`（新克隆仓库后执行一次）。
 2. **CI 门禁**：`main` / `develop` / `release/**` / `hotfix/**` 的 push 与 PR 都会跑四段检查。
 3. **流程约束**：PR 模板、`AGENTS.md` 写权限、L1 统一合并。
 
-升级 GitHub Pro（或把仓库改为 public）后，设置 `GITHUB_TOKEN` 执行：
+该配置已于 2026-12-28 按「转 public」这条路径实际执行并回读确认；需要重建时，设置 `GITHUB_TOKEN` 复跑脚本：
 
 ```powershell
 $env:GITHUB_TOKEN = "<有 repo 权限的 token>"
@@ -655,7 +651,7 @@ $env:GITHUB_TOKEN = "<有 repo 权限的 token>"
 | 必须走 PR | ✅ | ✅ |
 | 必需状态检查 | Web / Java / Python / OpenAPI | 同左 |
 | 分支必须最新 | ✅ | ✅ |
-| 线性历史 | ✅ | ✅ |
+| 线性历史 | ❌ 未启用（保留合并提交） | 同左 |
 | 禁止 force push | ✅ | ✅ |
 | 禁止删除 | ✅ | ✅ |
 | 必须解决评论 | ✅ | ✅ |
@@ -683,7 +679,7 @@ $env:GITHUB_TOKEN = "<有 repo 权限的 token>"
 ### 9. 发布前检查清单
 
 - [ ] `develop` 上 CI 全绿，无未解决评论
-- [ ] 版本号已在三处同步
+- [ ] 版本号已同步（`pom.xml`、`pyproject.toml`、`apps/web/package.json`、根 `package.json`、`Chart.yaml`、`contracts/openapi/platform.yaml`、`src/ai_service/__init__.py` 与 `main.py` 的版本常量；另需改两个 Dockerfile 里的 jar 文件名）
 - [ ] 数据库迁移在空库与现有库都验证过
 - [ ] test 环境完成 smoke：注册/登录/核心页面/健康检查
 - [ ] 变更说明包含：新功能、配置变更、迁移、已知问题
@@ -700,14 +696,13 @@ $env:GITHUB_TOKEN = "<有 repo 权限的 token>"
 - 远端 `origin`，`main` / `develop` 推送
 - 默认分支 `develop`
 - GitHub Environments：`test`、`production`（已创建；production 人工审批需 Pro）
-- 标签 `v0.1.0`
+- 标签 `v0.1.0`（2026-12-24）、`v0.2.0`（2026-12-28）
 - 本地 `pre-push` 钩子（`core.hooksPath=.githooks`）
+- 仓库可见性 **public**（2026-12-28），`develop` / `main` 服务端分支保护已落地
 
-受 GitHub Free 限制、暂未完成：
+仍受 GitHub Free 限制、暂未完成：
 
-- 服务端分支保护 / Rulesets（需 GitHub Pro 或公开仓库）
-- 环境审批规则（production 的 Required reviewers 同样需 Pro；环境本身已创建）
-- 升级后执行 `.\scripts\github\apply-branch-protection.ps1` 补齐分支保护；环境审批在
+- 环境审批规则（production 的 Required reviewers 需 Pro；环境本身已创建）。补齐方式是
   Settings → Environments → production 添加 Required reviewers。
 
 待人工确认（涉及账号安全或付费资源）：

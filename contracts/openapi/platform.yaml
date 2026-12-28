@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: IELTS Platform Public API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     IELTS SaaS public API contract exposed through the API Gateway. M0 froze the
     minimal business health endpoint; M1-1 (T01) freezes the authentication and
