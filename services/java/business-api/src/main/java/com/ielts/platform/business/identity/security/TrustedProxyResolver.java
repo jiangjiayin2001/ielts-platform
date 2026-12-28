@@ -6,14 +6,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.net.Inet4Address;
-import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Resolves the real client address without trusting client-controlled forwarding headers.
@@ -27,12 +28,17 @@ import java.util.List;
  *       prepends its own entries to the header cannot change the result.</li>
  *   <li>{@code X-Real-IP} is only read when the peer is a trusted proxy and no usable
  *       {@code X-Forwarded-For} chain is present.</li>
- *   <li>Unparsable values are ignored (never resolved through DNS), and a chain longer than
- *       {@value #MAX_CHAIN_LENGTH} hops keeps only the right-most entries.</li>
+ *   <li>Header values are parsed as IP literals only, with a strict grammar (see {@link #parseIpv4}
+ *       and {@link #parseIpv6}); the parser never touches a name service, so a forged header cannot
+ *       cause DNS traffic. A chain longer than {@value #MAX_CHAIN_LENGTH} hops keeps only the
+ *       right-most entries.</li>
+ *   <li>Configuration is validated at startup. Outside {@code development/dev/local/test} an empty
+ *       CIDR list aborts startup instead of silently degrading every client to one rate-limit
+ *       bucket; in local environments it falls back to loopback with a WARN.</li>
  * </ol>
  *
- * <p>The Spring-managed instance installs itself into {@link ClientAddress} on startup so that rate
- * limiting and audit logging share exactly one resolution result.
+ * <p>The Spring-managed instance installs itself into {@link ClientAddress} so that rate limiting
+ * and audit logging share exactly one resolution result.
  */
 @Component
 public class TrustedProxyResolver implements InitializingBean {
@@ -41,36 +47,54 @@ public class TrustedProxyResolver implements InitializingBean {
     static final String REAL_IP_HEADER = "X-Real-IP";
     static final int MAX_CHAIN_LENGTH = 16;
     private static final int MAX_ADDRESS_LENGTH = 45;
+    private static final List<String> LOOPBACK_CIDRS = List.of("127.0.0.1/32", "::1/128");
+    private static final Set<String> LOCAL_ENVIRONMENTS = Set.of("development", "dev", "local", "test");
     private static final Logger LOG = LoggerFactory.getLogger(TrustedProxyResolver.class);
 
     private final List<Cidr> trusted;
+    private final String environment;
 
     @Autowired
-    public TrustedProxyResolver(TrustedProxyProperties properties) {
-        this(parse(properties.getCidrs()));
+    public TrustedProxyResolver(TrustedProxyProperties properties,
+                                @Value("${app.environment:development}") String environment) {
+        this(parse(properties.getCidrs()), environment);
     }
 
-    private TrustedProxyResolver(List<Cidr> trusted) {
+    TrustedProxyResolver(List<Cidr> trusted, String environment) {
         this.trusted = List.copyOf(trusted);
+        this.environment = environment == null || environment.isBlank()
+                ? "development"
+                : environment.trim().toLowerCase(Locale.ROOT);
     }
 
     /** Resolver that ignores every forwarding header; used as the safe default. */
     public static TrustedProxyResolver denyAll() {
-        return new TrustedProxyResolver(List.of());
+        return new TrustedProxyResolver(List.of(), "local");
     }
 
     /** Builds an independent resolver, for tests that do not want to boot Spring. */
     public static TrustedProxyResolver of(List<String> cidrs) {
-        return new TrustedProxyResolver(parse(cidrs));
+        return new TrustedProxyResolver(parse(cidrs), "local");
     }
 
     @Override
     public void afterPropertiesSet() {
-        if (trusted.isEmpty()) {
-            LOG.warn("app.security.trusted-proxies.cidrs is empty: X-Forwarded-For/X-Real-IP will be "
-                    + "ignored and every request will be rate limited under its socket peer address");
+        if (!trusted.isEmpty()) {
+            ClientAddress.install(this);
+            return;
         }
-        ClientAddress.install(this);
+        if (LOCAL_ENVIRONMENTS.contains(environment)) {
+            LOG.warn("app.security.trusted-proxies.cidrs is empty (app.environment={}): falling back to "
+                    + "loopback-only trust. Behind a proxy set APP_TRUSTED_PROXIES (compose) or "
+                    + "businessApi.trustedProxies (helm), otherwise every client is rate limited under "
+                    + "its socket peer address", environment);
+            ClientAddress.install(new TrustedProxyResolver(parse(LOOPBACK_CIDRS), environment));
+            return;
+        }
+        throw new IllegalStateException("app.security.trusted-proxies.cidrs is empty but app.environment="
+                + environment + ": refusing to start with forwarding headers disabled, otherwise every "
+                + "client would share one IP rate-limit bucket. Set APP_TRUSTED_PROXIES (compose) or "
+                + "businessApi.trustedProxies (helm) to the proxy network, e.g. the api-gateway subnet.");
     }
 
     public String resolve(HttpServletRequest request) {
@@ -114,12 +138,12 @@ public class TrustedProxyResolver implements InitializingBean {
     }
 
     private boolean isTrusted(String address) {
-        InetAddress parsed = toAddress(address);
-        if (parsed == null) {
+        byte[] candidate = literal(address);
+        if (candidate == null) {
             return false;
         }
         for (Cidr cidr : trusted) {
-            if (cidr.contains(parsed)) {
+            if (cidr.contains(candidate)) {
                 return true;
             }
         }
@@ -127,11 +151,17 @@ public class TrustedProxyResolver implements InitializingBean {
     }
 
     /**
-     * Normalizes a single address literal. Returns {@code null} for anything that is not an IP
-     * literal; host names are rejected before any name service lookup so a forged header can never
-     * trigger DNS traffic.
+     * Normalizes a single address literal, or returns {@code null} when the value is not a valid
+     * IPv4/IPv6 literal. Only grammar-based parsing is used here: no host name is ever accepted and
+     * no name service is contacted.
      */
     static String normalize(String raw) {
+        byte[] octets = literal(raw);
+        return octets == null ? null : canonical(octets);
+    }
+
+    /** Parses a bare address literal (brackets and {@code %zone} suffixes tolerated) into octets. */
+    private static byte[] literal(String raw) {
         if (raw == null) {
             return null;
         }
@@ -146,20 +176,136 @@ public class TrustedProxyResolver implements InitializingBean {
         if (zoneIndex >= 0) {
             value = value.substring(0, zoneIndex);
         }
-        if (!value.matches("[0-9a-fA-F:.]+") || (!value.contains(".") && !value.contains(":"))) {
+        if (value.isEmpty()) {
             return null;
         }
-        InetAddress parsed = toAddress(value);
-        return parsed == null ? null : parsed.getHostAddress();
+        return value.indexOf(':') >= 0 ? parseIpv6(value) : parseIpv4(value);
     }
 
-    private static InetAddress toAddress(String value) {
-        try {
-            InetAddress address = InetAddress.getByName(value);
-            if (address instanceof Inet4Address || address instanceof Inet6Address) {
-                return address;
-            }
+    /**
+     * Strict dotted-quad parser: exactly four decimal octets, 0-255, no sign, no whitespace and no
+     * leading zeros (which would be octal to some resolvers). Names such as {@code dead.beef} never
+     * match, so nothing can be resolved through a name service.
+     */
+    private static byte[] parseIpv4(String value) {
+        String[] parts = value.split("\\.", -1);
+        if (parts.length != 4) {
             return null;
+        }
+        byte[] octets = new byte[4];
+        for (int i = 0; i < 4; i++) {
+            String part = parts[i];
+            if (part.isEmpty() || part.length() > 3) {
+                return null;
+            }
+            if (part.length() > 1 && part.charAt(0) == '0') {
+                return null;
+            }
+            int octet = 0;
+            for (int j = 0; j < part.length(); j++) {
+                char c = part.charAt(j);
+                if (c < '0' || c > '9') {
+                    return null;
+                }
+                octet = octet * 10 + (c - '0');
+            }
+            if (octet > 255) {
+                return null;
+            }
+            octets[i] = (byte) octet;
+        }
+        return octets;
+    }
+
+    /**
+     * Strict IPv6 parser: eight 16-bit groups of 1-4 hex digits, at most one {@code ::}
+     * compression, and an optional dotted-quad tail (which counts as two groups). Zone identifiers
+     * are stripped by {@link #literal(String)}.
+     */
+    private static byte[] parseIpv6(String value) {
+        int compression = value.indexOf("::");
+        if (compression >= 0 && value.indexOf("::", compression + 2) >= 0) {
+            return null;
+        }
+        String head = compression >= 0 ? value.substring(0, compression) : value;
+        String tail = compression >= 0 ? value.substring(compression + 2) : "";
+        List<Integer> headGroups = new ArrayList<>(8);
+        if (!parseGroups(head, headGroups, compression < 0)) {
+            return null;
+        }
+        List<Integer> tailGroups = new ArrayList<>(8);
+        if (compression >= 0 && !parseGroups(tail, tailGroups, true)) {
+            return null;
+        }
+        int explicit = headGroups.size() + tailGroups.size();
+        if (compression < 0) {
+            if (explicit != 8) {
+                return null;
+            }
+        } else if (explicit >= 8) {
+            return null;
+        }
+        byte[] octets = new byte[16];
+        int index = 0;
+        for (Integer group : headGroups) {
+            octets[index++] = (byte) (group >> 8);
+            octets[index++] = (byte) (group & 0xFF);
+        }
+        if (compression >= 0) {
+            for (int i = explicit; i < 8; i++) {
+                octets[index++] = 0;
+                octets[index++] = 0;
+            }
+        }
+        for (Integer group : tailGroups) {
+            octets[index++] = (byte) (group >> 8);
+            octets[index++] = (byte) (group & 0xFF);
+        }
+        return octets;
+    }
+
+    private static boolean parseGroups(String chunk, List<Integer> groups, boolean allowIpv4Tail) {
+        if (chunk.isEmpty()) {
+            return true;
+        }
+        String[] parts = chunk.split(":", -1);
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            if (part.isEmpty()) {
+                return false;
+            }
+            if (part.indexOf('.') >= 0) {
+                if (!allowIpv4Tail || i != parts.length - 1) {
+                    return false;
+                }
+                byte[] ipv4 = parseIpv4(part);
+                if (ipv4 == null) {
+                    return false;
+                }
+                groups.add(((ipv4[0] & 0xFF) << 8) | (ipv4[1] & 0xFF));
+                groups.add(((ipv4[2] & 0xFF) << 8) | (ipv4[3] & 0xFF));
+                continue;
+            }
+            if (part.length() > 4) {
+                return false;
+            }
+            int group = 0;
+            for (int j = 0; j < part.length(); j++) {
+                int digit = Character.digit(part.charAt(j), 16);
+                if (digit < 0) {
+                    return false;
+                }
+                group = group * 16 + digit;
+            }
+            groups.add(group);
+        }
+        return true;
+    }
+
+    /** Formats octets back to the canonical textual form without any name service lookup. */
+    private static String canonical(byte[] octets) {
+        try {
+            return InetAddress.getByAddress(octets).getHostAddress();
         } catch (UnknownHostException ex) {
             return null;
         }
@@ -177,12 +323,11 @@ public class TrustedProxyResolver implements InitializingBean {
             String spec = raw.trim();
             int slash = spec.indexOf('/');
             String addressPart = slash >= 0 ? spec.substring(0, slash) : spec;
-            String normalized = normalize(addressPart);
-            if (normalized == null) {
+            byte[] network = literal(addressPart);
+            if (network == null) {
                 throw new IllegalStateException("app.security.trusted-proxies contains an invalid CIDR: " + raw);
             }
-            InetAddress address = toAddress(normalized);
-            int maxBits = address.getAddress().length * 8;
+            int maxBits = network.length * 8;
             int prefixBits = maxBits;
             if (slash >= 0) {
                 try {
@@ -195,15 +340,14 @@ public class TrustedProxyResolver implements InitializingBean {
             if (prefixBits < 0 || prefixBits > maxBits) {
                 throw new IllegalStateException("app.security.trusted-proxies prefix out of range: " + raw);
             }
-            parsed.add(new Cidr(address.getAddress(), prefixBits));
+            parsed.add(new Cidr(network, prefixBits));
         }
         return parsed;
     }
 
     private record Cidr(byte[] network, int prefixBits) {
 
-        boolean contains(InetAddress address) {
-            byte[] candidate = address.getAddress();
+        boolean contains(byte[] candidate) {
             if (candidate.length != network.length) {
                 return false;
             }

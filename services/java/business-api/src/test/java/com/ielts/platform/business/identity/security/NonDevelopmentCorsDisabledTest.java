@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @SpringBootTest(properties = {
         "app.environment=production",
+        // T100：非本地环境缺失可信代理配置会直接启动失败，这里按真实部署补齐。
+        "app.security.trusted-proxies.cidrs=172.19.0.0/16",
         "app.security.jwt.secret=prod-only-hs256-secret-for-cors-negative-test-0123456789",
         "spring.datasource.password=test-only-password",
         "spring.data.redis.password=test-only-password",

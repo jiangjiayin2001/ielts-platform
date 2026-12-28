@@ -84,10 +84,11 @@ app:
       lock-duration-minutes: 15
     trusted-proxies:
       # 只有对端地址命中这些 CIDR 时才解析 X-Forwarded-For / X-Real-IP，否则一律使用 socket 对端地址。
-      # 默认只信任回环（本地直连与 MockMvc）；compose 由 APP_TRUSTED_PROXIES 注入 gateway 所在网段，
-      # Helm 由 businessApi.trustedProxies 注入集群 Pod 网段。留空 = 不信任任何代理（安全，但
-      # 所有用户会共用同一个限流桶，因此非本地环境必须显式配置）。
-      cidrs: ${APP_TRUSTED_PROXIES:127.0.0.1/32,::1/128}
+      # 这里不放默认网段，缺省为空，按 app.environment 决定行为：
+      #   development / dev / local / test -> 退化为「只信任回环」并打 WARN（本地直连与 MockMvc）；
+      #   其他环境（production / staging / 任意自定义值）-> 直接启动失败，绝不静默共用同一个限流桶。
+      # compose 由 APP_TRUSTED_PROXIES 注入 api-gateway 所在网段，Helm 由 businessApi.trustedProxies 注入 Pod 网段。
+      cidrs: ${APP_TRUSTED_PROXIES:}
   admin:
     page-size:
       default: 20
