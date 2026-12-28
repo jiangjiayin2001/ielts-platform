@@ -19,7 +19,7 @@ WORKDIR /app
 
 COPY --from=build --chown=app:app /workspace/business-api/target/business-api-0.1.0-SNAPSHOT.jar /app/app.jar
 
-ARG VERSION=m0-8
+ARG VERSION=m0-9
 LABEL org.opencontainers.image.version=$VERSION
 USER app
 EXPOSE 8081

@@ -1,0 +1,22 @@
+-- V38__drop_legacy_vocab_progress.sql
+-- Purpose: 退役第一代「stage 0-5 + next_review_at」词汇 SRS（T79 / ADR 0008 步骤 3）。
+--
+-- 为什么可以删表：
+--   * vocab_progress 只被三个旧接口读写（GET /vocabulary/today、POST /vocabulary/{wordId}/review、
+--     GET /vocabulary/progress）。这三个接口的契约、控制器、服务、mapper 与 domain 类已在
+--     T79 步骤 2 全部删除，代码里不再有任何读写入口。
+--   * 真正的学习流自 V33 起走 vocab_reviews（FSRS 状态机：state / stability / difficulty / due_at）
+--     + vocab_answer_logs（答题流水），与 vocab_progress 无外键关系。
+--   * 执行前实测 SELECT COUNT(*) FROM vocab_progress = 0（2026-12-27，全量备份
+--     ielts_platform_pre_v38_20261227.sql 已落盘并校验），删表不丢任何学员数据。
+--
+-- 保留的痕迹：本文件 + docs/adr/0008-retire-legacy-vocab-srs.md 是仓库内仅剩的 vocab_progress 引用，
+-- 供后来者追查历史（ADR 0008 §4 验收条款）。
+--
+-- Rollback strategy:
+--   表结构可从 V1 起的迁移脚本重建（CREATE TABLE vocab_progress ...），但数据不可恢复；
+--   需要恢复时改用 pre_v38 全量备份还原：见 docs/project-management/backups.md。
+--
+-- Append-only: V1-V37 are not modified.
+
+DROP TABLE IF EXISTS vocab_progress;

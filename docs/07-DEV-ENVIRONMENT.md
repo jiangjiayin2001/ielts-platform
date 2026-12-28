@@ -1,10 +1,13 @@
 # 07 — 本地开发与工程环境
 
+> 状态：有效
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 当前仓库结构
 
 ```text
 ielts-platform/
-├── CODEX.md
 ├── README.md
 ├── docs/
 ├── apps/
@@ -30,12 +33,29 @@ ielts-platform/
 ├── .env.example
 ├── package.json
 ├── pnpm-workspace.yaml
-└── pnpm-lock.yaml
+├── pnpm-lock.yaml
+├── data/                            # 运行时数据（.gitignore）：vocab-audio/{uk,us} 发音 mp3
+├── tools/                           # 一次性数据工具：vocab-audio 抓音频/音标、vocab-illustrations 生成词库插图
+├── infra/                           # helm / kind / mysql / redis
+└── _local/                          # 本机工作区（.gitignore）：db-backups、docker-ctx、ui-verify
 ```
 
-Codex 必须先检查已有仓库结构；如果已有项目，不得强制重建或覆盖。
+本仓库已有完整工程结构；任何 agent 接入时先读现状，不得重建、覆盖或"整理"掉既有实现。
 
 当前本地全项目检查脚本位于 `scripts/ci-check.mjs`。仓库目前没有 `infra/scripts/`；未来基础设施阶段如增加 Windows 专用脚本，再统一放入 `infra/scripts/` 并使用 PowerShell。CI 直接调用各项目的构建和测试命令。
+
+### 1.1 不在 Git 里的数据资产（换机器必须重建）
+
+| 目录 | 内容 | 体积 | 重建方式 |
+|---|---|---|---|
+| `data/vocab-audio/uk` | 词库英音 mp3（`/audio/uk/<slug>.mp3`） | 379 MB / 14929 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent uk` |
+| `data/vocab-audio/us` | 词库美音 mp3（`/audio/us/<slug>.mp3`） | 63 MB / 5054 文件 | `python tools\vocab-audio\fetch_audio_accent.py --accent us` |
+| `secrets/` | MySQL root 密码、JWT 密钥 | 小 | 按 §10 重新生成 |
+| `_local/` | 本机工作区：`db-backups`（mysqldump）、`docker-ctx`（离线打包上下文）、`ui-verify`（截图脚本与 shots） | 数百 MB | 按需重建，不属于代码 |
+
+`compose.yaml` 把 `./data/vocab-audio` 只读挂到 web 容器的 `/usr/share/nginx/html/audio`；这些目录缺失时页面音频全部 404（不影响启动，也不影响测试）。音标与音频怎么回填见 `tools/vocab-audio/README.md`。
+
+词库插图走另一条路：SVG 很小（226 个文件合计约 0.4 MB），**直接入库**到 `apps/web/public/illustrations/`，随 web 镜像发布在 `/illustrations/<码位>.svg`，所以新克隆的仓库不需要额外下载。版权与来源见该目录的 `ATTRIBUTION.md`（Twemoji，CC-BY 4.0）。重新生成：`python tools\vocab-illustrations\fetch_illustrations.py --words <词表tsv>`，映射表在 `tools/vocab-illustrations/emoji_map.json`。
 
 ## 2. 当前实施状态
 
@@ -79,7 +99,7 @@ M0-4.4 已完成：
 | Vue | 3.5.47 |
 | Vite | 8.4.1 |
 | TypeScript | 6.0.3 |
-| FastAPI | 0.165.1 |
+| FastAPI | 0.168.3 |
 
 建议开发机安装：
 
@@ -209,6 +229,32 @@ Business API 的默认配置依赖 Compose 服务名 `mysql` 和容器内 `/run/
 4. Web healthy。
 5. AI Service 独立 healthy。
 
+### 5.1 新增迁移后必须重建镜像（血泪教训）
+
+`compose.yaml` 里 `db-migrate` 与 `business-api` 都使用**预构建镜像** `ielts-business-api:m0-60`，镜像内已打包 `db/migration/*.sql`。
+**只改仓库里的 SQL、不重建镜像，`db-migrate` 跑的还是旧 jar 里的旧迁移**——看起来"迁移已执行"，实际新版本根本没进库。
+
+新增/修改迁移后的正确流程：
+
+```powershell
+# 1. 重建镜像（构建上下文是 services/java，不是 business-api 子目录）
+docker build -t ielts-business-api:m0-60 -f services/java/business-api/Dockerfile services/java
+
+# 1b. 无法联网拉 Maven 依赖时（离线机），改走「本地先打包 + 只拷贝 jar」的临时上下文：
+#     $env:JAVA_HOME='D:\JAVAJDK21'; cd services/java; .\mvnw.cmd -o -B -pl business-api -am -DskipTests package
+#     把 business-api/target/business-api-0.1.0-SNAPSHOT.jar 复制到 `_local\docker-ctx\`（该目录已有只 COPY jar 的 Dockerfile）
+#     docker build -t ielts-business-api:m0-60 _local\docker-ctx
+
+# 2. 起库并执行迁移
+docker compose up -d mysql
+docker compose run --rm db-migrate
+
+# 3. 核对：版本号、success、表清单
+docker compose exec -T mysql mysql -u root -p"$(Get-Content secrets/mysql_root_password)" -e "USE ielts_platform; SELECT version,success FROM flyway_schema_history; SHOW TABLES;"
+```
+
+判定通过：`flyway_schema_history` 中新版本 `success=1`，且日志出现 `Successfully applied N migration ... now at version vXX`。
+
 ## 6. 健康检查
 
 仅 Web 发布宿主机端口。Business API、Gateway、MySQL 和 AI Service 的健康检查应从容器内部执行：
@@ -225,6 +271,51 @@ docker compose exec -T ai-service python -c "import urllib.request; print(urllib
 ```
 
 Business API readiness 包含数据库 `SELECT 1`。MySQL 不可用时 Business API liveness 应为 UP，readiness 应为 DOWN。
+
+## 6.1 演示与端到端冒烟
+
+一键起全栈（镜像 tag 与 `compose.yaml` 一致，当前 business-api `m0-59`（web `m0-80` / gateway `m0-9` / ai `m0-11`））：
+
+```powershell
+docker compose up -d --wait
+docker compose ps                 # 四个应用 + mysql + redis 全部 healthy
+```
+
+创建管理员（注册 + 提权，幂等；管理员账号不写进迁移种子数据）：
+
+```powershell
+pwsh scripts/dev/create-admin.ps1 -Email admin@ielts.local -Password 'AdminDemo!2026'
+```
+
+跑端到端冒烟（14 项：入口、登录、列表、详情、越权 403、停用、幂等、过期守卫 409、
+同目标 400、CSV 导出、匿名 401）：
+
+```powershell
+pwsh scripts/e2e/smoke.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+```
+
+冒烟会注册一个 `e2e+<随机>@example.com` 的临时学员用于 403 校验，不改其他数据；
+清理时按该前缀删即可。浏览器入口固定为 `http://localhost:5173`。
+
+写作批改链路验收（12 项：提交 → 轮询 → 报告结构 → 同文幂等 → `model_id` 引擎口径）：
+
+```powershell
+pwsh scripts/e2e/writing-review.ps1 -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass'
+```
+
+该脚本每次用唯一正文避开同文去重，结束会按 `reviewId` 精确删除自己产生的记录（`-KeepData` 可保留，`-SkipDbCheck` 可跳过 `model_id` 校验）。
+
+词汇链路验收（脚本参数是强制项，少传会直接报「缺少 Mandatory 参数」）：
+
+```powershell
+# 生词本解析字段 9 项（只读，可反复跑；需要学员 + 管理员两个账号，管理员用来验 403）
+pwsh scripts/e2e/vocabulary-notebook.ps1 `
+  -StudentEmail ui.check.1225@example.com -StudentPassword 'UiCheck!2026Pass' `
+  -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+
+# 词书/计划/自建词书 70 项（会自建 e2e 词书，结束时清理自己建的数据）
+pwsh scripts/e2e/vocabulary-books.ps1 -AdminEmail admin@ielts.local -AdminPassword 'AdminDemo!2026'
+```
 
 Web 代理链路：
 
@@ -351,3 +442,277 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\db\backup-mysq
 - 脚本不输出数据库密码；密码在 MySQL 容器内从 Secret 文件读取。
 
 本次阶段只验证备份生成与完整性校验，不执行数据库恢复。恢复脚本 `scripts/db/restore-mysql.ps1` 会创建隔离测试数据库，必须在用户明确授权后单独执行。
+
+---
+
+<!-- 以下两节由 10-TESTING-QUALITY.md 与 13-BRANCHING-AND-ENVIRONMENTS.md 于 2026-12-24 合并进来，原文件已删除。 -->
+
+## 10 — 测试策略与质量门禁
+
+### 1. 测试层级
+
+- Unit：领域规则、状态机、校验、计算逻辑
+- Integration：数据库、Redis、MQ、OSS 适配器
+- API：鉴权、角色边界、错误结构、分页和幂等
+- E2E：关键用户旅程
+- Contract：前后端 OpenAPI 契约
+- Security：越权、IDOR、注入、上传和限流
+- Performance：核心 API、AI 任务吞吐、队列积压
+- Resilience：MQ 中断、模型超时、Pod 重启、数据库短暂不可用
+
+### 2. 必须覆盖的关键测试
+
+- 未登录用户访问受保护 API 被拒绝。
+- 学员 A 不能读取或修改学员 B 的数据（IDOR）。
+- 学员访问 `/api/v1/admin/**` 一律 403；非本人令牌不得操作他人资源。
+- 同一 Idempotency-Key 重复提交不会重复创建任务或扣费。
+- Outbox 事件在发布失败后可重新投递。
+- MQ 重复投递不会重复生成报告。
+- AI Provider 超时后任务按策略重试。
+- 超过最大重试次数进入 FAILED/死信处理。
+- 文件下载必须经过授权。
+- AI 输出格式错误时不会被当成成功报告保存。
+
+### 3. CI 质量门禁
+
+每次 PR：
+1. 格式与 lint
+2. 单元测试
+3. 集成测试（可用时）
+4. 构建
+5. 依赖和镜像安全扫描
+6. OpenAPI/契约检查
+7. 迁移检查
+
+失败必须阻止合并，例外需明确审批并记录。
+
+### 4. Definition of Done
+
+- 功能符合需求和权限规则；
+- 有必要的单元/集成/API 测试；
+- API 文档和配置说明同步；
+- 数据库迁移可执行；
+- 日志、错误码和 traceId 完整；
+- 不包含密钥和敏感数据；
+- 本地运行步骤可复现；
+- 代码格式、lint、测试和构建通过；
+- 已记录已知限制和后续事项。
+
+---
+
+## 13 — 分支模型、环境与发布规范
+
+> 目标：单人 + 多 agent 也能按企业标准交付：谁能改哪个分支、代码怎么从开发走到生产、每个环境用什么数据，都有明确规则。
+> 相关：`AGENTS.md`（协作流程与写权限、质量门禁的唯一权威；原 `10-TESTING-QUALITY.md` 与 `12-MULTI-AGENT-WORKFLOW.md` 已于 2026-12-24 合并进 `AGENTS.md` 与本文，原文件已删）。
+
+---
+
+### 1. 三个环境（运行时目标，不是分支）
+
+| 环境 | 名称 | 用途 | 数据 | 部署来源 | 访问方式 |
+|---|---|---|---|---|---|
+| 本地开发 | `development` | 日常编码、单元测试 | 本地 Docker Volume，可随时重建 | 开发者本机 `docker compose up` | `http://localhost:5173` |
+| 测试 / 预发 | `test`（staging） | 集成验证、验收、演示 | 独立 MySQL/Redis，**禁止使用生产数据** | `release/*` 分支或手动触发 | 内网域名 / 临时公网（待配置） |
+| 生产 | `production` | 真实用户 | 生产 RDS/Redis，最小权限账号 | `main` 上的 `vX.Y.Z` 标签，人工审批（审批规则需 GitHub Pro） | 正式域名 + TLS |
+
+关键认知：
+
+- **环境不是分支。** 分支是代码线，环境是部署目标。`develop` 不等于“测试环境”，`main` 也不等于“生产已上线”。
+- 同一份镜像应当在 test 验证后**原样**晋升到 production，不在生产重新构建。
+- 环境差异只体现在配置与密钥，不体现在代码分支上。
+
+当前阶段只有本地环境是真实可用的；test / production 先在 GitHub Environments 中占位，等云资源（ACK / ACR / RDS）确定后接部署流水线。
+
+---
+
+### 2. 分支模型（Git Flow-lite）
+
+```text
+main        ●────────────●──────────────●──────→  生产，只接受 release / hotfix
+             \          /              /
+release/*     ●──●──●──●              /          验收分支，只修 bug
+               \                     /
+develop     ●───●───●───●───●───●───●────────→  默认分支，集成分支
+             \     /     \     /
+feature/*     ●───●       ●───●                  单个任务，短生命周期
+```
+
+| 分支 | 来源 | 合入目标 | 生命周期 | 规则 |
+|---|---|---|---|---|
+| `main` | — | — | 永久 | 生产代码；禁止直接 push；只接受 `release/*`、`hotfix/*` 的 PR；必须 CI 全绿；线性历史；禁止 force push / 删除 |
+| `develop` | `main` | — | 永久 | **默认分支**；所有 `feature/*` 合入；必须 CI 全绿；禁止直接 push |
+| `feature/<task-id>` | `develop` | `develop` | ≤ 3 天 | 一个任务一条；命名与看板任务 ID 一致，如 `feature/m1-1-t04` |
+| `release/vX.Y.Z` | `develop` | `main` + `develop` | 1–5 天 | 只修 bug、改版本号、补文档；**不合并新功能** |
+| `hotfix/<task-id>` | `main` | `main` + `develop` | ≤ 1 天 | 只修线上问题；合入后打 patch 标签 |
+
+补充规则：
+
+- 分支存活超过 3 天必须拆分或重开，避免长期分叉。
+- 所有合并走 PR，PR 标题格式：`<type>(<scope>): <summary>`，type 取 `feat|fix|docs|refactor|test|chore|ci`。
+- 合并策略：squash merge（保持 `develop` 历史干净），`main` 只接受来自 release/hotfix 的合并提交。
+- 禁止 `git push --force` 到 `main` / `develop`。
+
+---
+
+### 3. 版本与标签
+
+- 语义化版本：`vMAJOR.MINOR.PATCH`，例如 `v0.1.0`、`v0.2.0`、`v0.2.1`。
+- 标签**只在 `main` 上打**，且必须指向通过 CI 的提交。
+- `MAJOR`：不兼容的 API/数据变更；`MINOR`：向后兼容的功能；`PATCH`：向后兼容的修复。
+- 每个标签附 Release Notes（自动生成 + 人工补充“数据库迁移 / 配置变更 / 已知问题”）。
+- 版本号同步位置：`package.json`、`services/java/pom.xml`、`services/ai-service/pyproject.toml`。
+
+---
+
+### 4. 代码如何从开发走到生产
+
+```text
+1. 从 develop 切 feature/<task-id>（worktree 隔离）
+2. 开发 + 自检 + PR 到 develop
+3. CI 四门禁全绿 + 审查通过 → squash 合入 develop
+4. 准备发布：从 develop 切 release/vX.Y.Z，只修 bug、改版本号
+5. 部署 release 分支到 test 环境，跑 smoke / 验收
+6. 验收通过：PR release → main，审批后合并
+7. 在 main 打 vX.Y.Z 标签 → 触发 Release 工作流
+8. 部署该标签到 production，跑生产 smoke
+9. 把 release 分支回合并到 develop（避免修复丢失）
+```
+
+线上紧急问题：
+
+```text
+main → hotfix/<task-id> → 修复 + 测试 → PR 到 main → 打 vX.Y.(Z+1)
+→ 部署 production → 回合并到 develop
+```
+
+---
+
+### 5. 环境配置与密钥
+
+| 配置项 | development | test | production |
+|---|---|---|---|
+| `APP_ENV` | `development` | `test` | `production` |
+| 数据库 | 本地 MySQL 容器 | 独立实例，脱敏数据 | 生产 RDS，最小权限账号 |
+| Redis | 本地容器 | 独立实例 | 生产实例 |
+| 密钥来源 | `secrets/`（不入库） | GitHub Environment secrets | KMS / Secrets Manager |
+| 日志级别 | `INFO` / `DEBUG` 可调 | `INFO` | `INFO`，禁止 `DEBUG` |
+| 错误详情 | 可含 traceId | 可含 traceId | 仅 traceId，绝不返回堆栈 |
+
+规则：
+
+- `.env.example` 是唯一模板，新增配置必须同步更新。
+- 每个环境独立密钥，禁止跨环境复用。
+- 生产数据不得导入测试环境；需要样本时用脱敏或合成数据。
+- 数据库迁移遵循 expand-and-contract：先加字段/表 → 发布兼容代码 → 再清理旧结构。
+
+---
+
+### 6. CI / CD 工作流
+
+| 工作流 | 触发 | 做什么 |
+|---|---|---|
+| `.github/workflows/ci.yml` | PR 到 `main`/`develop`；push 到 `main`/`develop`/`release/**`/`hotfix/**`；可被复用 | Web / Java / Python / OpenAPI 四段检查；同分支新提交自动取消旧运行 |
+| `.github/workflows/release.yml` | push 标签 `v*.*.*` | 先复用 CI，再创建 GitHub Release（自动生成说明） |
+
+门禁即合并条件（与 `AGENTS.md` §6 一致；原 `10-TESTING-QUALITY.md` 已并入）：
+
+- Web：类型检查、ESLint、Prettier、Vitest、生产构建。
+- Java：Maven Wrapper 多模块 `verify`。
+- Python：Ruff、format、mypy、pytest。
+- OpenAPI：Redocly lint。
+
+部署流水线在云资源确定后新增（构建镜像 → 推送 ACR → Helm 升级 ACK）。当前不创建“假部署”工作流，避免绿色假象。
+
+---
+
+### 7. 分支保护（当前受限，已用本地钩子兜底）
+
+**现状**：仓库是 GitHub Free 的私有仓库，服务端分支保护不可用，API 会返回：
+
+```text
+Upgrade to GitHub Pro or make this repository public to enable this feature.
+```
+
+所以现在用三层兜底：
+
+1. **本地 `pre-push` 钩子**：直接推送 `main` / `develop` 会被拒绝，必须走 PR。
+   安装：`.\scripts\dev\setup-git.ps1`（新克隆仓库后执行一次）。
+2. **CI 门禁**：`main` / `develop` / `release/**` / `hotfix/**` 的 push 与 PR 都会跑四段检查。
+3. **流程约束**：PR 模板、`AGENTS.md` 写权限、L1 统一合并。
+
+升级 GitHub Pro（或把仓库改为 public）后，设置 `GITHUB_TOKEN` 执行：
+
+```powershell
+$env:GITHUB_TOKEN = "<有 repo 权限的 token>"
+.\scripts\github\apply-branch-protection.ps1
+```
+
+目标配置：
+
+| 设置 | `main` | `develop` |
+|---|---|---|
+| 禁止直接 push | ✅ | ✅ |
+| 必须走 PR | ✅ | ✅ |
+| 必需状态检查 | Web / Java / Python / OpenAPI | 同左 |
+| 分支必须最新 | ✅ | ✅ |
+| 线性历史 | ✅ | ✅ |
+| 禁止 force push | ✅ | ✅ |
+| 禁止删除 | ✅ | ✅ |
+| 必须解决评论 | ✅ | ✅ |
+| 必需审批数 | 0（单人阶段） | 0（单人阶段） |
+
+说明：单人开发无法给自己审批，所以审批数设为 0，用“必需状态检查 + 线性历史”兜底。团队扩到 2 人以上时改为 1 个审批 + `CODEOWNERS`。
+
+---
+
+### 8. 多 agent 与分支的配合
+
+- 子 agent 只能推 `feature/*` / `hotfix/*`，**永远不能 push `main` / `develop`**。
+- PR 可以由 L1（主控）创建，合并也只有 L1 执行。
+- 每个 agent 一个 worktree，目录名 = 任务 ID，分支名 = `feature/<任务ID>`：
+
+```powershell
+.\scripts\dev\worktree.ps1 -Action new -Task m1-1-t04          # 基于 develop
+.\scripts\dev\worktree.ps1 -Action new -Task fix-login -Kind hotfix  # 基于 main
+```
+
+- 合并前在 worktree 内 rebase 目标分支，再由 L1 跑 `.\scripts\dev\gate.ps1`。
+
+---
+
+### 9. 发布前检查清单
+
+- [ ] `develop` 上 CI 全绿，无未解决评论
+- [ ] 版本号已在三处同步
+- [ ] 数据库迁移在空库与现有库都验证过
+- [ ] test 环境完成 smoke：注册/登录/核心页面/健康检查
+- [ ] 变更说明包含：新功能、配置变更、迁移、已知问题
+- [ ] 回滚方案：上一镜像标签 + 迁移回滚策略
+- [ ] 生产审批人已确认
+- [ ] 发布后 30 分钟内观察错误率、延迟、日志
+
+---
+
+### 10. 首次配置清单（GitHub 侧）
+
+已完成（由主控通过 API 配置）：
+
+- 远端 `origin`，`main` / `develop` 推送
+- 默认分支 `develop`
+- GitHub Environments：`test`、`production`（已创建；production 人工审批需 Pro）
+- 标签 `v0.1.0`
+- 本地 `pre-push` 钩子（`core.hooksPath=.githooks`）
+
+受 GitHub Free 限制、暂未完成：
+
+- 服务端分支保护 / Rulesets（需 GitHub Pro 或公开仓库）
+- 环境审批规则（production 的 Required reviewers 同样需 Pro；环境本身已创建）
+- 升级后执行 `.\scripts\github\apply-branch-protection.ps1` 补齐分支保护；环境审批在
+  Settings → Environments → production 添加 Required reviewers。
+
+待人工确认（涉及账号安全或付费资源）：
+
+- Actions 允许 GitHub 托管的 runner（默认已允许）
+- 开启 Secret Scanning / Dependabot alerts（仓库 Settings → Code security）
+- test / production 的实际部署目标与域名
+- 团队扩展后：把必需审批数改为 1，并启用 `CODEOWNERS`

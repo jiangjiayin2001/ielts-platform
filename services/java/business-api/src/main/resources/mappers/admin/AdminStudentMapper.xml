@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.admin.mapper.AdminStudentMapper">
+
+    <!--
+      T14-2 / ADR 0007: administrator student management. Columns are always enumerated (no
+      wildcard projection), every value is bound as a parameter (no dollar-brace substitution), and
+      the ORDER BY column is chosen from a literal whitelist so request text never reaches SQL.
+    -->
+    <sql id="Student_Columns">
+        u.id, u.email, p.display_name, u.role, u.status, u.created_at, u.last_login_at,
+        p.`timezone`, p.locale
+    </sql>
+
+    <!--
+      Single source of truth for the admin filter: STUDENT role (bound by the caller), optional
+      status and optional keyword over raw email / masked email / display name. The keyword is
+      escaped server-side by LikePattern and matched with ESCAPE '!' so MySQL's sql_mode cannot
+      change its meaning.
+    -->
+    <sql id="Student_Where">
+        WHERE u.role = #{role, jdbcType=VARCHAR}
+        <if test="status != null">
+            AND u.status = #{status, jdbcType=VARCHAR}
+        </if>
+        <if test="pattern != null">
+            AND (
+                LOWER(u.email) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                OR LOWER(p.display_name) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+                OR LOWER(CONCAT(LEFT(u.email, 1), '***@', SUBSTRING_INDEX(u.email, '@', -1)))
+                    LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            )
+        </if>
+    </sql>
+
+    <resultMap id="AdminStudentResultMap"
+               type="com.ielts.platform.business.admin.domain.AdminStudentRecord"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="email" javaType="java.lang.String" jdbcType="VARCHAR" name="email"/>
+            <arg column="display_name" javaType="java.lang.String" jdbcType="VARCHAR" name="displayName"/>
+            <arg column="status" javaType="com.ielts.platform.business.admin.domain.StudentStatus"
+                 jdbcType="VARCHAR" name="status"
+                 typeHandler="com.ielts.platform.business.admin.mapper.StudentStatusTypeHandler"/>
+            <arg column="role" javaType="com.ielts.platform.business.identity.security.UserRole"
+                 jdbcType="VARCHAR" name="role"/>
+            <arg column="timezone" javaType="java.lang.String" jdbcType="VARCHAR" name="timezone"/>
+            <arg column="locale" javaType="java.lang.String" jdbcType="VARCHAR" name="locale"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+            <arg column="last_login_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="lastLoginAt"/>
+            <arg column="active_session_count" javaType="_int" jdbcType="INTEGER"
+                 name="activeSessionCount"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectStudents" resultMap="AdminStudentResultMap">
+        SELECT
+        <include refid="Student_Columns"/>,
+        0 AS active_session_count
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        <include refid="Student_Where"/>
+        ORDER BY
+        <choose>
+            <when test="sortKey == 'LAST_LOGIN_AT'">u.last_login_at</when>
+            <when test="sortKey == 'DISPLAY_NAME'">p.display_name</when>
+            <otherwise>u.created_at</otherwise>
+        </choose>
+        <choose>
+            <when test="descending">DESC</when>
+            <otherwise>ASC</otherwise>
+        </choose>
+        , u.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="countStudents" resultType="long">
+        SELECT COUNT(*) AS total
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        <include refid="Student_Where"/>
+    </select>
+
+    <select id="selectStudentById" resultMap="AdminStudentResultMap">
+        SELECT
+        <include refid="Student_Columns"/>,
+        (SELECT COUNT(DISTINCT rt.family_id)
+           FROM refresh_tokens rt
+          WHERE rt.user_id = u.id
+            AND rt.revoked_at IS NULL
+            AND rt.expires_at &gt; #{now, jdbcType=TIMESTAMP}) AS active_session_count
+        FROM users u
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.id = #{id, jdbcType=CHAR}
+          AND u.role = #{role, jdbcType=VARCHAR}
+    </select>
+
+    <!--
+      ADR 0004 / D19 conditional UPDATE: the expected (stored) status is part of the WHERE clause
+      and the affected row count is returned to the caller. 0 rows means "unknown row, already in
+      the target status, or stale guard" and is disambiguated by the service inside its
+      transaction. Never rewritten as select-then-update.
+    -->
+    <update id="updateStatusIfExpected">
+        UPDATE users
+        SET status = #{targetStatus, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND role = #{role, jdbcType=VARCHAR}
+          AND status = #{expectedStatus, jdbcType=VARCHAR}
+    </update>
+
+    <update id="updateStatusIfDifferent">
+        UPDATE users
+        SET status = #{targetStatus, jdbcType=VARCHAR},
+            updated_at = #{updatedAt, jdbcType=TIMESTAMP}
+        WHERE id = #{id, jdbcType=CHAR}
+          AND role = #{role, jdbcType=VARCHAR}
+          AND status &lt;&gt; #{targetStatus, jdbcType=VARCHAR}
+    </update>
+
+</mapper>

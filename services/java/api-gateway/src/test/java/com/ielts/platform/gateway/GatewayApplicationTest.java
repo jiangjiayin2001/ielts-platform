@@ -1,5 +1,6 @@
 package com.ielts.platform.gateway;
 
+import com.ielts.platform.gateway.config.ApplicationEnvironmentValidator;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +96,12 @@ class GatewayApplicationTest {
     @Test
     void gatewayContextLoads() {
         assertThat(applicationContext).isNotNull();
+    }
+
+    @Test
+    void environmentValidatorIsRegisteredInGatewayContext() {
+        assertThat(applicationContext.getBean(ApplicationEnvironmentValidator.class))
+                .isInstanceOf(ApplicationEnvironmentValidator.class);
     }
 
     @Test

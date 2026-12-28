@@ -1,0 +1,59 @@
+{
+  "title": "自编模拟卷 1 · 写作",
+  "sourceLabel": "自编模拟卷 1（结构等同剑桥真题）",
+  "module": "ACADEMIC",
+  "skill": "WRITING",
+  "durationSeconds": 3600,
+  "level": "B2",
+  "parts": [
+    {
+      "partOrder": 1,
+      "partLabel": "Task 1",
+      "title": "Household waste recycling in four cities",
+      "instructions": "You should spend about 20 minutes on this task. Write at least 150 words.",
+      "passageText": "The table below shows the percentage of household waste recycled in four cities in 2005 and 2020.\n\n| City | 2005 | 2020 |\n|---|---|---|\n| Bergen | 18% | 47% |\n| Kyoto | 25% | 39% |\n| Leeds | 12% | 34% |\n| Porto | 8% | 21% |\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 1,
+          "type": "ESSAY",
+          "content": {
+            "prompt": "The chart below shows the percentage of household waste recycled in four cities in 2005 and 2020. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+            "minWords": 150,
+            "part": "TASK1",
+            "groupKey": "W-task1",
+            "groupTitle": "Writing Task 1",
+            "groupInstructions": "You should spend about 20 minutes on this task. Write at least 150 words.",
+            "imageUrl": "/images/writing-task1-recycling.svg"
+          },
+          "answer": {},
+          "explanation": "参考要点：四座城市回收率都上升；Bergen 增幅最大（+29 个百分点）且 2020 年最高；Porto 起点最低、终点也最低；Leeds 增幅 22 个百分点；Kyoto 起点最高但 2020 年被 Bergen 超过。"
+        }
+      ]
+    },
+    {
+      "partOrder": 2,
+      "partLabel": "Task 2",
+      "title": "Should cities charge for driving in the centre?",
+      "instructions": "You should spend about 40 minutes on this task. Write at least 250 words.",
+      "passageText": "Write about the following topic:\n\nSome people believe that cities should charge drivers a fee to enter the city centre. Others think this unfairly punishes people who have no alternative.\n\nDiscuss both views and give your own opinion.",
+      "audioUrl": null,
+      "questions": [
+        {
+          "number": 2,
+          "type": "ESSAY",
+          "content": {
+            "prompt": "Some people believe that cities should charge drivers a fee to enter the city centre. Others think this unfairly punishes people who have no alternative. Discuss both views and give your own opinion. Write at least 250 words.",
+            "minWords": 250,
+            "part": "TASK2",
+            "groupKey": "W-task2",
+            "groupTitle": "Writing Task 2",
+            "groupInstructions": "You should spend about 40 minutes on this task. Write at least 250 words."
+          },
+          "answer": {},
+          "explanation": "参考结构：引言（争议）→ 支持方（拥堵、空气、收入用于公交）→ 反对方（低收入通勤者、郊区无公交、小商户）→ 自己的立场（收费 + 豁免/公交配套）→ 结论。"
+        }
+      ]
+    }
+  ]
+}

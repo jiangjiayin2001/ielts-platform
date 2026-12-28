@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ielts.platform.business.admin.practice.mapper.AdminPaperMapper">
+
+    <!--
+      Administrator exam-paper management (T30 / ADR 0007): columns are always enumerated, every
+      value is bound as a parameter (no ${}), list queries are bounded by LIMIT/OFFSET and all
+      ordering is fixed in SQL.
+    -->
+
+    <sql id="PaperColumns">
+        p.id, p.title, p.module, p.license_status, p.description, p.source_label, p.created_at
+    </sql>
+
+    <sql id="PartColumns">
+        qs.id, qs.paper_id, qs.skill, qs.part_order, qs.part_label, qs.title, qs.level,
+        qs.instructions, qs.passage_text, qs.audio_url, qs.duration_seconds
+    </sql>
+
+    <sql id="QuestionColumns">
+        q.id, q.question_set_id, q.number, q.seq, q.type,
+        CAST(q.content_json AS CHAR) AS content_json,
+        CAST(q.answer_json AS CHAR) AS answer_json,
+        CAST(q.explanation_json AS CHAR) AS explanation_json
+    </sql>
+
+    <resultMap id="PaperResultMap"
+               type="com.ielts.platform.business.practice.domain.ExamPaperRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="title" javaType="java.lang.String" jdbcType="VARCHAR" name="title"/>
+            <arg column="module" javaType="com.ielts.platform.business.practice.domain.ExamModule"
+                 jdbcType="VARCHAR" name="module"/>
+            <arg column="license_status"
+                 javaType="com.ielts.platform.business.practice.domain.PaperLicenseStatus"
+                 jdbcType="VARCHAR" name="licenseStatus"/>
+            <arg column="description" javaType="java.lang.String" jdbcType="VARCHAR" name="description"/>
+            <arg column="source_label" javaType="java.lang.String" jdbcType="VARCHAR" name="sourceLabel"/>
+            <arg column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP" name="createdAt"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PaperSkillSummaryResultMap"
+               type="com.ielts.platform.business.practice.domain.PaperSkillSummaryRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="skill" javaType="com.ielts.platform.business.practice.domain.PracticeSkill"
+                 jdbcType="VARCHAR" name="skill"/>
+            <arg column="question_count" javaType="_int" jdbcType="INTEGER" name="questionCount"/>
+            <arg column="part_count" javaType="_int" jdbcType="INTEGER" name="partCount"/>
+            <arg column="duration_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="durationSeconds"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PaperPartResultMap"
+               type="com.ielts.platform.business.practice.domain.PaperPartRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="paper_id" javaType="java.util.UUID" jdbcType="CHAR" name="paperId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="skill" javaType="com.ielts.platform.business.practice.domain.PracticeSkill"
+                 jdbcType="VARCHAR" name="skill"/>
+            <arg column="part_order" javaType="java.lang.Integer" jdbcType="INTEGER" name="partOrder"/>
+            <arg column="part_label" javaType="java.lang.String" jdbcType="VARCHAR" name="partLabel"/>
+            <arg column="title" javaType="java.lang.String" jdbcType="VARCHAR" name="title"/>
+            <arg column="level" javaType="java.lang.String" jdbcType="VARCHAR" name="level"/>
+            <arg column="instructions" javaType="java.lang.String" jdbcType="VARCHAR" name="instructions"/>
+            <arg column="passage_text" javaType="java.lang.String" jdbcType="VARCHAR" name="passageText"/>
+            <arg column="audio_url" javaType="java.lang.String" jdbcType="VARCHAR" name="audioUrl"/>
+            <arg column="duration_seconds" javaType="java.lang.Integer" jdbcType="INTEGER" name="durationSeconds"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PaperQuestionResultMap"
+               type="com.ielts.platform.business.practice.domain.PaperQuestionRow"
+               autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" jdbcType="CHAR" name="id"
+                   typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="question_set_id" javaType="java.util.UUID" jdbcType="CHAR" name="questionSetId"
+                 typeHandler="com.ielts.platform.business.persistence.UuidTypeHandler"/>
+            <arg column="number" javaType="java.lang.Integer" jdbcType="INTEGER" name="number"/>
+            <arg column="seq" javaType="_int" jdbcType="INTEGER" name="seq"/>
+            <arg column="type" javaType="com.ielts.platform.business.practice.domain.QuestionType"
+                 jdbcType="VARCHAR" name="type"/>
+            <arg column="content_json" javaType="java.lang.String" jdbcType="VARCHAR" name="contentJson"/>
+            <arg column="answer_json" javaType="java.lang.String" jdbcType="VARCHAR" name="answerJson"/>
+            <arg column="explanation_json" javaType="java.lang.String" jdbcType="VARCHAR" name="explanationJson"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="PaperFilters">
+        <where>
+            <if test="module != null">
+                AND p.module = #{module, jdbcType=VARCHAR}
+            </if>
+            <if test="pattern != null">
+                AND LOWER(p.title) LIKE LOWER(#{pattern, jdbcType=VARCHAR}) ESCAPE '!'
+            </if>
+            <if test="sourcePattern != null">
+                AND LOWER(p.source_label) LIKE LOWER(#{sourcePattern, jdbcType=VARCHAR}) ESCAPE '!'
+            </if>
+            <if test="skill != null">
+                AND EXISTS (
+                    SELECT 1 FROM question_sets qs
+                    WHERE qs.paper_id = p.id AND qs.skill = #{skill, jdbcType=VARCHAR}
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectPapers" resultMap="PaperResultMap">
+        SELECT
+        <include refid="PaperColumns"/>
+        FROM exam_papers p
+        <include refid="PaperFilters"/>
+        ORDER BY p.created_at DESC, p.id ASC
+        LIMIT #{limit, jdbcType=INTEGER} OFFSET #{offset, jdbcType=BIGINT}
+    </select>
+
+    <select id="countPapers" resultType="long">
+        SELECT COUNT(*)
+        FROM exam_papers p
+        <include refid="PaperFilters"/>
+    </select>
+
+    <select id="selectPaper" resultMap="PaperResultMap">
+        SELECT
+        <include refid="PaperColumns"/>
+        FROM exam_papers p
+        WHERE p.id = #{id, jdbcType=CHAR}
+    </select>
+
+    <select id="selectSkillSummaries" resultMap="PaperSkillSummaryResultMap">
+        SELECT qs.paper_id,
+               qs.skill,
+               COUNT(q.id) AS question_count,
+               COUNT(DISTINCT qs.id) AS part_count,
+               MAX(qs.duration_seconds) AS duration_seconds
+        FROM question_sets qs
+        LEFT JOIN questions q ON q.question_set_id = qs.id
+        WHERE qs.paper_id IN
+        <foreach collection="paperIds" item="paperId" open="(" separator="," close=")">
+            #{paperId, jdbcType=CHAR}
+        </foreach>
+        GROUP BY qs.paper_id, qs.skill
+        ORDER BY qs.paper_id ASC, qs.skill ASC
+    </select>
+
+    <insert id="insertPaper">
+        INSERT INTO exam_papers
+            (id, title, module, license_status, description, source_label, created_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{title, jdbcType=VARCHAR},
+             #{module, jdbcType=VARCHAR},
+             #{licenseStatus, jdbcType=VARCHAR},
+             #{description, jdbcType=VARCHAR},
+             #{sourceLabel, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updatePaper">
+        UPDATE exam_papers
+        SET title = #{title, jdbcType=VARCHAR},
+            module = #{module, jdbcType=VARCHAR},
+            license_status = #{licenseStatus, jdbcType=VARCHAR},
+            description = #{description, jdbcType=VARCHAR},
+            source_label = #{sourceLabel, jdbcType=VARCHAR}
+        WHERE id = #{id, jdbcType=CHAR}
+    </update>
+
+    <select id="countSessionsByPaperId" resultType="int">
+        SELECT COUNT(*)
+        FROM practice_sessions s
+        WHERE s.paper_id = #{paperId, jdbcType=CHAR}
+    </select>
+
+    <delete id="deletePaper">
+        DELETE FROM exam_papers
+        WHERE id = #{paperId, jdbcType=CHAR}
+    </delete>
+
+    <select id="selectParts" resultMap="PaperPartResultMap">
+        SELECT
+        <include refid="PartColumns"/>
+        FROM question_sets qs
+        WHERE qs.paper_id = #{paperId, jdbcType=CHAR}
+        ORDER BY qs.skill ASC, qs.part_order ASC, qs.id ASC
+    </select>
+
+    <select id="selectQuestions" resultMap="PaperQuestionResultMap">
+        SELECT
+        <include refid="QuestionColumns"/>
+        FROM question_sets qs
+        JOIN questions q ON q.question_set_id = qs.id
+        WHERE qs.paper_id = #{paperId, jdbcType=CHAR}
+        ORDER BY qs.skill ASC, qs.part_order ASC, qs.id ASC,
+                 COALESCE(q.number, q.seq) ASC, q.seq ASC
+    </select>
+
+    <select id="selectExistingQuestionNumbers" resultType="java.lang.Integer">
+        SELECT q.number
+        FROM question_sets qs
+        JOIN questions q ON q.question_set_id = qs.id
+        WHERE qs.paper_id = #{paperId, jdbcType=CHAR}
+          AND qs.skill = #{skill, jdbcType=VARCHAR}
+          AND q.number IS NOT NULL
+    </select>
+
+    <select id="countPartsByOrder" resultType="int">
+        SELECT COUNT(*)
+        FROM question_sets qs
+        WHERE qs.paper_id = #{paperId, jdbcType=CHAR}
+          AND qs.skill = #{skill, jdbcType=VARCHAR}
+          AND qs.part_order = #{partOrder, jdbcType=INTEGER}
+    </select>
+
+    <insert id="insertPart">
+        INSERT INTO question_sets
+            (id, paper_id, part_order, part_label, title, skill, level, audio_url,
+             instructions, passage_text, duration_seconds, content_version, license_status, created_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{paperId, jdbcType=CHAR},
+             #{partOrder, jdbcType=INTEGER},
+             #{partLabel, jdbcType=VARCHAR},
+             #{title, jdbcType=VARCHAR},
+             #{skill, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{audioUrl, jdbcType=VARCHAR},
+             #{instructions, jdbcType=VARCHAR},
+             #{passageText, jdbcType=VARCHAR},
+             #{durationSeconds, jdbcType=INTEGER},
+             #{contentVersion, jdbcType=INTEGER},
+             #{licenseStatus, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <insert id="insertQuestion">
+        INSERT INTO questions
+            (id, question_set_id, number, seq, type, content_json, answer_json,
+             explanation_json, created_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{questionSetId, jdbcType=CHAR},
+             #{number, jdbcType=INTEGER},
+             #{seq, jdbcType=INTEGER},
+             #{type, jdbcType=VARCHAR},
+             #{contentJson, jdbcType=VARCHAR},
+             #{answerJson, jdbcType=VARCHAR},
+             #{explanationJson, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <update id="updatePartQuestion">
+        UPDATE questions
+        SET number = #{number, jdbcType=INTEGER},
+            seq = #{seq, jdbcType=INTEGER},
+            type = #{type, jdbcType=VARCHAR},
+            content_json = #{contentJson, jdbcType=VARCHAR},
+            answer_json = #{answerJson, jdbcType=VARCHAR},
+            explanation_json = #{explanationJson, jdbcType=VARCHAR}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </update>
+
+    <delete id="deletePartQuestion">
+        DELETE FROM questions
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </delete>
+
+    <update id="updatePartQuestionPosition">
+        UPDATE questions
+        SET number = #{number, jdbcType=INTEGER},
+            seq = #{seq, jdbcType=INTEGER}
+        WHERE question_set_id = #{questionSetId, jdbcType=CHAR}
+          AND id = #{questionId, jdbcType=CHAR}
+    </update>
+
+    <select id="selectBankQuestions" resultMap="PaperQuestionResultMap">
+        SELECT
+        <include refid="QuestionColumns"/>
+        FROM questions q
+        WHERE q.id IN
+        <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+            #{questionId, jdbcType=CHAR}
+        </foreach>
+    </select>
+
+    <insert id="insertStandaloneQuestionSet">
+        INSERT INTO question_sets
+            (id, title, skill, level, audio_url, instructions, passage_text, duration_seconds,
+             scene, source_label, content_version, license_status, created_at, updated_at)
+        VALUES
+            (#{id, jdbcType=CHAR},
+             #{title, jdbcType=VARCHAR},
+             #{skill, jdbcType=VARCHAR},
+             #{level, jdbcType=VARCHAR},
+             #{audioUrl, jdbcType=VARCHAR},
+             #{instructions, jdbcType=VARCHAR},
+             #{passageText, jdbcType=VARCHAR},
+             #{durationSeconds, jdbcType=INTEGER},
+             #{scene, jdbcType=VARCHAR},
+             #{sourceLabel, jdbcType=VARCHAR},
+             #{contentVersion, jdbcType=INTEGER},
+             #{licenseStatus, jdbcType=VARCHAR},
+             #{createdAt, jdbcType=TIMESTAMP},
+             #{updatedAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <delete id="deletePart">
+        DELETE FROM question_sets
+        WHERE id = #{partId, jdbcType=CHAR}
+          AND paper_id = #{paperId, jdbcType=CHAR}
+    </delete>
+
+    <update id="shiftPartOrdersUp">
+        UPDATE question_sets
+        SET part_order = part_order + #{offset, jdbcType=INTEGER}
+        WHERE paper_id = #{paperId, jdbcType=CHAR}
+          AND skill = #{skill, jdbcType=VARCHAR}
+          AND part_order &gt; #{deletedPartOrder, jdbcType=INTEGER}
+    </update>
+
+    <update id="shiftPartOrdersDown">
+        UPDATE question_sets
+        SET part_order = part_order - (#{offset, jdbcType=INTEGER} + 1)
+        WHERE paper_id = #{paperId, jdbcType=CHAR}
+          AND skill = #{skill, jdbcType=VARCHAR}
+          AND part_order &gt; (#{deletedPartOrder, jdbcType=INTEGER} + #{offset, jdbcType=INTEGER})
+    </update>
+
+</mapper>

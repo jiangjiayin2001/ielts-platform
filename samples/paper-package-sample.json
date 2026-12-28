@@ -1,0 +1,319 @@
+{
+  "formatVersion": 1,
+  "paper": {
+    "title": "自编模拟卷 · T58 示例",
+    "module": "ACADEMIC",
+    "source": "CUSTOM",
+    "sourceRef": "SELF-T58-DEMO",
+    "difficulty": "MEDIUM",
+    "description": "完全自编的三部分小包：听力表格填空、单选与多选、匹配题。"
+  },
+  "parts": [
+    {
+      "skill": "LISTENING",
+      "partOrder": 1,
+      "partLabel": "Part 1",
+      "title": "社区夜校报名咨询",
+      "level": "B1",
+      "instructions": "Questions 1–5. Complete the notes below. Write ONE WORD AND/OR A NUMBER for each answer.",
+      "passageText": null,
+      "audioUrl": "/media/samples/night-school-part1.mp3",
+      "durationSeconds": 600,
+      "questions": [
+        {
+          "number": 1,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Name of course: ____",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p1-booking",
+            "groupTitle": "Night school booking form",
+            "groupInstructions": null,
+            "sharedText": "Night school booking form\nName of course: ____\nStart date: ____\nClassroom number: ____\nCost per term: ____\nContact phone: ____",
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": 1
+          },
+          "answer": { "values": ["Photography"] },
+          "explanation": { "text": "咨询者确认课程名称是 Photography，注意拼写。" }
+        },
+        {
+          "number": 2,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Start date: ____",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p1-booking",
+            "groupTitle": "Night school booking form",
+            "groupInstructions": null,
+            "sharedText": "Night school booking form\nName of course: ____\nStart date: ____\nClassroom number: ____\nCost per term: ____\nContact phone: ____",
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": 1
+          },
+          "answer": { "values": ["12 March"] },
+          "explanation": { "text": "课程从 12 March 开始，月份要写完整。" }
+        },
+        {
+          "number": 3,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Classroom number: ____",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p1-booking",
+            "groupTitle": "Night school booking form",
+            "groupInstructions": null,
+            "sharedText": "Night school booking form\nName of course: ____\nStart date: ____\nClassroom number: ____\nCost per term: ____\nContact phone: ____",
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": 1
+          },
+          "answer": { "values": ["B12"] },
+          "explanation": { "text": "教室在 B12，字母要大写。" }
+        },
+        {
+          "number": 4,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Cost per term: ____",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p1-booking",
+            "groupTitle": "Night school booking form",
+            "groupInstructions": null,
+            "sharedText": "Night school booking form\nName of course: ____\nStart date: ____\nClassroom number: ____\nCost per term: ____\nContact phone: ____",
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": 1
+          },
+          "answer": { "values": ["90"] },
+          "explanation": { "text": "每学期 90 英镑，录音里只报数字。" }
+        },
+        {
+          "number": 5,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Contact phone: ____",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p1-booking",
+            "groupTitle": "Night school booking form",
+            "groupInstructions": null,
+            "sharedText": "Night school booking form\nName of course: ____\nStart date: ____\nClassroom number: ____\nCost per term: ____\nContact phone: ____",
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": 1
+          },
+          "answer": { "values": ["5550134"] },
+          "explanation": { "text": "联系电话是 5550134。" }
+        }
+      ]
+    },
+    {
+      "skill": "LISTENING",
+      "partOrder": 2,
+      "partLabel": "Part 2",
+      "title": "图书馆参观介绍",
+      "level": "B1",
+      "instructions": "Questions 6–9. Choose the correct letter, A, B or C.",
+      "passageText": null,
+      "audioUrl": "/media/samples/library-tour-part2.mp3",
+      "durationSeconds": 600,
+      "questions": [
+        {
+          "number": 6,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "Where is the main entrance of the library?",
+            "options": ["Facing the park", "Beside the bus station", "Opposite the town hall"],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": null,
+            "groupTitle": null,
+            "groupInstructions": null,
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": null
+          },
+          "answer": { "value": "B" },
+          "explanation": { "text": "讲解员说正门紧挨着公交站。" }
+        },
+        {
+          "number": 7,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What must visitors leave at the front desk?",
+            "options": ["Large bags", "Food and drinks", "Mobile phones"],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": null,
+            "groupTitle": null,
+            "groupInstructions": null,
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": null
+          },
+          "answer": { "value": "A" },
+          "explanation": { "text": "大件包必须寄存在前台。" }
+        },
+        {
+          "number": 8,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "When does the reading room close on Fridays?",
+            "options": ["At 5 p.m.", "At 7 p.m.", "At 9 p.m."],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": null,
+            "groupTitle": null,
+            "groupInstructions": null,
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": null
+          },
+          "answer": { "value": "C" },
+          "explanation": { "text": "周五阅览室延长开放到晚上 9 点。" }
+        },
+        {
+          "number": 9,
+          "type": "MULTIPLE_ANSWER",
+          "content": {
+            "prompt": "Which TWO free services are available at the library?",
+            "options": ["Printing", "Wi-Fi", "Language exchange", "Book repair", "Study rooms"],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p2-choose-two",
+            "groupTitle": "Choose TWO",
+            "groupInstructions": "Choose TWO letters, B–E.",
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [],
+            "blankCount": null
+          },
+          "answer": { "values": ["B", "E"] },
+          "explanation": { "text": "Wi-Fi 与自习室都免费开放。" }
+        }
+      ]
+    },
+    {
+      "skill": "READING",
+      "partOrder": 1,
+      "partLabel": "Part 3",
+      "title": "城市社区花园",
+      "level": "B2",
+      "instructions": "Questions 10–12. Match each statement with the correct person, A–D.",
+      "passageText": "A group of neighbours turned an empty car park into a community garden.\n\nA. Mia Chen says the garden gave children a safe place to learn about plants.\nB. Daniel Ortiz argues that the garden only worked because local shops donated tools.\nC. Priya Nair points out that the garden now supplies herbs to a nearby kitchen.\nD. Tom Fisher believes the garden will need a permanent water supply to survive.",
+      "audioUrl": null,
+      "durationSeconds": 1200,
+      "questions": [
+        {
+          "number": 10,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Who mentions help from local businesses?",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p3-people",
+            "groupTitle": "Community garden",
+            "groupInstructions": "Match each statement with the correct person, A–D.",
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [
+              "A. Mia Chen",
+              "B. Daniel Ortiz",
+              "C. Priya Nair",
+              "D. Tom Fisher"
+            ],
+            "blankCount": null
+          },
+          "answer": { "value": "B" },
+          "explanation": { "text": "Daniel Ortiz 提到当地商店捐赠了工具。" }
+        },
+        {
+          "number": 11,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Who worries about future water supply?",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p3-people",
+            "groupTitle": "Community garden",
+            "groupInstructions": "Match each statement with the correct person, A–D.",
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [
+              "A. Mia Chen",
+              "B. Daniel Ortiz",
+              "C. Priya Nair",
+              "D. Tom Fisher"
+            ],
+            "blankCount": null
+          },
+          "answer": { "value": "D" },
+          "explanation": { "text": "Tom Fisher 认为需要稳定的供水系统。" }
+        },
+        {
+          "number": 12,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Who says the garden supplies a nearby kitchen?",
+            "options": [],
+            "minWords": null,
+            "part": null,
+            "bulletPoints": [],
+            "number": null,
+            "groupKey": "p3-people",
+            "groupTitle": "Community garden",
+            "groupInstructions": "Match each statement with the correct person, A–D.",
+            "sharedText": null,
+            "imageUrl": null,
+            "pool": [
+              "A. Mia Chen",
+              "B. Daniel Ortiz",
+              "C. Priya Nair",
+              "D. Tom Fisher"
+            ],
+            "blankCount": null
+          },
+          "answer": { "value": "C" },
+          "explanation": null
+        }
+      ]
+    }
+  ]
+}

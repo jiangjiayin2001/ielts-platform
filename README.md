@@ -2,539 +2,219 @@
 
 [![CI](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/jiangjiayin2001/ielts-platform/actions/workflows/ci.yml)
 
-面向个人学习者、教师与培训机构的多租户 AI IELTS 学习平台。
+面向个人雅思考生的备考平台：学员自助练习，管理员统一管学员账号，运维端看服务状态。
 
-当前版本处于 **M0 工程底座收尾阶段（M0-4.5～M0-8 已实施，待正式验收）**。Web、Gateway、Business API、AI Service、MySQL、Redis 与一次性 `db-migrate` Job 已可通过 Docker Compose 运行；Flyway 迁移管线、Redis 基础设施、结构化日志/Prometheus 与 Kind + Helm 本地部署验证均已落地。登录、IELTS 业务、消息队列和真实 AI 调用尚未实现。
+- **三种角色**：`STUDENT`（学员）、`ADMIN`（管理员）、`OPS`（运维，只看运维面板）。没有教师、机构、多租户，也不做班级与套餐额度（历史方案已废弃，见决策台账 D12–D14）。
+- **一条主线**：注册登录 → 学员练习/背单词/写作 → 管理员看数据、管账号。
+- **AI 现状**：写作批改已接 `ai-service`，但它是**确定性启发式**（词数/段落/衔接词/TTR/常见错误表），**不是大模型**，报告里自带「非官方分数」声明；ai-service 不可用会自动降级回 Java 规则引擎。真实模型调用尚未实现。
 
-## 分支与环境
+---
 
-| 分支 | 用途 |
-|---|---|
-| `main` | 生产分支，只接受 `release/*` 与 `hotfix/*`，打 `vX.Y.Z` 标签发布 |
-| `develop` | 默认分支，日常集成，所有 `feature/*` 合入这里 |
-| `feature/<task-id>` | 单个开发任务 |
-| `release/vX.Y.Z` | 发布验收分支，只修 bug |
-| `hotfix/<task-id>` | 线上紧急修复 |
+## 一、现在做到哪一步
 
-环境对应：本地开发 → `test`（预发）→ `production`。分支保护、发布流程、环境配置详见 `docs/13-BRANCHING-AND-ENVIRONMENTS.md`。
+| 里程碑 | 状态 | 说明 |
+|---|---|---|
+| M0 工程底座 | 完成 | Docker Compose 七服务（6 个常驻容器 + `db-migrate` 一次性 Job）、Flyway 到 **V41**（**24 张**业务表）、结构化日志与健康检查、Kind + Helm 部署链路验证 |
+| M1-1 身份与管理员学员管理 | 完成 | 认证、令牌、限流、管理员学员管理 API + 后台页面、越权测试矩阵 |
+| M1-2 学员练习（题库 + 作答 + 判分） | 可用 | 练习四表 + 四技能 + 试卷中心（`V15`）+ 题库（`V23`）、**9 种题型**（7 种自动判分 + 写作/口语待评分）、学员侧 7 个练习接口、接口文档页 `/docs`、冒烟脚本 |
+| M1-3 词汇模块（背单词） | 可用 | 词库 **5057 词**、`vocab_*` **10 张表**（`V16`–`V41`）、五种学习模式、FSRS 复习、生词本/错词本/学习报告、**词书选择业务**（未选词书不能开始学）、**学员自建词书**（`V37`）、**英/美双音标 + 双口音音频**（T94）、**具体名词插图 261 词**（T95，`V40`+`V41`）、管理端词书与标签维护 |
+| M1-4 写作批改与目标/运维 | 可用 | 写作提交与批改（`V21`：Java 规则引擎 + ai-service 启发式，**默认启发式**，失败自动降级）、学习目标（`V17`）、运维端总览/事件/健康（`V24`）、资产库（`V26`） |
+| M1-5 起（真实模型评分、RocketMQ 异步、生产部署） | 未开始 | 见 `docs/11-ROADMAP.md`、`docs/08-ALIYUN-DEPLOYMENT.md`（均为规划稿） |
 
-新克隆仓库后先执行一次：
+任务级状态**只看** [`docs/project-management/TASK_REGISTRY.md`](docs/project-management/TASK_REGISTRY.md)（`docs/backlog/board.md` 是早期台账，只到 T71，不要用它判断现状）。
 
-```powershell
-.\scripts\dev\setup-git.ps1
-```
+## 二、已实现的能力
 
-它会启用 `pre-push` 钩子，阻止直接推送 `main` / `develop`（GitHub Free 私有仓库不支持服务端保护）。
+**认证与令牌**
+- 注册（只会产出 `STUDENT`）、登录、刷新、登出、`/me`
+- Access Token：JWT HS256，900 秒；Refresh Token：32 字节随机、库存 SHA-256、30 天、整族撤销、复用检测
+- BCrypt cost 12；密码超过 72 字节直接拒绝；注册/登录/刷新按 IP + 邮箱双维度限流
 
-## 当前工程
+**管理员后台与运维端**
+- 学员列表：分页（默认 20 / 上限 100）、关键字搜索、白名单排序
+- 学员详情、启用/停用（停用必须填原因，落 `audit_logs.note`，同事务撤销该学员全部 refresh 令牌）
+- 状态变更并发安全：可选 `expectedStatus` 条件更新，冲突返回 `409 STUDENT_STATUS_CONFLICT`，重复提交幂等
+- 账号管理、CSV 导出（带 BOM，行数上限 5000）、审计日志、仪表盘统计、资产库
+- 运维端 `/ops`（仅 `OPS`）：总览指标、请求审计事件（`ops_events`）、健康检查、接口文档入口
 
-| 工程 | 目录 | 技术栈 | 本地端口 | 职责 |
-|---|---|---|---:|---|
-| Web | `apps/web` | Vue 3 + TypeScript + Vite | 5173 | 前端页面与 `/api` 开发代理 |
-| Business API | `services/java/business-api` | Spring Boot 4.2 Servlet | 8081 | Java 业务单体骨架与健康检查 |
-| API Gateway | `services/java/api-gateway` | Spring Cloud Gateway 5.1 WebFlux | 8080 | 边缘路由与 Request ID |
-| AI Service | `services/ai-service` | Python 3.12 + FastAPI | 8000 | 独立 AI 服务骨架与健康检查 |
-| MySQL | `infra/mysql` | MySQL 8.4 + Docker named volume | 3306（内部） | Business API 核心数据库 |
-| Redis | `infra/redis` | Redis 8.2.12 + Docker named volume | 6379（内部） | 缓存基础设施与 Secret 验证 |
-| db-migrate | `services/java/business-api` | Spring Boot Flyway profile | — | 一次性数据库迁移 Job |
+**学员练习**
+- 题库：`question_sets` + `questions`，**9 种题型**——单选、多选、判断（T/F/NG）、判断（Y/N/NG）、匹配、填空、简答（这 7 种自动判分）+ 写作题、口语题（不自动判分，交卷后标「待评分」）
+- 接口：题库列表、筛选项、开练、看某次作答、交卷、看结果、练习历史，共 **7 个**，全部只走学员令牌
+- 四技能：听力（音频播放器）、阅读（长文按 `pre-line` 保留换行）、写作（字数统计 + 最少词数提示）、口语（Part 1/2/3 + 纯前端计时）
+- 判分口径：分母只用可判分题；一条可判分题都没有时 `scorePercent` 为 `null`，历史与结果页显示「待评分」而不是 0%
+- 并发安全：交卷是 `IN_PROGRESS → SUBMITTED` 条件 UPDATE，重复交卷 `409 PRACTICE_SESSION_ALREADY_SUBMITTED`
+- 越权：`user_id` 只来自 JWT，他人 session 一律 `404`；ADMIN 令牌访问练习接口 `403`
 
-当前调用关系：
+**词汇模块（背单词）**
+- 词库：`vocab_words`（**5057 词**，含音标/CEFR/词性/例句/搭配/标签）+ `vocab_books` / `vocab_book_words`，一词可属多本书
+- **入口门禁**：`GET /vocabulary/entry` 返回 `NO_BOOK` / `BOOK_EMPTY` / `READY` / `ALL_DONE`；未选书或选了空词书直接取任务队列一律 409，绝不出题
+- 词书选择页：搜索、按适用考试筛选、多选/取消、每本独立学习计划（新词数、复习数、保留率、学习范围、听音/拼写开关）、详情抽屉；**取消选择是软删除**，重选复用原计划（`V39`）
+- 学员自建词书：建/改名/删/加词/移词，私有（别人目录里不出现），上限 20 本（`V37`）
+- 任务来源分层：新词 / 到期复习 / 错词强化 / 已掌握复习，新词与复习是**两道独立日配额**
+- 学习模式 5 种：单词卡、看义选词、听音辨词、语境填词、拼写
+- 复习调度：FSRS（`V27`），掌握口径唯一（`stability >= 21 天`）
+- 发音：英音 5054 条、美音 5054 条本地 mp3（`/audio/uk|us/<word>.mp3`），英/美音标 5006 / 5025 条（T94）
+- 词库检索：包含匹配（词形或中文释义），排序为**完全匹配 → 词首匹配 → 其余**（T97，搜 `port` 时 `port` 不再被 `airport` 挤到后面）
+- 生词本、错词本、学习报告（周报/月报）、学习洞察（薄弱话题与最易错词）
+- 管理端：单词增删改与批量导入、标签字典、词书维护（含适用考试）
+
+**写作批改**
+- 提交作文 → 状态机 `PENDING → COMPLETED/FAILED`，worker 抢占 + 最多 3 次重试；同文重复提交复用同一 `reviewId`，可改写生成 v2 并与上一版对比
+- 评分引擎：ai-service `POST /v1/writing/review`（确定性启发式）优先，`model_id=ai-service-heuristic-v1`；AI 不可用时降级 Java 规则引擎 `rule-based-v1-fallback`；显式 `APP_WRITING_AI_ENABLED=false` 则只用规则引擎 `rule-based-v1`
+- 报告固定 4 个维度 + 字数 + 置信度/局限声明，**不谎报来源**（`model_id` 由真正产出报告的引擎填写）
+
+**平台底线**
+- 统一响应信封 `{data, meta:{traceId}}` / `{error:{code,message,details,traceId}}`
+- 错误码集中管理，不向前端泄漏堆栈；邮箱列表脱敏；密码、哈希、令牌永不返回
+- `/api/v1/admin/**` 双闸：安全链 `hasRole('ADMIN')` + 服务层 `@PreAuthorize`；`/api/v1/ops/**` 只给 `OPS`
+- Flyway 迁移只增不改，`V1`–`V41` 已应用（`V2`–`V9`、`V18`/`V19` 为历史空号，不要补占位文件）
+
+## 三、尚未实现
+
+- **真实模型评分**：现在只有启发式；prompt 版本、成本记账、模型路由都没有
+- **异步化**：Outbox → RocketMQ → Worker 这条目标链路不存在，写作批改走的是同步 HTTP + 自带重试
+- **对象存储**：上传目前落本地卷 `/media`，OSS/ACR 未接；生产 TLS、ACK 部署未做
+- **插图只做了试点**：261 个含义单一的具体名词有配图（`V40` 225 + `V41` 36，Twemoji 图标，`/illustrations/<码位>.svg`），占 5057 词的 5.2%；图出现在词库卡片、单词详情、背单词卡、生词本展开行、错词本；抽象词与多义词故意留空，扩量方案见 `docs/modules/vocabulary.md` §7
+- **听说训练**：语音转写与口语评分未做
+
+## 四、技术栈
+
+| 层 | 选型 | 版本 |
+|---|---|---|
+| Web | Vue 3 + TypeScript + Vite | 3.5.x / 6.0.x / 8.4.x |
+| 业务后端 | Spring Boot（Servlet）+ Spring Security | 4.2.0 / 7.2.0 |
+| 网关 | Spring Cloud Gateway（WebFlux） | 5.1.0 |
+| AI 服务 | Python + FastAPI | 3.12.16 / 0.168.x |
+| 数据库 | MySQL + Flyway | 8.4 |
+| 缓存 | Redis | 8.2 |
+| 持久层 | MyBatis 原生（3.5.x + mybatis-spring 4.1.x，见 `docs/adr/0006-*`；JdbcTemplate 只剩两处过渡期 + 健康探针，边界见 `docs/adr/0007-*` D7.3-b） | — |
+| 构建 | pnpm Workspace + Maven Wrapper | 11.25.0 / 3.9.4 |
+| 运行时 | Node.js / JDK | 24.19.0 / 21.0.4 |
+
+版本以 `.tool-versions`、`package.json`、`services/java/pom.xml`、`services/ai-service/pyproject.toml` 及锁文件为准，**不要手动改版本绕过依赖问题**。
+
+## 五、架构与端口
 
 ```text
-Browser / Web :5173
-  -> API Gateway :8080
-  -> Business API :8081
-  -> MySQL :3306（data-network）
-  -> Redis :6379（cache-network）
+Browser → Web :5173（Nginx，唯一对外端口）
+        → API Gateway :8080（只转发 /api/**）
+        → Business API :8081（唯一访问 MySQL 的业务入口）
+        → MySQL :3306 / Redis :6379（仅容器网络）
 
-db-migrate Job -> MySQL（一次性 Flyway 迁移）
-AI Service :8000 独立运行（ai-network）
+db-migrate（一次性 Job）→ MySQL：Flyway 迁移
+AI Service :8000（独立容器；只被 Business API 同步调用 POST /v1/writing/review，不接网关）
 ```
 
-重要边界：
+边界：Web、Gateway、AI Service 都不能直连 MySQL。AI Service **不对外暴露**，也不注册到网关。
 
-- Gateway 当前只将 `/api/**` 转发到 Business API。
-- Business API 是核心 MySQL 的唯一业务访问入口。
-- Gateway、Web 和 AI Service 不能直接访问 MySQL。
-- AI Service 尚未接入 Gateway，也尚未被 Java Business API 调用。
-- Business API 已接入 Spring JDBC、MySQL Connector/J 和 HikariCP。
-- Flyway 迁移管线与 Redis 缓存基础设施已实施，正式业务表尚未创建。
-- RocketMQ、Outbox 和 AI Worker 尚未实施。
-- Docker Compose 已用于七个服务；Kind + Helm 本地部署链路已跑通，ACK 生产部署尚未实施。
-- GitHub Actions 工作流已创建，但尚未在 GitHub 远端实际运行验证。
-- 当前没有完整 IELTS 业务功能，不应把本阶段描述为已完成产品。
-
-## 目录结构
+## 六、目录结构
 
 ```text
 ielts-platform/
-├── apps/
-│   └── web/                         # Vue 3 Web
+├── apps/web/                        # Vue 3 前端
 ├── services/
 │   ├── java/
-│   │   ├── pom.xml                  # Maven 聚合工程
-│   │   ├── api-gateway/             # Spring Cloud Gateway
-│   │   └── business-api/            # Spring Boot Business API
-│   └── ai-service/                  # FastAPI AI Service
-├── contracts/
-│   └── openapi/platform.yaml        # 最小公开 API 契约
-├── scripts/
-│   └── ci-check.mjs                 # 本地全项目检查脚本
-├── .github/workflows/ci.yml         # GitHub Actions
-├── docs/                            # 产品、架构、安全和部署文档
-├── package.json                     # pnpm Workspace 根配置
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-├── .tool-versions
-└── .env.example
+│   │   ├── pom.xml                  # Maven 聚合
+│   │   ├── api-gateway/             # 边缘路由
+│   │   └── business-api/            # 业务单体（api / domain / service / repository 分层）
+│   └── ai-service/                  # FastAPI
+├── contracts/openapi/platform.yaml  # 接口契约唯一事实源（84 条 path）
+├── infra/                           # mysql、redis、helm
+├── tools/                           # 一次性数据工具（vocab-audio 抓发音/音标）
+├── scripts/                         # ci-check、dev 脚本、kind 脚本、e2e、governance
+├── data/                            # 运行时数据（不入库）：data/vocab-audio/{uk,us} 发音 mp3
+├── _local/                          # 本机工作区（不入库）：db-backups、docker-ctx、ui-verify
+├── docs/                            # 产品/架构/数据/接口/安全/环境/路线 + adr + backlog
+├── collab/                          # 多 AI 协作：状态快照、决策台账、协作流程
+├── AGENTS.md                        # 所有 AI agent 的协作与写权限规则
+├── compose.yaml                     # 本地集成环境
+└── .githooks/                       # pre-push 保护 main/develop
 ```
 
-## 固定工具版本
+## 七、快速开始
 
-| 工具 | 版本 |
-|---|---:|
-| Node.js | 24.19.0 |
-| pnpm | 11.25.0 |
-| JDK | 21.0.4 |
-| Maven Wrapper | 3.9.4 |
-| Spring Boot | 4.2.0 |
-| Spring Cloud | 2026.0.0 |
-| Spring Cloud Gateway | 5.1.0 |
-| Python | 3.12.16 |
-| uv | 0.13.12 |
-| Vue | 3.5.47 |
-| Vite | 8.4.1 |
-| TypeScript | 6.0.3 |
-| FastAPI | 0.165.1 |
-
-版本以 `.tool-versions`、`package.json`、`services/java/pom.xml`、`services/ai-service/pyproject.toml` 和对应锁文件为准。
-
-## 安装步骤
-
-### 1. 安装并验证 Node.js
-
-项目要求 Node.js `24.19.0`。请从 Node.js 官方下载页面安装对应版本：
-
-- https://nodejs.org/en/download
-
-安装后重新打开 PowerShell 并验证：
+前置：Node.js 24.19.0、JDK 21.0.4（`JAVA_HOME` 指向它）、Docker Desktop、`uv`。逐项安装与验证步骤见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md)。
 
 ```powershell
-node --version
-```
-
-预期：
-
-```text
-v24.19.0
-```
-
-Corepack 是 Node.js 附带的包管理器启动器，不是 Node.js 的安装命令。使用 Corepack 启用并准备项目固定的 pnpm：
-
-```powershell
+# 1. 启用固定包管理器并安装依赖
 corepack enable
 corepack prepare pnpm@11.25.0 --activate
-pnpm --version
-```
-
-预期：
-
-```text
-11.25.0
-```
-
-### 2. 安装并验证 JDK 21.0.4
-
-项目要求 JDK `21.0.4`。推荐使用 Eclipse Temurin：
-
-- https://adoptium.net/temurin/releases/
-
-安装后重新打开 PowerShell，验证：
-
-```powershell
-java -version
-javac -version
-```
-
-预期 Java 版本为 `21.0.4`。
-
-如果 `java` 版本不正确，在 Windows 中设置：
-
-```powershell
-$env:JAVA_HOME = "<Temurin JDK 21.0.4 安装目录>"
-$env:Path = "$env:JAVA_HOME\bin;$env:Path"
-java -version
-```
-
-需要永久生效时，可通过 Windows“系统环境变量”设置用户级 `JAVA_HOME`，并将 `%JAVA_HOME%\bin` 加入用户 PATH。
-
-项目已包含 Maven Wrapper，不需要额外安装全局 Maven：
-
-- Windows：`services\java\mvnw.cmd`
-- Linux/macOS：`services/java/mvnw`
-- Wrapper 使用项目固定的 Maven `3.9.4`
-
-Windows 验证：
-
-```powershell
-.\services\java\mvnw.cmd -version
-```
-
-预期：
-
-```text
-Apache Maven 3.9.4
-Java version: 21.0.4
-```
-
-### 3. 安装并验证 uv 0.13.12
-
-使用 Astral 官方 Windows PowerShell 安装命令：
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/0.13.12/install.ps1 | iex"
-```
-
-安装完成后重新打开 PowerShell，并验证：
-
-```powershell
-uv --version
-```
-
-预期：
-
-```text
-uv 0.13.12
-```
-
-如果 `uv` 找不到，先定位实际安装位置。当前项目的官方安装脚本示例位置是 `$HOME\.local\bin`，但不要假定所有安装方式都使用这个目录：
-
-```powershell
-$uvCommand = Get-Command uv -ErrorAction SilentlyContinue
-
-if ($uvCommand) {
-  $uvDir = Split-Path $uvCommand.Source -Parent
-  $env:Path = "$uvDir;$env:Path"
-} elseif (Test-Path "$HOME\.local\bin\uv.exe") {
-  $uvDir = "$HOME\.local\bin"
-  $env:Path = "$uvDir;$env:Path"
-} else {
-  Write-Error "请先找到 uv.exe 的实际安装目录"
-}
-
-uv --version
-```
-
-上述 PATH 修改仅对当前 PowerShell 会话生效。需要永久加入 Windows 用户 PATH 时：
-
-```powershell
-$currentUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$pathEntries = @($currentUserPath -split ";" | Where-Object { $_ })
-
-if ($pathEntries -notcontains $uvDir) {
-  $pathEntries += $uvDir
-}
-
-[Environment]::SetEnvironmentVariable("Path", ($pathEntries -join ";"), "User")
-```
-
-之后重新打开 PowerShell，再次用 `uv --version` 验证。
-
-确认 uv 后安装项目指定 Python：
-
-```powershell
-uv python install 3.12.16
-uv python find 3.12.16
-```
-
-不要使用系统 Python 3.9 替代。
-
-### 4. 安装锁定依赖
-
-```powershell
 pnpm install --frozen-lockfile
+Push-Location .\services\ai-service; uv sync --locked; Pop-Location
 
-Push-Location .\services\ai-service
-uv sync --locked
-Pop-Location
-```
+# 2. 启用 Git 钩子（阻止直接推送 main / develop）
+.\scripts\dev\setup-git.ps1
 
-要求：
-
-- 不删除或重新生成 `pnpm-lock.yaml` 来绕过依赖问题。
-- 不删除或重新生成 `uv.lock` 来绕过依赖问题。
-- 不手动升级固定版本。
-
-## 启动服务
-
-集成本地环境使用 Docker Compose。首次启动前确认 `secrets/` 下四个 Secret 文件存在（三个数据库密码与一个 Redis 密码），并执行预检查：
-
-```powershell
+# 3. 预检查（secrets/ 下四个密码文件必须存在）
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-mysql-secrets.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-runtime-secrets.ps1
-docker compose config
+
+# 4. 启动（顺序由 compose 依赖保证：mysql/redis healthy → db-migrate → business-api → gateway → web）
 docker compose up -d --wait
 docker compose ps
+
+# 5. 访问
+# http://localhost:5173                  Web（127.0.0.1:5173 也可，两端都已放行）
+# http://localhost:5173/api/v1/health    链路连通性
+# http://localhost:5173/docs             接口文档（Swagger UI，只读）
 ```
 
-启动顺序由 Compose 依赖管理：
+停止用 `docker compose stop`。**禁止 `docker compose down -v`**，它会删掉 MySQL 数据卷。
 
-1. MySQL、Redis healthy。
-2. `db-migrate` Job 成功完成 Flyway 迁移。
-3. Business API healthy，readiness 包含数据库 `SELECT 1`。
-4. API Gateway healthy。
-5. Web healthy。
-6. AI Service 独立 healthy。
+发音音频不在 Git 里（`data/vocab-audio`，约 442 MB），新克隆的仓库页面音频会 404，重建命令见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md) §1.1。
 
-只有 Web 发布宿主机端口：
-
-```text
-http://localhost:5173
-```
-
-Business API 的默认配置依赖 Compose 服务名 `mysql` 和 `/run/secrets/spring.datasource.password`，不要使用默认配置直接在宿主机启动 Business API。
-
-停止服务：
+## 八、质量门禁
 
 ```powershell
-docker compose stop
+# 全量（合并前必跑）
+corepack pnpm ci:check
+
+# 按改动范围单独跑
+corepack pnpm --filter @ielts/web check          # 类型检查 + ESLint + Prettier + Vitest + 生产构建
+.\services\java\mvnw.cmd -B -f services\java\pom.xml verify
+corepack pnpm check:openapi
+corepack pnpm check:python
 ```
 
-禁止执行 `docker compose down -v`，该命令会删除 MySQL Volume 和本地数据。
+当前基线（2026-12-27 实测，T97 之后）：Java **539** 例通过（`business-api` 520 + `api-gateway` 19，0 失败；比 T92 的 552 少 15 例，全部是 T79 删掉的旧 SRS 用例）；Web **46 文件 / 339** 例通过，`vue-tsc` + ESLint + Prettier + vite build 全绿；契约 `redocly lint` exit 0（**84 条 path / 281 个 schema**，3 条历史 `no-ambiguous-paths` 警告）；`check:python` exit 0（pytest **25**）；数据库 **V41**、**24 张**业务表（`vocab_progress` 已删、`vocab_settings` 加 `deselected_at`、`vocab_words.illustration_url` 回填 261 条 / 226 个 SVG）；镜像 `ielts-web:m0-80`、`ielts-business-api:m0-60`。e2e：词书 `vocabulary-books.ps1` **70 项**、生词本 `vocabulary-notebook.ps1` **9 项**、写作 `writing-review.ps1` **19 项**、冒烟 `smoke.ps1` **30 项**，全 PASS（T95 部署后复跑 smoke 30/30、notebook 9/9、writing 19/19；词书 70 项为 T94 实跑，T95 未改动词汇接口）。
 
-## 服务端口
+规则：**没实际运行的命令，不许写“通过”**。
 
-| 服务 | 地址 | 宿主机访问 |
-|---|---|---|
-| Web / Nginx | `http://localhost:5173` | 是 |
-| API Gateway | `api-gateway:8080` | 否 |
-| Business API | `business-api:8081` | 否 |
-| MySQL | `mysql:3306` | 否 |
-| Redis | `redis:6379` | 否 |
-| AI Service | `ai-service:8000` | 否 |
+## 九、分支与环境
 
-## 健康检查
+| 分支 | 用途 |
+|---|---|
+| `main` | 生产，只接受 `release/*`、`hotfix/*`，打 `vX.Y.Z` 标签 |
+| `develop` | 默认分支，所有 `feature/*` 合入这里 |
+| `feature/<task-id>` / `fix/<task-id>` | 单个任务 / 单个缺陷，短生命周期，合入即删（2026-12-27 起不再有长期 `feat/*`：原 `feat/m1-2-practice-backend` 已并入 `develop`） |
+| `release/vX.Y.Z` / `hotfix/<task-id>` | 发布验收 / 线上紧急修复 |
 
-### 容器状态
+环境：本地开发 → `test` → `production`。细节见 [`docs/07-DEV-ENVIRONMENT.md`](docs/07-DEV-ENVIRONMENT.md)。
 
-```powershell
-docker compose ps
-```
+## 十、文档地图
 
-预期五个容器均为 `healthy`。
+入口：[`docs/README.md`](docs/README.md)（按“我想干什么”索引，并标注每篇状态）。
 
-### Business API
+| 我要 | 去看 |
+|---|---|
+| 产品定位、角色、范围 | `docs/01-PROJECT-CHARTER.md` |
+| 架构分层与服务边界 | `docs/03-ARCHITECTURE.md` |
+| 表结构与数据访问边界 | `docs/04-DATABASE-DESIGN.md` |
+| 接口与错误码（冻结） | `docs/05-API-CONTRACTS.md` + `contracts/openapi/platform.yaml` |
+| 安全红线 | `docs/06-SECURITY.md` |
+| 本地环境、分支、门禁 | `docs/07-DEV-ENVIRONMENT.md` |
+| 为什么这么选 | `docs/adr/`（0001–0009） |
+| 现在做到哪、谁在做 | `docs/project-management/TASK_REGISTRY.md` + `docs/project-management/PROJECT_STATUS.md` |
+| 每个模块怎么用 | `docs/modules/`（词汇、写作、练习…） |
 
-```powershell
-docker compose exec -T business-api wget -qO- http://127.0.0.1:8081/actuator/health/liveness
-docker compose exec -T business-api wget -qO- http://127.0.0.1:8081/actuator/health/readiness
-```
+## 十一、协作规则
 
-预期：
+本仓库由多个 AI agent 协作开发，规则写在 [`AGENTS.md`](AGENTS.md)：角色与写权限、车道、共享文件锁、DoD 与必跑命令、交付报告格式。**只读任务卡就写代码 = 违规。**
 
-```text
-Liveness: {"status":"UP"}
-Readiness: {"status":"UP"}，包含数据库 SELECT 1
-```
+## 十二、红线
 
-### API Gateway
-
-```powershell
-docker compose exec -T api-gateway wget -qO- http://127.0.0.1:8080/actuator/health/liveness
-docker compose exec -T api-gateway wget -qO- http://127.0.0.1:8080/actuator/health/readiness
-```
-
-### AI Service
-
-```powershell
-docker compose exec -T ai-service python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health/liveness', timeout=2).read().decode())"
-docker compose exec -T ai-service python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health/readiness', timeout=2).read().decode())"
-```
-
-### Web → Gateway → Business API
-
-```powershell
-$response = Invoke-WebRequest `
-  http://localhost:5173/api/v1/health `
-  -Headers @{"X-Request-Id"="web-chain-123"}
-
-$response.StatusCode
-$response.Headers["X-Request-Id"]
-($response.Content | ConvertFrom-Json).meta.traceId
-```
-
-预期：
-
-```text
-200
-web-chain-123
-web-chain-123
-```
-
-### Request ID
-
-所有服务接受 `X-Request-Id`：
-
-- 合法值原样保留。
-- 缺失时生成 UUID。
-- 非法时生成新 UUID。
-- 最终 ID 通过响应 Header 返回。
-
-当前仅实现请求关联，不是完整的 W3C Distributed Tracing。
-
-## 完整本地检查
-
-```powershell
-pnpm ci:check
-```
-
-该命令依次执行：
-
-1. Web 类型检查、ESLint、Prettier、Vitest 和生产构建。
-2. Java Maven Wrapper 多模块验证。
-3. Python Ruff、format check、mypy 和 pytest。
-4. OpenAPI Redocly lint。
-
-单独执行：
-
-```powershell
-pnpm check:web
-pnpm check:python
-pnpm check:openapi
-```
-
-## 停止服务
-
-使用 Compose 停止服务：
-
-```powershell
-docker compose stop
-docker compose ps
-```
-
-禁止执行 `docker compose down -v`，该命令会删除 MySQL Volume 和本地数据。
-
-检查 Web 宿主机端口：
-
-```powershell
-Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue
-```
-
-如仍有监听，只读查看占用进程：
-
-```powershell
-Get-NetTCPConnection -LocalPort 5173 -State Listen |
-  Select-Object LocalPort, OwningProcess
-```
-
-确认属于本项目的残留进程后再终止，不要误杀其他程序。3306 是项目 MySQL 的容器内部端口，不应以宿主机 3306 是否监听判断项目 MySQL 暴露状态。
-
-## 本地 Kubernetes 验证
-
-项目已包含 Kind + Helm 最小部署链路，脚本位于 `scripts/kind/`：
-
-- `create-cluster.ps1`：创建 Kind 集群。
-- `load-images.ps1`：加载本地镜像。
-- `deploy.ps1`：创建 Secret、执行 Helm 安装并等待迁移 Job 与所有 Deployment 就绪。
-- `verify.ps1`：验证部署结果。
-- `upgrade-rollback.ps1`：验证 Helm 升级与回滚。
-- `uninstall.ps1`：卸载发布。
-- `delete-cluster.ps1`：删除 Kind 集群。
-
-当前本地验证结果：Kind 集群 `kind-ielts-platform-m0` 中 `db-migrate` Job 已完成，Web、Gateway、Business API、MySQL、Redis、AI Service 六个应用 Pod 全部 Running/Ready。Helm Chart 位于 `infra/helm/ielts-platform/`。
-
-## 常见问题
-
-### `uv` 找不到
-
-确认 uv 0.13.12 已安装。当前 Windows 常见位置：
-
-```powershell
-$env:Path = "$HOME\.local\bin;$env:Path"
-uv --version
-```
-
-### 端口被占用
-
-Vite 使用 `strictPort`。如果 5173 被占用，会直接失败，不会自动切换端口。
-
-检查：
-
-```powershell
-foreach ($port in 5173, 8080, 8081, 8000) {
-  Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
-}
-```
-
-### Gateway 返回 503
-
-通常表示 Business API 未启动或已停止：
-
-```text
-SERVICE_UNAVAILABLE
-```
-
-这是当前 Gateway 的预期错误处理。先确认 8081 正在监听。
-
-### Web 的 `/api` 请求失败
-
-确认以下顺序：
-
-```text
-Web :5173
-  -> Gateway :8080
-  -> Business API :8081
-```
-
-Gateway 或 Business API 未启动时，Vite 代理请求会失败或返回 503。
-
-### Maven Wrapper 使用了错误的 Java
-
-运行：
-
-```powershell
-.\services\java\mvnw.cmd -version
-```
-
-必须使用 Java 21.0.4 和 Maven 3.9.4。
-
-## 当前尚未实现
-
-- 注册、登录、刷新令牌和用户权限。
-- 个人空间、机构、教师和班级管理。
-- 词汇、听力、阅读、写作和口语业务。
-- 正式业务表与业务数据迁移。
-- RocketMQ、Outbox 和 AI Worker。
-- 真实 AI Provider、模型调用和 AI 评分。
-- Java 与 Python 的业务内部调用。
-- 文件上传和 OSS。
-- 生产 ACK、ACR、RDS 与生产 TLS。
-- GitHub Actions 远端运行验证。
-- 依赖安全扫描、构建产物与发布版本规范。
-
-## 文档
-
-- `CODEX.md`：Codex 开发约束
-- `docs/01-PROJECT-CHARTER.md`：项目章程
-- `docs/02-PRD.md`：产品需求
-- `docs/03-ARCHITECTURE.md`：系统架构
-- `docs/04-DATABASE-DESIGN.md`：数据库设计
-- `docs/05-API-CONTRACTS.md`：API 契约
-- `docs/06-SECURITY.md`：安全要求
-- `docs/07-DEV-ENVIRONMENT.md`：本地开发环境
-- `docs/08-ALIYUN-DEPLOYMENT.md`：阿里云部署
-- `docs/09-ASYNC-AI-WORKFLOWS.md`：异步 AI 工作流
-- `docs/10-TESTING-QUALITY.md`：测试与质量
-- `docs/11-ROADMAP.md`：实施路线
-- `docs/12-MULTI-AGENT-WORKFLOW.md`：多智能体协作开发流程
-- `docs/13-BRANCHING-AND-ENVIRONMENTS.md`：分支模型、环境与发布规范
-- `docs/backlog/board.md`：任务看板
-- `AGENTS.md`：AI agent 协作与写权限规则
-- `docs/adr/`：架构决策记录
-
-## 重要说明
-
-- 本文档描述的是工程基础阶段，不是完整 IELTS 产品。
-- AI 评分只能是学习辅助反馈，不是官方 IELTS 成绩。
-- 不提交真实密钥、证书、用户数据或生产数据。
-- 题目、音频、范文和阅读材料必须使用自制或已获授权的内容。
+- 不提交密钥、证书、真实用户数据或生产数据；`secrets/` 内容任何人不读不写不提交。
+- 不执行 `docker compose down -v`，不删除未确认的本地文件或未提交改动。
+- 不绕过登录、验证码或权限校验；管理员接口不新增 DELETE、不改角色能力（除非先改契约与 ADR）。
+- 数据库迁移合并后只增不改；破坏性变更必须先有 ADR + 备份方案。
+- 题目、音频、范文、阅读材料必须自制或已获授权。

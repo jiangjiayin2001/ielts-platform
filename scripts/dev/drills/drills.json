@@ -1,0 +1,122 @@
+[
+  {
+    "title": "写作 Task 2 · 教育投入",
+    "skill": "WRITING",
+    "level": "B2",
+    "scene": "教育",
+    "difficulty": "MEDIUM",
+    "sortOrder": 10,
+    "questions": [
+      {
+        "type": "ESSAY",
+        "content": {
+          "prompt": "Some people think governments should spend more money on teaching science and technology at universities, while others believe funding for the arts and humanities is equally important. Discuss both views and give your own opinion. Write at least 250 words.",
+          "minWords": 250,
+          "part": "TASK2",
+          "groupKey": "D-W2-education",
+          "groupTitle": "Writing Task 2",
+          "groupInstructions": "You should spend about 40 minutes on this task. Write at least 250 words."
+        },
+        "answer": {},
+        "explanation": "结构建议：引言点出争议 + 你的立场；主体段一写科技投入的理由（产业竞争力、医疗与工程人才）；主体段二写人文艺术的价值（批判思维、文化认同、创意产业）；结尾重申平衡投入。"
+      }
+    ]
+  },
+  {
+    "title": "写作 Task 2 · 远程办公",
+    "skill": "WRITING",
+    "level": "B2",
+    "scene": "工作",
+    "difficulty": "HARD",
+    "sortOrder": 20,
+    "questions": [
+      {
+        "type": "ESSAY",
+        "content": {
+          "prompt": "More employees now work from home for at least part of the week. Do the advantages of this trend outweigh the disadvantages? Write at least 250 words.",
+          "minWords": 250,
+          "part": "TASK2",
+          "groupKey": "D-W2-remote",
+          "groupTitle": "Writing Task 2",
+          "groupInstructions": "You should spend about 40 minutes on this task. Write at least 250 words."
+        },
+        "answer": {},
+        "explanation": "结构建议：引言明确「利大于弊/弊大于利」；两个主体段各给一个优点（通勤与时间成本、人才地理限制）和一个缺点（协作与指导新人、工作边界模糊）；结尾给出平衡条件（混合办公 + 明确沟通规范）。"
+      }
+    ]
+  },
+  {
+    "title": "口语 Part 2 · 一个安静的地方",
+    "skill": "SPEAKING",
+    "level": "B2",
+    "scene": "日常生活",
+    "difficulty": "EASY",
+    "sortOrder": 30,
+    "questions": [
+      {
+        "type": "SPEAKING_PROMPT",
+        "content": {
+          "prompt": "Describe a quiet place you like to spend time in.",
+          "part": "PART2",
+          "bulletPoints": [
+            "where it is",
+            "how you found it",
+            "how often you go there",
+            "and explain why you like spending time there"
+          ],
+          "groupKey": "D-S2-quiet",
+          "groupTitle": "Part 2",
+          "groupInstructions": "You have 1 minute to prepare. Speak for 1–2 minutes."
+        },
+        "answer": {},
+        "explanation": "按四个提示点各 20–30 秒；最后一段讲「为什么」时给一个具体细节（声音、光线、习惯），比抽象形容更有画面感。"
+      }
+    ]
+  },
+  {
+    "title": "口语 Part 1 ·  hometown 与日常",
+    "skill": "SPEAKING",
+    "level": "B2",
+    "scene": "日常生活",
+    "difficulty": "EASY",
+    "sortOrder": 40,
+    "questions": [
+      {
+        "type": "SPEAKING_PROMPT",
+        "content": {
+          "prompt": "Where is your hometown, and what do you like most about it?",
+          "part": "PART1",
+          "groupKey": "D-S1-hometown",
+          "groupTitle": "Part 1",
+          "groupInstructions": "Answer in 2–3 sentences."
+        },
+        "answer": {},
+        "explanation": "两句话给事实（位置、规模），一句话给偏好与原因；避免只答「It's good」。"
+      },
+      {
+        "type": "SPEAKING_PROMPT",
+        "content": {
+          "prompt": "Do you prefer to spend your free time indoors or outdoors?",
+          "part": "PART1",
+          "groupKey": "D-S1-hometown",
+          "groupTitle": "Part 1",
+          "groupInstructions": "Answer in 2–3 sentences."
+        },
+        "answer": {},
+        "explanation": "先给结论（prefer indoors），再补一个对比与理由（天气、通勤、社交），展示比较句型。"
+      },
+      {
+        "type": "SPEAKING_PROMPT",
+        "content": {
+          "prompt": "Has the way people spend their weekends changed in your country?",
+          "part": "PART1",
+          "groupKey": "D-S1-hometown",
+          "groupTitle": "Part 1",
+          "groupInstructions": "Answer in 3–4 sentences."
+        },
+        "answer": {},
+        "explanation": "用现在与过去对比（used to / these days），举一个具体例子（商场、露营、加班）。"
+      }
+    ]
+  }
+]

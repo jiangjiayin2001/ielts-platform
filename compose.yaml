@@ -8,7 +8,10 @@ x-logging: &default-logging
 
 services:
   web:
-    image: ielts-web:m0-8
+    image: ielts-web:m0-80
+    volumes:
+      # 璇嶅簱鍗曡瘝鍙戦煶闊抽锛堥潤鎬?mp3锛夛紝鍙鎸傝繘 nginx 鐨?/audio/ 鐩綍
+      - ./data/vocab-audio:/usr/share/nginx/html/audio:ro
     logging: *default-logging
     ports:
       - "${WEB_PORT:-5173}:8080"
@@ -27,7 +30,7 @@ services:
       start_period: 5s
 
   api-gateway:
-    image: ielts-api-gateway:m0-8
+    image: ielts-api-gateway:m0-9
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -109,7 +112,7 @@ services:
       start_period: 10s
 
   db-migrate:
-    image: ielts-business-api:m0-8
+    image: ielts-business-api:m0-60
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: migrate
@@ -125,13 +128,16 @@ services:
     restart: "no"
 
   business-api:
-    image: ielts-business-api:m0-8
+    image: ielts-business-api:m0-60
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
+      APP_STORAGE_ROOT: /data/uploads
+      APP_WRITING_AI_ENABLED: ${APP_WRITING_AI_ENABLED:-true}
+      APP_WRITING_AI_BASE_URL: ${APP_WRITING_AI_BASE_URL:-http://ai-service:8000}
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
     depends_on:
       db-migrate:
@@ -140,8 +146,11 @@ services:
       - backend-network
       - data-network
       - cache-network
+      - ai-network
     expose:
       - "8081"
+    volumes:
+      - uploads:/data/uploads
     secrets:
       - source: mysql_app_password
         target: spring.datasource.password
@@ -157,7 +166,7 @@ services:
       start_period: 20s
 
   ai-service:
-    image: ielts-ai-service:m0-8
+    image: ielts-ai-service:m0-11
     logging: *default-logging
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -198,6 +207,7 @@ networks:
 volumes:
   mysql-data:
   redis-data:
+  uploads:
 
 secrets:
   mysql_root_password:
@@ -208,3 +218,4 @@ secrets:
     file: ./secrets/mysql_migrator_password
   redis_password:
     file: ./secrets/redis_password
+

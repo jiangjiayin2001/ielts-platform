@@ -1,5 +1,9 @@
 # 08 — 阿里云生产部署方案
 
+> 状态：规划
+> 依据：实际代码、Flyway 迁移、`contracts/openapi/platform.yaml`、自动化测试
+> 最后核对：2026-12-26
+
 ## 1. 目标架构
 
 ```text

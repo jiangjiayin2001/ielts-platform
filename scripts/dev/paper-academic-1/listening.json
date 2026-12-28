@@ -1,0 +1,672 @@
+{
+  "title": "自编模拟卷 1 · 听力",
+  "sourceLabel": "自编模拟卷 1（结构等同剑桥真题）",
+  "module": "ACADEMIC",
+  "skill": "LISTENING",
+  "durationSeconds": 2400,
+  "level": "B1",
+  "parts": [
+    {
+      "partOrder": 1,
+      "partLabel": "Part 1",
+      "title": "Enquiring about a sports hall booking",
+      "instructions": "Questions 1–10. Complete the notes below. Write ONE WORD AND/OR A NUMBER for each answer.",
+      "passageText": "You will hear a woman telephoning a sports centre to book a badminton court for her club.\n\nSPORTS CENTRE BOOKING\nClub: Westgate Badminton Club\nContact surname: {{1}}\nMembership number: {{2}}\nPreferred evening: {{3}}\nCourt surface preferred: {{4}}\nHire cost per hour: £{{5}}\nCollect the key from: {{6}}\nName of coach: {{7}}\nFirst session: {{8}}\nPlayers must bring their own: {{9}}\nThe centre will send a {{10}} by email.",
+      "audioUrl": "/audio/listening-paper1-part1.wav",
+      "questions": [
+        {
+          "number": 1,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Contact surname: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10",
+            "groupTitle": "Questions 1–10",
+            "groupInstructions": "Complete the notes below. Write ONE WORD AND/OR A NUMBER for each answer."
+          },
+          "answer": {
+            "values": [
+              "Whitcomb"
+            ]
+          },
+          "explanation": "The caller spells her surname: W-H-I-T-C-O-M-B."
+        },
+        {
+          "number": 2,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Membership number: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "2841"
+            ]
+          },
+          "explanation": "She gives the number as two eight four one."
+        },
+        {
+          "number": 3,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Preferred evening: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "Wednesday"
+            ]
+          },
+          "explanation": "Tuesday is fully booked, so they choose Wednesday."
+        },
+        {
+          "number": 4,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Court surface preferred: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "wooden"
+            ]
+          },
+          "explanation": "The newer courts have a wooden floor, which the club prefers."
+        },
+        {
+          "number": 5,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Hire cost per hour: £{{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "14"
+            ]
+          },
+          "explanation": "Fourteen pounds an hour for club bookings."
+        },
+        {
+          "number": 6,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Collect the key from: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "reception"
+            ]
+          },
+          "explanation": "Keys are held at reception, not at the café."
+        },
+        {
+          "number": 7,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Name of coach: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "Delgado"
+            ]
+          },
+          "explanation": "Coach Delgado runs the beginners' session."
+        },
+        {
+          "number": 8,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "First session: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "12 March"
+            ]
+          },
+          "explanation": "The club starts on the twelfth of March."
+        },
+        {
+          "number": 9,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Players must bring their own: {{1}}",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "racket"
+            ]
+          },
+          "explanation": "Shuttles are provided, rackets are not."
+        },
+        {
+          "number": 10,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "The centre will send a {{1}} by email.",
+            "blankCount": 1,
+            "groupKey": "L1-q1-10"
+          },
+          "answer": {
+            "values": [
+              "receipt"
+            ]
+          },
+          "explanation": "A receipt is emailed once payment is taken."
+        }
+      ]
+    },
+    {
+      "partOrder": 2,
+      "partLabel": "Part 2",
+      "title": "A talk about a city farm",
+      "instructions": "Questions 11–20. Choose the correct answer for each question.",
+      "passageText": "You will hear a volunteer introducing a city farm to a group of visitors.",
+      "audioUrl": "/audio/listening-paper1-part2.wav",
+      "questions": [
+        {
+          "number": 11,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the animal enclosure",
+            "groupKey": "L2-q11-15",
+            "groupTitle": "Questions 11–15",
+            "groupInstructions": "What does the speaker say about each area of the farm? Choose FIVE answers from the box and write the correct letter next to questions 11–15.",
+            "pool": [
+              "A. feeding the animals",
+              "B. buying fresh vegetables",
+              "C. learning to cook",
+              "D. meeting the beekeeper",
+              "E. watching a film",
+              "F. repairing tools",
+              "G. listening to a talk"
+            ]
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "The animal enclosure is where visitors can feed the goats."
+        },
+        {
+          "number": 12,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the barn",
+            "groupKey": "L2-q11-15"
+          },
+          "answer": {
+            "value": "G"
+          },
+          "explanation": "Talks are held in the barn on wet days."
+        },
+        {
+          "number": 13,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the orchard",
+            "groupKey": "L2-q11-15"
+          },
+          "answer": {
+            "value": "D"
+          },
+          "explanation": "The beekeeper meets visitors among the fruit trees."
+        },
+        {
+          "number": 14,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the shop",
+            "groupKey": "L2-q11-15"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "The shop sells vegetables grown on the farm."
+        },
+        {
+          "number": 15,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the workshop",
+            "groupKey": "L2-q11-15"
+          },
+          "answer": {
+            "value": "F"
+          },
+          "explanation": "Volunteers repair tools in the workshop on Saturdays."
+        },
+        {
+          "number": 16,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What is the main purpose of the farm?",
+            "options": [
+              "to make a profit for local shops",
+              "to teach children where food comes from",
+              "to provide jobs for the neighbourhood",
+              "to protect rare breeds of sheep"
+            ],
+            "groupKey": "L2-q16-20",
+            "groupTitle": "Questions 16–20",
+            "groupInstructions": "Choose the correct letter, A, B, C or D."
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "The speaker says education is the farm's main aim; profit is secondary."
+        },
+        {
+          "number": 17,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "Most of the farm's income comes from",
+            "options": [
+              "school visits",
+              "a city grant",
+              "the café",
+              "wedding events"
+            ],
+            "groupKey": "L2-q16-20"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "The café earns more than visits and grants combined."
+        },
+        {
+          "number": 18,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What change is planned for next year?",
+            "options": [
+              "a new car park",
+              "a larger vegetable garden",
+              "longer opening hours",
+              "a second classroom"
+            ],
+            "groupKey": "L2-q16-20"
+          },
+          "answer": {
+            "value": "D"
+          },
+          "explanation": "A second classroom is needed because groups keep growing."
+        },
+        {
+          "number": 19,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "Visitors are asked to leave dogs",
+            "options": [
+              "in the car park",
+              "at the entrance gate",
+              "at home",
+              "with the beekeeper"
+            ],
+            "groupKey": "L2-q16-20"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Dogs disturb the animals, so visitors are asked not to bring them."
+        },
+        {
+          "number": 20,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "The best way to volunteer is to",
+            "options": [
+              "phone the office",
+              "sign up online",
+              "speak to a gardener",
+              "write a letter"
+            ],
+            "groupKey": "L2-q16-20"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "The online form is checked every Monday."
+        }
+      ]
+    },
+    {
+      "partOrder": 3,
+      "partLabel": "Part 3",
+      "title": "Two students discussing a research project",
+      "instructions": "Questions 21–30.",
+      "passageText": "You will hear two students, Maya and Joel, discussing their project on food waste with their tutor.",
+      "audioUrl": "/audio/listening-paper1-part3.wav",
+      "questions": [
+        {
+          "number": 21,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What do the students agree about their topic?",
+            "options": [
+              "It is too narrow.",
+              "It has been studied too often.",
+              "It suits their course well.",
+              "It needs a longer deadline."
+            ],
+            "groupKey": "L3-q21-25",
+            "groupTitle": "Questions 21–25",
+            "groupInstructions": "Choose the correct letter, A, B or C."
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Both say the topic fits the sustainability module."
+        },
+        {
+          "number": 22,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "Why did they reject the supermarket survey?",
+            "options": [
+              "Permission was refused.",
+              "The sample would be too small.",
+              "It would take too long."
+            ],
+            "groupKey": "L3-q21-25"
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "The manager would not allow questions on the premises."
+        },
+        {
+          "number": 23,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What will they use as their main data source?",
+            "options": [
+              "canteen records",
+              "student interviews",
+              "published statistics"
+            ],
+            "groupKey": "L3-q21-25"
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "The canteen already weighs its waste each day."
+        },
+        {
+          "number": 24,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "The tutor is most concerned about",
+            "options": [
+              "the length of the report",
+              "how they will present numbers",
+              "the number of interviews"
+            ],
+            "groupKey": "L3-q21-25"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "She warns that raw totals will confuse readers without percentages."
+        },
+        {
+          "number": 25,
+          "type": "SINGLE_CHOICE",
+          "content": {
+            "prompt": "What will Joel do first?",
+            "options": [
+              "book a meeting room",
+              "write the introduction",
+              "contact the canteen manager"
+            ],
+            "groupKey": "L3-q21-25"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Joel offers to ask for last term's records."
+        },
+        {
+          "number": 26,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "Whose opinion does each statement reflect?",
+            "groupKey": "L3-q26-30",
+            "groupTitle": "Questions 26–30",
+            "groupInstructions": "What opinion is expressed about each part of the project? Choose A, B or C. A Maya  B Joel  C both students",
+            "pool": [
+              "A. Maya",
+              "B. Joel",
+              "C. both students"
+            ]
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "Maya thinks the questionnaire is the weakest part."
+        },
+        {
+          "number": 27,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the questionnaire design",
+            "groupKey": "L3-q26-30"
+          },
+          "answer": {
+            "value": "A"
+          },
+          "explanation": "Maya wants fewer, clearer questions."
+        },
+        {
+          "number": 28,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the canteen data",
+            "groupKey": "L3-q26-30"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "Both agree the records are reliable."
+        },
+        {
+          "number": 29,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the literature review",
+            "groupKey": "L3-q26-30"
+          },
+          "answer": {
+            "value": "B"
+          },
+          "explanation": "Joel finds the reading list out of date."
+        },
+        {
+          "number": 30,
+          "type": "MATCHING",
+          "content": {
+            "prompt": "the final presentation",
+            "groupKey": "L3-q26-30"
+          },
+          "answer": {
+            "value": "C"
+          },
+          "explanation": "They both want to rehearse twice."
+        }
+      ]
+    },
+    {
+      "partOrder": 4,
+      "partLabel": "Part 4",
+      "title": "Lecture: bees in the city",
+      "instructions": "Questions 31–40. Complete the notes below. Write ONE WORD ONLY for each answer.",
+      "passageText": "You will hear part of a lecture about urban beekeeping.\n\nBEES IN THE CITY\n• Cities can be better than farmland because there are fewer {{31}}.\n• Rooftops and {{32}} provide safe nesting places.\n• Hives need water within about 500 {{33}}.\n• The main danger is not traffic but {{34}}.\n• Beekeepers must register each hive with the {{35}}.\n• A single hive can produce 20 kilos of {{36}} a year.\n• Bees help gardens by moving {{37}} between plants.\n• Some schools now run {{38}} clubs.\n• New beekeepers should join a local {{39}}.\n• The lecture ends with advice on choosing a {{40}}.",
+      "audioUrl": "/audio/listening-paper1-part4.wav",
+      "questions": [
+        {
+          "number": 31,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Cities can be better than farmland because there are fewer {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40",
+            "groupTitle": "Questions 31–40",
+            "groupInstructions": "Complete the notes below. Write ONE WORD ONLY for each answer."
+          },
+          "answer": {
+            "values": [
+              "pesticides"
+            ]
+          },
+          "explanation": "Farmland uses more chemical sprays."
+        },
+        {
+          "number": 32,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Rooftops and {{1}} provide safe nesting places.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "balconies"
+            ]
+          },
+          "explanation": "Balconies with flowers attract bees."
+        },
+        {
+          "number": 33,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Hives need water within about 500 {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "metres"
+            ]
+          },
+          "explanation": "Five hundred metres is the recommended distance."
+        },
+        {
+          "number": 34,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "The main danger is not traffic but {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "disease"
+            ]
+          },
+          "explanation": "Spread of disease between hives is the biggest risk."
+        },
+        {
+          "number": 35,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Beekeepers must register each hive with the {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "council"
+            ]
+          },
+          "explanation": "Local councils keep the register."
+        },
+        {
+          "number": 36,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "A single hive can produce 20 kilos of {{1}} a year.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "honey"
+            ]
+          },
+          "explanation": "Twenty kilos is a good urban yield."
+        },
+        {
+          "number": 37,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Bees help gardens by moving {{1}} between plants.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "pollen"
+            ]
+          },
+          "explanation": "Pollination increases fruit yields."
+        },
+        {
+          "number": 38,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "Some schools now run {{1}} clubs.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "gardening"
+            ]
+          },
+          "explanation": "Gardening clubs link to bee projects."
+        },
+        {
+          "number": 39,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "New beekeepers should join a local {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "association"
+            ]
+          },
+          "explanation": "Local associations offer mentoring."
+        },
+        {
+          "number": 40,
+          "type": "COMPLETION",
+          "content": {
+            "prompt": "The lecture ends with advice on choosing a {{1}}.",
+            "blankCount": 1,
+            "groupKey": "L4-q31-40"
+          },
+          "answer": {
+            "values": [
+              "site"
+            ]
+          },
+          "explanation": "Choosing a sheltered site matters most."
+        }
+      ]
+    }
+  ]
+}

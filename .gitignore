@@ -62,3 +62,20 @@ blob-report/
 
 # Windows generated metadata
 $RECYCLE.BIN/
+# CodeBuddy CLI 本地会话与临时派单文件
+.codebuddy/
+
+check-out.txt
+
+# 词书导入临时下载目录
+.tmp-dict/
+
+# 词库发音音频（上万个 mp3，体积大，不进仓库）
+# 词库抓取的中间产物（词表、抓取报告、生成的 SQL），可用 tools/vocab-audio 脚本随时重跑
+tools/vocab-audio/work/
+data/vocab-audio/
+
+# 本地工作区：数据库备份、镜像构建上下文、UI 截图、研究资料、历史归档
+# 这些内容属于「项目相关但不应入库」的资料（含真实用户数据的 dump 绝不能提交），
+# 统一放在仓库内 `_local/`，目录索引见 `_local/README.md`。
+_local/

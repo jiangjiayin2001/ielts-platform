@@ -21,10 +21,13 @@ FROM nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e5919
 COPY apps/web/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /workspace/apps/web/dist /usr/share/nginx/html
 
+# 接口文档页直接渲染仓库契约，保证文档与实现同源（契约在 CI 单独校验）。
+COPY contracts/openapi/platform.yaml /usr/share/nginx/html/openapi/platform.yaml
+
 RUN mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp \
     && chown -R nginx:nginx /usr/share/nginx/html /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 
-ARG VERSION=m0-8
+ARG VERSION=m0-9
 LABEL org.opencontainers.image.version=$VERSION
 USER nginx
 EXPOSE 8080

@@ -6,10 +6,10 @@ $kind = Get-KindExecutable
 Set-KindContext
 
 $images = @(
-    'ielts-web:m0-8',
-    'ielts-api-gateway:m0-8',
-    'ielts-business-api:m0-8',
-    'ielts-ai-service:m0-8'
+    'ielts-web:m0-80',
+    'ielts-api-gateway:m0-9',
+    'ielts-business-api:m0-60',
+    'ielts-ai-service:m0-11'
 )
 
 # MySQL and Redis use fully-qualified official image digests and are pulled by the
