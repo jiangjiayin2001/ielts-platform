@@ -22,7 +22,7 @@
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
 | 契约 | `contracts/openapi/platform.yaml`，84 条路径 | 文件 |
 | 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **261**（T94 时 0，T95/T96 具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
-## 2. 门禁真值（最近一次实跑，2026-12-27）
+## 2. 门禁真值（最近一次实跑，2026-12-28）
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
@@ -36,6 +36,7 @@
 | 写作链路 | `scripts\e2e\writing-review.ps1` | **19 项全 PASS**（提交→轮询→报告 4 维度→同文幂等→改写 v2→两版对比 deltas→`model_id` 口径；默认 `ai-service-heuristic-v1`，`false` 时 `rule-based-v1`，AI 不可用时 `rule-based-v1-fallback`） |
 | 写作指标 | 容器内带 token `GET /actuator/prometheus` | `writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`（sum 0.04s）、`writing_review_failed_total 0.0`（镜像 `m0-51`，T89） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
+| 远端 CI | GitHub Actions Release（复用 ci.yml） | **四作业全 success**：Web / Java / Python / OpenAPI（2026-12-28 0.2.0 tag 触发，run 已 completed） |
 | 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 T89 后复跑，耗时 **197 秒 / 约 3.3 分钟**），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |
 
 `ci:check` 已能一次跑完并全绿（此前因 `check:openapi` 红灯、Python 脚本 trampoline 问题而必然失败）。Java 段用 `verify`（含打包），耗时最长，日常仍建议按改动范围分步跑，见 `docs/07`。
