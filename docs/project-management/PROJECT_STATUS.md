@@ -9,14 +9,14 @@
 | 项 | 事实 | 怎么核的 |
 |---|---|---|
 | 仓库根 | `E:\桌面\雅思平台项目\ielts-platform` | `git rev-parse --show-toplevel` |
-| 分支 | `develop`（默认集成分支；原 `feat/m1-2-practice-backend` 已于 2026-12-27 并入并删除）；`main` 已于 2026-12-28 经 PR #40 对齐到 `develop`（两支树同为 `c131ca7`，只差一个合并提交） | `git branch --show-current` / `git diff origin/main origin/develop` |
+| 分支 | `develop`（默认集成分支；原 `feat/m1-2-practice-backend` 已于 2026-12-27 并入并删除）；`develop` 为默认集成分支；`main` 经 PR #40 对齐 `develop`，2026-12-28 由 `release/v0.2.0` 经 PR #42 发布 `v0.2.0`，再经 PR 把 `main` 合回 `develop`，两支内容一致 | `git branch --show-current` / `git diff origin/main origin/develop` |
 | 仓库可见性与保护 | `public`；`develop`、`main` 均要求 PR（必需批准 **0**）+ 必需检查 `Web/Java/Python/OpenAPI` + 禁强推 + 禁删除，管理员同受约束 | `GET /repos/jiangjiayin2001/ielts-platform/branches/{develop,main}/protection` |
-| 版本 | **`0.2.0`**（GitHub Release `v0.2.0`，2026-12-28；上一基线 `v0.1.0` 2026-12-24） | `pom.xml` / `pyproject.toml` / `package.json` / `Chart.yaml` / `contracts/openapi/platform.yaml` 六处一致 |
+| 版本 | **`0.2.0`**（GitHub Release `v0.2.0`，2026-12-28；上一基线 `v0.1.0` 2026-12-24） | `pom.xml` / `pyproject.toml` / `package.json`×2 / `Chart.yaml` / `contracts/openapi/platform.yaml` 六处一致，另加两个 Dockerfile 的 jar 名与 `ai_service` 版本常量 |
 | 里程碑 | M1 身份与管理员（完成）、M2 学习核心（词汇/练习/仪表盘基本完成）、M3 AI 批改（规则引擎 + ai-service 启发式端点，**T93 起默认走启发式**，AI 不可用自动降级规则引擎） | 见 `TASK_REGISTRY.md` |
 | 数据库 | MySQL 8.4 容器 `ielts-platform-mysql-1`，库 `ielts_platform`，**V41**，**24 张表**（其中 vocab_* **10 张**） | `flyway_schema_history` / `information_schema` |
-| 后端 | Spring Boot **4.2.0** / Java **21** / MyBatis 4.1.0，模块 `business-api`(8081) + `api-gateway`(8080) | `pom.xml` |
+| 后端 | Spring Boot **4.2.1** / Java **21** / MyBatis 4.1.0，模块 `business-api`(8081) + `api-gateway`(8080) | `pom.xml` |
 | 前端 | Vue **3.5.47** / Vite **8.4.1** / TypeScript **6.0.3** / Pinia 4 / vue-router 5，`apps/web` | `package.json` |
-| AI 服务 | FastAPI **0.168.3** / uvicorn **0.58.0** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
+| AI 服务 | FastAPI **0.168.4** / uvicorn **0.58.0** / Python **3.12.16**，`src` 11 个 py；除健康检查/指标外新增 `POST /v1/writing/review`（确定性启发式打分，非模型调用） | `pyproject.toml` + `src` / `tests` |
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
 | 运行镜像 | `ielts-web:m0-80`、`ielts-business-api:m0-60`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
