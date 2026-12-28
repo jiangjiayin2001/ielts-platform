@@ -40,6 +40,11 @@ apiGateway:
 
 businessApi:
   replicaCount: 1
+  # 可信代理网段（api-gateway 所在 Pod 网段）：只有对端地址命中这些 CIDR 才解析 X-Forwarded-For / X-Real-IP。
+  # 留空时由模板按 config.appEnv 决策：development/dev/local/test 用 Kind( kindnet ) 默认 10.244.0.0/16；
+  # staging/production 等非本地环境必须显式设置，否则 helm template 直接渲染失败（不再偷偷填默认值）。
+  # 换集群（ACK/其他 CNI）必须改成该集群真实 Pod 网段，不要放宽到 10.0.0.0/8、172.16.0.0/12。
+  trustedProxies: ""
   image: ielts-business-api:m0-61
   resources:
     requests:

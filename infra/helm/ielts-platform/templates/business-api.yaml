@@ -66,6 +66,9 @@ spec:
           env:
             - name: SPRING_CONFIG_IMPORT
               value: configtree:/run/secrets/
+            # 只有来自这些 CIDR 的请求才允许贡献 X-Forwarded-For；development 缺省用 Kind 网段，staging/production 必须显式配置。
+            - name: APP_TRUSTED_PROXIES
+              value: {{ include "ielts-platform.trustedProxies" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

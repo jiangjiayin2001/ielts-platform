@@ -1,41 +1,37 @@
 package com.ielts.platform.business.identity.api;
 
+import com.ielts.platform.business.identity.security.TrustedProxyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Resolves a bounded client IP string for rate limiting and audit entries. */
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Resolves a bounded client IP string for rate limiting and audit entries.
+ *
+ * <p>The decision itself lives in {@link TrustedProxyResolver}: forwarding headers are only honored
+ * when the socket peer is a configured trusted proxy. This class keeps the historical static entry
+ * point so that rate limiting, audit logging and ops request auditing all observe the same value;
+ * before Spring installs the managed resolver the safe default ("trust nobody") applies.
+ */
 public final class ClientAddress {
 
-    private static final int MAX_LENGTH = 45;
+    private static final AtomicReference<TrustedProxyResolver> RESOLVER =
+            new AtomicReference<>(TrustedProxyResolver.denyAll());
 
     private ClientAddress() {
     }
 
     public static String resolve(HttpServletRequest request) {
-        String forwarded = firstHeaderValue(request.getHeader("X-Forwarded-For"));
-        if (forwarded != null) {
-            return truncate(forwarded);
-        }
-        String realIp = firstHeaderValue(request.getHeader("X-Real-IP"));
-        if (realIp != null) {
-            return truncate(realIp);
-        }
-        String remote = request.getRemoteAddr();
-        return truncate(remote == null || remote.isBlank() ? "unknown" : remote);
+        return RESOLVER.get().resolve(request);
     }
 
-    private static String firstHeaderValue(String header) {
-        if (header == null || header.isBlank()) {
-            return null;
-        }
-        int comma = header.indexOf(',');
-        String candidate = (comma >= 0 ? header.substring(0, comma) : header).trim();
-        if (candidate.isEmpty() || !candidate.matches("[A-Za-z0-9.:_-]{1,45}")) {
-            return null;
-        }
-        return candidate;
+    /** Called by the Spring-managed {@link TrustedProxyResolver} exactly once at startup. */
+    public static void install(TrustedProxyResolver resolver) {
+        RESOLVER.set(resolver == null ? TrustedProxyResolver.denyAll() : resolver);
     }
 
-    private static String truncate(String value) {
-        return value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value;
+    /** Restores the safe default; intended for tests that boot several application contexts. */
+    public static void reset() {
+        RESOLVER.set(TrustedProxyResolver.denyAll());
     }
 }
