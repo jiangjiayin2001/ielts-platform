@@ -20,7 +20,7 @@
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
 | 运行镜像 | `ielts-web:m0-81`、`ielts-business-api:m0-61`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
-| 契约 | `contracts/openapi/platform.yaml`，88 条路径 / 301 个 schema 组件 | 文件 |
+| 契约 | `contracts/openapi/platform.yaml`，93 条路径 / 314 个 schema 组件 | 文件 |
 | 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **261**（T94 时 0，T95/T96 具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
 ## 2. 门禁真值（最近一次实跑，2026-12-28）
 
@@ -28,7 +28,7 @@
 |---|---|---|
 | 后端测试 | `services\java\mvnw.cmd -o -B test` | **546 例 / 0 失败 / 0 error**（business-api **527** + api-gateway 19），0 skipped（T98 新增 `OpsSystemServiceTest` 2 例 + `OpsAuditQueryServiceTest` 5 例） |
 | 前端 | `corepack pnpm --filter @ielts/web check` | **48 文件 / 348 例通过** + `vue-tsc` + ESLint + Prettier + `vite build`，exit 0 |
-| 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（**88 条 path / 301 schema**，0 warning，2026-12-28 T98 复跑） |
+| 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（**93 条 path / 314 schema**，0 warning，2026-12-28 T99 复跑） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 21 文件格式正确（含 tests） / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
 | 生词本验收 | `scripts\e2e\vocabulary-notebook.ps1` | **9 项全 PASS**（匿名 401、9 个解析字段键齐全、`tags` 是数组、`topicLabel` 为中文、至少一条 `pos+CEFR+tags` 齐全、管理员 403） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **70 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书、T71 自建词书 24 项、T72 软删除 3 项） |

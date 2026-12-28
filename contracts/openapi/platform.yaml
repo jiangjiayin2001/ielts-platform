@@ -4701,8 +4701,10 @@ paths:
           schema:
             type: integer
             minimum: 1
-            maximum: 500
-          description: Upper bound of cards in the response; the quotas still apply.
+            maximum: 100
+          description: >-
+            Upper bound of cards in the response (1-100); larger values are clamped to 100 and the
+            daily quotas still apply.
         - name: mode
           in: query
           required: false
@@ -4752,6 +4754,379 @@ paths:
                       message: 这本词书还没有单词，换一本词书试试。
                       details: []
                       traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/vocabulary/study/review/queue:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyReviewQueue
+      summary: Today's review-only queue
+      description: >-
+        Builds the day's review session from the learner's selected books only. Words already due
+        come first and the rest are shuffled with a per-day seed, so reopening the page on the same
+        day returns the same batch (a 百词斩-style "today's review task"). learnedCount is the size
+        of the reviewable pool (words that have a review record) and dueCount is how many of them
+        are due right now. No book selected fails with 409 VOCABULARY_BOOK_REQUIRED so the client
+        can send the learner to the book-selection screen. Only STUDENT tokens are accepted, and
+        every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: >-
+            Cards to return (1-100, default 20). Larger values are clamped to 100 because the queue
+            is one day's session, not a full export; values below 1 are rejected.
+      responses:
+        '200':
+          description: The review queue for today.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyReviewQueueEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: No book selected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                bookRequired:
+                  value:
+                    error:
+                      code: VOCABULARY_BOOK_REQUIRED
+                      message: 请先选择至少一本词书，再开始背单词。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/vocabulary/study/answer:
+    post:
+      tags:
+        - Vocabulary
+      operationId: answerVocabularyStudyWord
+      summary: Record one recall answer and schedule the next review
+      description: >-
+        Runs FSRS-5 for one card and stores the next due instant. rating is one of AGAIN, HARD,
+        GOOD or EASY; mode records how the card was asked (MEANING_CHOICE, LISTEN_CHOICE, SPELLING,
+        FLASHCARD or CLOZE). AGAIN increments the mistake counter and resets the correct streak used
+        by the notebook, every other rating increments the streak, and each answer appends one
+        answer-log row that feeds the weekly report. Unknown properties in the body are rejected
+        rather than ignored. elapsedMs is optional: negative values are dropped and values beyond
+        one day are clamped to 86400000. Errors: 400 VOCABULARY_RATING_INVALID for a missing or
+        unknown rating (a body that is not valid JSON also lands here with VALIDATION_ERROR), 400
+        VOCABULARY_STUDY_MODE_INVALID for an unknown mode, 404 VOCABULARY_WORD_NOT_FOUND when wordId
+        is not in the word bank. Only STUDENT tokens are accepted; every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularyAnswerRequest'
+            examples:
+              goodFlashcard:
+                value:
+                  wordId: 5cba0fe0-006d-11f2-98c8-0e39aace98a0
+                  rating: GOOD
+                  mode: FLASHCARD
+                  elapsedMs: 1200
+      responses:
+        '200':
+          description: The card's new FSRS state and next due instant.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyAnswerEnvelope'
+              examples:
+                scheduled:
+                  value:
+                    data:
+                      state: REVIEW
+                      stability: 0.8226516503826383
+                      difficulty: 10.0
+                      intervalDays: 1
+                      dueAt: '2026-12-29T08:04:12Z'
+                    meta:
+                      traceId: 853ba16087f69677278e60db55647ea9
+        '400':
+          description: >-
+            Invalid rating, invalid mode, or a body that is not valid JSON (for example an unknown
+            property).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ratingInvalid:
+                  value:
+                    error:
+                      code: VOCABULARY_RATING_INVALID
+                      message: The rating or study mode is invalid.
+                      details: []
+                      traceId: 9337f02162ec81e7a01e40aab40a1906
+                modeInvalid:
+                  value:
+                    error:
+                      code: VOCABULARY_STUDY_MODE_INVALID
+                      message: The study mode is invalid.
+                      details: []
+                      traceId: 8b583ac921fe07ed10a86d86b4cfd413
+                unknownProperty:
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Request body is not valid JSON.
+                      details: []
+                      traceId: b1e43a92a63a739cc4f3fef5ac6525b8
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The word does not exist in the word bank.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                wordNotFound:
+                  value:
+                    error:
+                      code: VOCABULARY_WORD_NOT_FOUND
+                      message: The word does not exist.
+                      details: []
+                      traceId: a363dbaf994071b6799d2ff11c0430a9
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/vocabulary/stats:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyStudyStats
+      summary: Study statistics, FSRS mix, topic mastery and the 30-day heatmap
+      description: >-
+        Everything is scoped to the learner's selected books, so a learner without a book sees
+        totalWords 0 and an empty progress instead of the whole word bank. learned counts words with
+        a review record, mastered counts REVIEW-state words whose stability reached 21 days,
+        dueToday counts reviews due now and newToday counts words first studied after local
+        midnight. streakDays walks back from today (or yesterday when today has no review yet) over
+        consecutive active days. byState.NEW folds in words that were never started
+        (totalWords - learned) plus stored NEW rows. byTopic aggregates per administrable tag in tag
+        sort order. heatmap always returns 30 entries ending today, zero-filled, dated in the
+        learner's timezone. Only STUDENT tokens are accepted; every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: The learner's study statistics.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyStatsEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/vocabulary/settings:
+    get:
+      tags:
+        - Vocabulary
+      operationId: getVocabularyStudySettings
+      summary: Study plan of the active book
+      description: >-
+        Returns the active book's plan. When the learner has not selected any book yet the call
+        still answers 200, with bookId null and the defaults 20 new words, 200 reviews, 0.9 target
+        retention, listening and spelling on, scope ALL, so the client can render the settings
+        screen before book selection. Only STUDENT tokens are accepted; every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: The active plan.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularySettingsEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+        - Vocabulary
+      operationId: updateVocabularyStudySettings
+      summary: Update the active book's study plan (partial merge)
+      description: >-
+        Merges the submitted fields into the active book's plan; omitted fields keep their stored
+        value, so a legacy client that only sends newPerDay never wipes the question-type switches
+        or the scope. Ranges are enforced in one place: newPerDay 5-200, reviewPerDay 20-1000,
+        targetRetention one of 0.8 / 0.85 / 0.9 / 0.95, studyScope one of ALL / UNLEARNED /
+        FAVORITES. Unknown properties are rejected. Without an active book the call fails with 409
+        VOCABULARY_BOOK_REQUIRED. Only STUDENT tokens are accepted; every response is Cache-Control
+        no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VocabularySettingsRequest'
+            examples:
+              raiseNewQuota:
+                value:
+                  newPerDay: 30
+      responses:
+        '200':
+          description: The stored plan after the merge.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularySettingsEnvelope'
+        '400':
+          description: A plan field is out of range, or the body carries an unknown property.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                newPerDayOutOfRange:
+                  value:
+                    error:
+                      code: VOCABULARY_PLAN_INVALID
+                      message: Must be between 5 and 200.
+                      details:
+                        - field: newPerDay
+                          reason: Must be between 5 and 200.
+                      traceId: 7721edf6263c1d0909ccc90a05e8b4af
+                scopeInvalid:
+                  value:
+                    error:
+                      code: VOCABULARY_PLAN_INVALID
+                      message: Must be one of ALL, UNLEARNED or FAVORITES.
+                      details:
+                        - field: studyScope
+                          reason: Must be one of ALL, UNLEARNED or FAVORITES.
+                      traceId: 2e066a408bcc7bb9ea63714ab3cb7b71
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The learner has no active book to plan for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                bookRequired:
+                  value:
+                    error:
+                      code: VOCABULARY_BOOK_REQUIRED
+                      message: 请先选择至少一本词书，再开始背单词。
+                      details: []
+                      traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/vocabulary/tags:
+    get:
+      tags:
+        - Vocabulary
+      operationId: listVocabularyTags
+      summary: Tag dictionary of the vocabulary module
+      description: >-
+        Returns every administrable tag in the administrator-defined sort order, with the number of
+        words carrying it. Tags that no word uses yet are included with wordCount 0, so the
+        client's tag chips and library filters stay stable when words are re-tagged. Only STUDENT
+        tokens are accepted; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: The ordered tag dictionary.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyTagListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/vocabulary/favorites:
@@ -11051,7 +11426,12 @@ components:
         [bookId, newPerDay, reviewPerDay, targetRetention, listenEnabled, spellingEnabled, studyScope]
       properties:
         bookId:
-          $ref: '#/components/schemas/Uuid'
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            Active book of this plan. Null on GET /api/v1/vocabulary/settings when the learner has
+            not selected any book yet; the remaining fields then carry the defaults.
         newPerDay:
           type: integer
           minimum: 5
@@ -11078,6 +11458,252 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/VocabularySettingsData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyReviewQueueData:
+      type: object
+      additionalProperties: false
+      required: [learnedCount, dueCount, items]
+      properties:
+        learnedCount:
+          type: integer
+          minimum: 0
+          description: Words that already have a review record, i.e. the reviewable pool size.
+        dueCount:
+          type: integer
+          minimum: 0
+          description: How many of those words are due right now.
+        items:
+          type: array
+          description: >-
+            The batch for today: due cards first, the rest shuffled by a per-day seed. Empty when
+            the learner has no due card and no learned word to re-drill.
+          items:
+            $ref: '#/components/schemas/VocabularyStudyItem'
+
+    VocabularyReviewQueueEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyReviewQueueData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyAnswerRequest:
+      type: object
+      additionalProperties: false
+      required: [wordId, rating, mode]
+      description: >-
+        One recall answer. Unknown properties are rejected, so a client typo surfaces as
+        VALIDATION_ERROR instead of being silently dropped.
+      properties:
+        wordId:
+          $ref: '#/components/schemas/Uuid'
+        rating:
+          type: string
+          enum: [AGAIN, HARD, GOOD, EASY]
+          description: >-
+            FSRS grade. AGAIN means forgotten and also counts as one mistake for the notebook;
+            the other three count as a correct answer.
+        mode:
+          type: string
+          enum: [MEANING_CHOICE, LISTEN_CHOICE, SPELLING, FLASHCARD, CLOZE]
+          description: How the card was asked; stored in the answer log for the weekly report.
+        elapsedMs:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 86400000
+            - type: 'null'
+          description: >-
+            Optional thinking time. Negative values are stored as null and values beyond one day
+            are clamped to 86400000.
+
+    VocabularyAnswerData:
+      type: object
+      additionalProperties: false
+      required: [state, stability, difficulty, intervalDays, dueAt]
+      properties:
+        state:
+          type: string
+          enum: [NEW, LEARNING, REVIEW, RELEARNING]
+          description: FSRS state after this answer.
+        stability:
+          type: number
+          minimum: 0
+          description: FSRS stability in days after this answer.
+        difficulty:
+          type: number
+          minimum: 1
+          maximum: 10
+          description: FSRS difficulty after this answer (1 easiest, 10 hardest).
+        intervalDays:
+          type: integer
+          minimum: 0
+          description: Whole-day interval chosen by the scheduler (truncated for display).
+        dueAt:
+          type: string
+          format: date-time
+          description: Exact instant the card becomes due again.
+
+    VocabularyAnswerEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyAnswerData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyStateCounts:
+      type: object
+      additionalProperties: false
+      required: [NEW, LEARNING, REVIEW, RELEARNING]
+      properties:
+        NEW:
+          type: integer
+          minimum: 0
+          description: Never-started words of the selected books plus stored NEW rows.
+        LEARNING:
+          type: integer
+          minimum: 0
+        REVIEW:
+          type: integer
+          minimum: 0
+        RELEARNING:
+          type: integer
+          minimum: 0
+
+    VocabularyTopicStat:
+      type: object
+      additionalProperties: false
+      required: [topic, label, total, mastered]
+      properties:
+        topic:
+          type: string
+          description: Tag name used as the topic key.
+        label:
+          type: string
+          description: Display label; equal to topic for now.
+        total:
+          type: integer
+          minimum: 0
+          description: Words of the selected books carrying this tag.
+        mastered:
+          type: integer
+          minimum: 0
+          description: Mastered words carrying this tag.
+
+    VocabularyHeatmap:
+      type: object
+      additionalProperties: false
+      required: [date, count]
+      properties:
+        date:
+          type: string
+          format: date
+          description: Local calendar day of the learner.
+        count:
+          type: integer
+          minimum: 0
+          description: Answers recorded that day.
+
+    VocabularyStatsData:
+      type: object
+      additionalProperties: false
+      required:
+        [totalWords, learned, mastered, dueToday, newToday, streakDays, targetRetention, newPerDay,
+         byState, byTopic, heatmap]
+      properties:
+        totalWords:
+          type: integer
+          minimum: 0
+          description: Words in the selected books; 0 when no book is selected.
+        learned:
+          type: integer
+          minimum: 0
+        mastered:
+          type: integer
+          minimum: 0
+        dueToday:
+          type: integer
+          minimum: 0
+        newToday:
+          type: integer
+          minimum: 0
+          description: Words first studied after local midnight.
+        streakDays:
+          type: integer
+          minimum: 0
+        targetRetention:
+          type: number
+          enum: [0.8, 0.85, 0.9, 0.95]
+        newPerDay:
+          type: integer
+          minimum: 5
+          maximum: 200
+        byState:
+          $ref: '#/components/schemas/VocabularyStateCounts'
+        byTopic:
+          type: array
+          description: One entry per tag, in tag sort order.
+          items:
+            $ref: '#/components/schemas/VocabularyTopicStat'
+        heatmap:
+          type: array
+          description: Exactly 30 entries ending today, zero-filled for inactive days.
+          minItems: 30
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/VocabularyHeatmap'
+
+    VocabularyStatsEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyStatsData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    VocabularyTag:
+      type: object
+      additionalProperties: false
+      required: [tagId, name, wordCount]
+      properties:
+        tagId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          maxLength: 40
+        wordCount:
+          type: integer
+          minimum: 0
+          description: Words carrying this tag across the whole word bank.
+
+    VocabularyTagListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Tags in administrator-defined sort order; unused tags included with 0.
+          items:
+            $ref: '#/components/schemas/VocabularyTag'
+
+    VocabularyTagListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/VocabularyTagListData'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 

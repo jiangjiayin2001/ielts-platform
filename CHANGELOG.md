@@ -15,6 +15,11 @@
   与 `GET /api/v1/ops/audit/{auditId}`；非法参数统一 `OPS_INVALID_FILTER`，未知 id `OPS_AUDIT_NOT_FOUND`（新码）。前端新增 `/ops/audit`。
 - 契约：补 `/api/v1/ops/system`、`/api/v1/ops/audit`、`/api/v1/ops/audit/{auditId}` 三条 path 与 17 个 schema 组件，
   `ErrorCode` 枚举新增 `OPS_AUDIT_NOT_FOUND`；计数由 **85 / 284** 更新为 **88 / 301**，Redocly 0 warning。
+- 契约：补学员端 5 条已上线却无事实源的词汇接口（T99）：`GET /api/v1/vocabulary/study/review/queue`、
+  `POST /api/v1/vocabulary/study/answer`、`GET /api/v1/vocabulary/stats`、`GET|PUT /api/v1/vocabulary/settings`、
+  `GET /api/v1/vocabulary/tags`，共 5 条 path、6 个操作与 13 个 schema 组件（复习队列、答题请求/结果、统计三件套、
+  标签字典）。计数 **88 / 301 → 93 / 314**。同时修正两处与实现不符的既有描述：`VocabularySettingsData.bookId`
+  允许为 null（未选词书时 `GET /settings` 返回默认计划）、`/study/queue` 的 `limit` 上限由 500 更正为 100（超出静默夹取）。
 
 ### 修复
 
