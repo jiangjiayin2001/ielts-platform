@@ -131,3 +131,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check OpenAPI
         run: pnpm check:openapi
+
+  helm:
+    name: Helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify helm
+        run: docker run --rm --entrypoint helm alpine/helm:3.16.3 version
+      - name: Render trusted-proxies matrix
+        run: |
+          docker run --rm --entrypoint sh \
+            -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+            alpine/helm:3.16.3 /repo/infra/helm/tests/trusted-proxies-check.sh
+
