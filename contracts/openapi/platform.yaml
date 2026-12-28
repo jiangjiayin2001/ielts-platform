@@ -6640,6 +6640,196 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/ops/system:
+    get:
+      tags:
+        - Ops
+      operationId: getOpsSystem
+      summary: Read the runtime, capacity and data-volume snapshot
+      description: >-
+        Snapshot of the Business API instance for operations work: runtime (JVM, OS, uptime and
+        heap), upload storage (configured root, files and bytes on disk, file-system total/free
+        space and per-kind asset usage), database (server version, applied Flyway version, total
+        table bytes, Hikari pool counters and the largest tables), Redis (status, version, memory,
+        keys, hit rate and connected clients), outbound dependencies (writing AI service health
+        probe) and production row counts. Each section is probed in isolation and degrades on its
+        own: a failing probe reports DOWN/DEGRADED or null counters instead of failing the whole
+        snapshot. Upload storage walk stops after 20000 files or four levels deep and then sets
+        truncated to true. OPS role only; every response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+      responses:
+        '200':
+          description: System and capacity snapshot of the operations backend.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsSystemEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/ops/audit:
+    get:
+      tags:
+        - Ops
+      operationId: listOpsAudit
+      summary: List the audit trail with filters and result counts
+      description: >-
+        Read-only query over audit_logs newest first with 1-based pagination: page defaults to 1
+        and pageSize to 20 (range 1..100). Optional filters are actorRole (STUDENT / ADMIN / OPS,
+        case-insensitive), action (prefix match, at most 64 characters), result (SUCCESS or
+        FAILURE), keyword (substring of action, note, IP address or trace id, at most 100
+        characters) and the inclusive ISO-8601 UTC window from/to (from must not be after to).
+        Any invalid value returns 400 OPS_INVALID_FILTER. counts summarises success, failure and
+        total rows under the same filters, ignoring pagination. actorEmail and targetEmail are
+        best-effort and stay null once the account is gone. OPS role only; every response is
+        Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: actorRole
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [STUDENT, ADMIN, OPS]
+        - name: action
+          in: query
+          required: false
+          description: Action prefix, for example ACCOUNT_ .
+          schema:
+            type: string
+            maxLength: 64
+        - name: result
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OpsAuditResult'
+        - name: keyword
+          in: query
+          required: false
+          description: Substring of action, note, IP address or trace id.
+          schema:
+            type: string
+            maxLength: 100
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower bound of createdAt.
+          schema:
+            $ref: '#/components/schemas/UtcDateTime'
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper bound of createdAt.
+          schema:
+            $ref: '#/components/schemas/UtcDateTime'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: One page of audit records plus result counts.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsAuditListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/ops/audit/{auditId}:
+    get:
+      tags:
+        - Ops
+      operationId: getOpsAudit
+      summary: Read one audit record
+      description: >-
+        Returns one audit_logs row by id in the same shape as a list item. Unknown ids, blank ids
+        and ids longer than 36 characters return 404 OPS_AUDIT_NOT_FOUND. OPS role only; every
+        response is Cache-Control no-store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeaderParam'
+        - name: auditId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: The audit record.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdHeader'
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceIdHeader'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsAuditEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequestValidation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown audit id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: OPS_AUDIT_NOT_FOUND
+                  message: The audit record does not exist.
+                  details: []
+                  traceId: 4d1c8f0e-6a2b-4c39-9f7d-58c2a1e07b64
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/assets:
     get:
       tags:
@@ -7574,6 +7764,7 @@ components:
         - OPS_INVALID_WINDOW
         - OPS_INVALID_RETENTION
         - OPS_EVENT_NOT_FOUND
+        - OPS_AUDIT_NOT_FOUND
         - ACCOUNT_NOT_FOUND
         - ACCOUNT_NOT_MANAGEABLE
         - ACCOUNT_SELF_OPERATION
@@ -13220,6 +13411,508 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/OpsHealth'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsRuntime:
+      type: object
+      description: Runtime section of GET /api/v1/ops/system.
+      additionalProperties: false
+      required:
+        - appVersion
+        - javaVersion
+        - javaVendor
+        - springBootVersion
+        - startedAt
+        - uptimeSeconds
+        - osName
+        - osArch
+        - processors
+        - heapUsedBytes
+        - heapMaxBytes
+        - nonHeapUsedBytes
+        - liveThreads
+        - peakThreads
+        - systemLoadAverage
+      properties:
+        appVersion:
+          type: string
+          description: APP_VERSION when set, otherwise the jar implementation version or unknown.
+        javaVersion:
+          type: string
+          examples:
+            - '21.0.5'
+        javaVendor:
+          type: string
+          examples:
+            - Eclipse Adoptium
+        springBootVersion:
+          type: string
+          examples:
+            - 3.3.5
+        startedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        uptimeSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+        osName:
+          type: string
+        osArch:
+          type: string
+          examples:
+            - amd64
+        processors:
+          type: integer
+          minimum: 1
+        heapUsedBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        heapMaxBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        nonHeapUsedBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        liveThreads:
+          type: integer
+          minimum: 0
+        peakThreads:
+          type: integer
+          minimum: 0
+        systemLoadAverage:
+          oneOf:
+            - type: number
+            - type: 'null'
+          description: One-minute load average; null on platforms that do not expose it.
+
+    OpsStorageKind:
+      type: object
+      description: Asset usage of one AssetKind on the upload volume.
+      additionalProperties: false
+      required: [kind, files, bytes]
+      properties:
+        kind:
+          $ref: '#/components/schemas/AssetKind'
+        files:
+          type: integer
+          format: int64
+          minimum: 0
+        bytes:
+          type: integer
+          format: int64
+          minimum: 0
+
+    OpsStorage:
+      type: object
+      description: Upload storage section of GET /api/v1/ops/system.
+      additionalProperties: false
+      required: [root, files, bytes, truncated, diskTotalBytes, diskFreeBytes, kinds]
+      properties:
+        root:
+          type: string
+          description: Absolute configured upload root.
+          examples:
+            - /var/lib/ielts/uploads
+        files:
+          type: integer
+          format: int64
+          minimum: 0
+        bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        truncated:
+          type: boolean
+          description: True when the walk stopped at 20000 files or four levels deep.
+        diskTotalBytes:
+          oneOf:
+            - type: integer
+            - format: int64
+            - type: 'null'
+          description: File-system total bytes of the upload volume; null when unknown.
+        diskFreeBytes:
+          oneOf:
+            - type: integer
+            - format: int64
+            - type: 'null'
+          description: File-system free bytes of the upload volume; null when unknown.
+        kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsStorageKind'
+
+    OpsDatabasePool:
+      type: object
+      description: Hikari connection-pool counters.
+      additionalProperties: false
+      required: [active, idle, total, max, waiting]
+      properties:
+        active:
+          type: integer
+          minimum: 0
+        idle:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+        max:
+          type: integer
+          minimum: 0
+        waiting:
+          type: integer
+          minimum: 0
+
+    OpsTableSize:
+      type: object
+      description: One table of the capacity table list.
+      additionalProperties: false
+      required: [table, rows, dataBytes, indexBytes]
+      properties:
+        table:
+          type: string
+          examples:
+            - vocab_book_words
+        rows:
+          type: integer
+          format: int64
+          minimum: 0
+          description: InnoDB estimate from information_schema, can lag behind the exact count.
+        dataBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        indexBytes:
+          type: integer
+          format: int64
+          minimum: 0
+
+    OpsDatabase:
+      type: object
+      description: Database section of GET /api/v1/ops/system.
+      additionalProperties: false
+      required: [version, schemaVersion, totalBytes, pool, tables]
+      properties:
+        version:
+          type: string
+          examples:
+            - 8.4.0
+        schemaVersion:
+          type: string
+          description: Latest successful Flyway version.
+          examples:
+            - '41'
+        totalBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        pool:
+          oneOf:
+            - $ref: '#/components/schemas/OpsDatabasePool'
+            - type: 'null'
+          description: Null when the data source is not a Hikari pool.
+        tables:
+          type: array
+          description: Largest tables by data plus index bytes.
+          items:
+            $ref: '#/components/schemas/OpsTableSize'
+
+    OpsRedis:
+      type: object
+      description: Redis section of GET /api/v1/ops/system.
+      additionalProperties: false
+      required:
+        - status
+        - detail
+        - version
+        - usedMemoryBytes
+        - maxMemoryBytes
+        - keys
+        - hitRate
+        - connectedClients
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        detail:
+          type: string
+          description: Verdict text; on DOWN it carries the failure class only.
+        version:
+          oneOf:
+            - type: string
+            - type: 'null'
+          examples:
+            - 8.2.12
+        usedMemoryBytes:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: 'null'
+        maxMemoryBytes:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: 'null'
+          description: Null when maxmemory is 0 (unlimited).
+        keys:
+          oneOf:
+            - type: integer
+              format: int64
+            - type: 'null'
+        hitRate:
+          oneOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: 'null'
+          description: keyspace_hits / (hits + misses) rounded to 4 decimals; null until a lookup.
+        connectedClients:
+          oneOf:
+            - type: integer
+            - type: 'null'
+
+    OpsDependency:
+      type: object
+      description: One outbound dependency probe.
+      additionalProperties: false
+      required: [name, status, latencyMs, detail]
+      properties:
+        name:
+          type: string
+          examples:
+            - writing-ai
+        status:
+          type: string
+          enum: [UP, DEGRADED, DOWN]
+        latencyMs:
+          type: integer
+          format: int64
+          minimum: 0
+        detail:
+          type: string
+          description: Verdict and latency; never contains the dependency base URL.
+
+    OpsDataCounts:
+      type: object
+      description: Production row counts of GET /api/v1/ops/system.
+      additionalProperties: false
+      required:
+        - students
+        - admins
+        - ops
+        - users
+        - questionSets
+        - questions
+        - papers
+        - vocabWords
+        - assets
+        - auditLogs
+        - opsEvents
+      properties:
+        students:
+          type: integer
+          format: int64
+          minimum: 0
+        admins:
+          type: integer
+          format: int64
+          minimum: 0
+        ops:
+          type: integer
+          format: int64
+          minimum: 0
+        users:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of the three role buckets.
+        questionSets:
+          type: integer
+          format: int64
+          minimum: 0
+        questions:
+          type: integer
+          format: int64
+          minimum: 0
+        papers:
+          type: integer
+          format: int64
+          minimum: 0
+        vocabWords:
+          type: integer
+          format: int64
+          minimum: 0
+        assets:
+          type: integer
+          format: int64
+          minimum: 0
+        auditLogs:
+          type: integer
+          format: int64
+          minimum: 0
+        opsEvents:
+          type: integer
+          format: int64
+          minimum: 0
+
+    OpsSystem:
+      type: object
+      description: Data payload of GET /api/v1/ops/system.
+      additionalProperties: false
+      required: [generatedAt, runtime, storage, database, redis, dependencies, counts]
+      properties:
+        generatedAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        runtime:
+          $ref: '#/components/schemas/OpsRuntime'
+        storage:
+          $ref: '#/components/schemas/OpsStorage'
+        database:
+          $ref: '#/components/schemas/OpsDatabase'
+        redis:
+          $ref: '#/components/schemas/OpsRedis'
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsDependency'
+        counts:
+          $ref: '#/components/schemas/OpsDataCounts'
+
+    OpsSystemEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/system.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsSystem'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsAuditResult:
+      type: string
+      enum:
+        - SUCCESS
+        - FAILURE
+      description: Outcome of one audited operation.
+
+    OpsAuditItem:
+      type: object
+      description: One audit_logs row.
+      additionalProperties: false
+      required:
+        - id
+        - occurredAt
+        - actorUserId
+        - actorEmail
+        - actorRole
+        - action
+        - targetUserId
+        - targetEmail
+        - result
+        - ipAddress
+        - traceId
+        - note
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        occurredAt:
+          $ref: '#/components/schemas/UtcDateTime'
+        actorUserId:
+          $ref: '#/components/schemas/Uuid'
+        actorEmail:
+          oneOf:
+            - type: string
+            - type: 'null'
+          description: Best-effort actor email; null once the account is gone.
+        actorRole:
+          type: string
+          enum: [STUDENT, ADMIN, OPS]
+        action:
+          type: string
+          maxLength: 64
+          examples:
+            - ACCOUNT_CREATED
+        targetUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        targetEmail:
+          oneOf:
+            - type: string
+            - type: 'null'
+        result:
+          $ref: '#/components/schemas/OpsAuditResult'
+        ipAddress:
+          oneOf:
+            - type: string
+            - type: 'null'
+        traceId:
+          oneOf:
+            - type: string
+            - type: 'null'
+        note:
+          oneOf:
+            - type: string
+            - type: 'null'
+
+    OpsAuditCounts:
+      type: object
+      description: Success/failure split under the current filter, ignoring pagination.
+      additionalProperties: false
+      required: [success, failure, total]
+      properties:
+        success:
+          type: integer
+          format: int64
+          minimum: 0
+        failure:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+
+    OpsAuditListData:
+      type: object
+      description: Data payload of GET /api/v1/ops/audit.
+      additionalProperties: false
+      required: [items, page, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsAuditItem'
+        page:
+          $ref: '#/components/schemas/OpsPageMeta'
+        counts:
+          $ref: '#/components/schemas/OpsAuditCounts'
+
+    OpsAuditListEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/audit.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsAuditListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    OpsAuditEnvelope:
+      type: object
+      description: Success envelope of GET /api/v1/ops/audit/{auditId}.
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OpsAuditItem'
         meta:
           $ref: '#/components/schemas/ApiMeta'
 

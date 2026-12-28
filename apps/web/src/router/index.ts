@@ -242,6 +242,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresRole: ROLE_OPS },
   },
   {
+    path: ROUTES.OPS_SYSTEM,
+    name: 'ops-system',
+    component: () => import('../views/ops/OpsSystemView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
+    path: ROUTES.OPS_AUDIT,
+    name: 'ops-audit',
+    component: () => import('../views/ops/OpsAuditView.vue'),
+    meta: { requiresAuth: true, requiresRole: ROLE_OPS },
+  },
+  {
     path: ROUTES.OPS_API_DOCS,
     name: 'ops-api-docs',
     component: () => import('../views/ApiDocsView.vue'),

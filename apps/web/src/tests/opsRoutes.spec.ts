@@ -42,6 +42,20 @@ describe('运维端路由守卫', () => {
     expect(router.currentRoute.value.name).toBe('ops-events')
   })
 
+  it('OPS 访问 /ops/system 与 /ops/audit 正常通过', async () => {
+    const auth = useAuthStore()
+    auth.setSession(makeSession(ROLE_OPS))
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push(ROUTES.OPS_SYSTEM)
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('ops-system')
+
+    await router.push(ROUTES.OPS_AUDIT)
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('ops-audit')
+  })
+
   it('/docs 重定向到 /ops/api-docs', async () => {
     const auth = useAuthStore()
     auth.setSession(makeSession(ROLE_OPS))

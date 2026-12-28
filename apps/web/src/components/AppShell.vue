@@ -45,6 +45,8 @@ const menuItems = computed<MenuItem[]>(() => {
       { label: '监控总览', path: ROUTES.OPS_HOME },
       { label: '消息流', path: ROUTES.OPS_EVENTS, matchSubpath: true },
       { label: '系统健康', path: ROUTES.OPS_HEALTH },
+      { label: '系统与容量', path: ROUTES.OPS_SYSTEM },
+      { label: '审计日志', path: ROUTES.OPS_AUDIT },
       { label: '接口文档', path: ROUTES.OPS_API_DOCS },
     ]
   }

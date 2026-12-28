@@ -1630,6 +1630,134 @@ export interface OpsPurged {
   cutoffAt: string
 }
 
+export interface OpsRuntime {
+  appVersion: string | null
+  javaVersion: string | null
+  javaVendor: string | null
+  springBootVersion: string | null
+  startedAt: string
+  uptimeSeconds: number
+  osName: string | null
+  osArch: string | null
+  processors: number
+  heapUsedBytes: number
+  heapMaxBytes: number
+  nonHeapUsedBytes: number
+  liveThreads: number
+  peakThreads: number
+  systemLoadAverage: number | null
+}
+
+export interface OpsStorageKind {
+  kind: string
+  files: number
+  bytes: number
+}
+
+export interface OpsStorage {
+  root: string
+  files: number
+  bytes: number
+  truncated: boolean
+  diskTotalBytes: number | null
+  diskFreeBytes: number | null
+  kinds: OpsStorageKind[]
+}
+
+export interface OpsDatabasePool {
+  active: number
+  idle: number
+  total: number
+  max: number
+  waiting: number
+}
+
+export interface OpsTableSize {
+  table: string
+  rows: number
+  dataBytes: number
+  indexBytes: number
+}
+
+export interface OpsDatabase {
+  version: string | null
+  schemaVersion: string | null
+  totalBytes: number
+  pool: OpsDatabasePool | null
+  tables: OpsTableSize[]
+}
+
+export interface OpsRedis {
+  status: OpsHealthStatus
+  detail: string | null
+  version: string | null
+  usedMemoryBytes: number | null
+  maxMemoryBytes: number | null
+  keys: number | null
+  hitRate: number | null
+  connectedClients: number | null
+}
+
+export interface OpsDependency {
+  name: string
+  status: OpsHealthStatus
+  latencyMs: number
+  detail: string
+}
+
+export interface OpsDataCounts {
+  students: number
+  admins: number
+  ops: number
+  users: number
+  questionSets: number
+  questions: number
+  papers: number
+  vocabWords: number
+  assets: number
+  auditLogs: number
+  opsEvents: number
+}
+
+export interface OpsSystem {
+  generatedAt: string
+  runtime: OpsRuntime
+  storage: OpsStorage
+  database: OpsDatabase
+  redis: OpsRedis
+  dependencies: OpsDependency[]
+  counts: OpsDataCounts
+}
+
+export type OpsAuditResult = 'SUCCESS' | 'FAILURE'
+
+export interface OpsAuditItem {
+  id: string
+  occurredAt: string
+  actorUserId: string | null
+  actorEmail: string | null
+  actorRole: string | null
+  action: string
+  targetUserId: string | null
+  targetEmail: string | null
+  result: OpsAuditResult
+  ipAddress: string | null
+  traceId: string | null
+  note: string | null
+}
+
+export interface OpsAuditCounts {
+  success: number
+  failure: number
+  total: number
+}
+
+export interface OpsAuditListData {
+  items: OpsAuditItem[]
+  page: OpsPageMeta
+  counts: OpsAuditCounts
+}
+
 export type AssetKind = 'AUDIO' | 'IMAGE' | 'PDF'
 
 export interface AssetItem {

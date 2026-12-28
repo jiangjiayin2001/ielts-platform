@@ -5,6 +5,17 @@
 
 ## [未发布]
 
+### 新增
+
+- 运维端「系统与容量」（T98）：`GET /api/v1/ops/system` 一次返回运行时（版本/JVM/堆/线程/负载）、
+  上传存储（根目录、文件数、占用、`truncated`、磁盘总量与剩余、按 `AssetKind` 聚合）、
+  数据库（版本、Flyway 结构版本、总大小、Hikari 连接池、最大表）、Redis（状态/版本/内存/键数/命中率/客户端）、
+  出站依赖探测（写作 AI `/health`，慢响应记 DEGRADED）与生产表行数；每段独立降级，单段失败不影响整体快照。前端新增 `/ops/system`。
+- 运维端「审计日志」（T98）：`GET /api/v1/ops/audit`（角色/动作前缀/结果/关键词/时间窗 + 1 基分页 + 成功失败计数）
+  与 `GET /api/v1/ops/audit/{auditId}`；非法参数统一 `OPS_INVALID_FILTER`，未知 id `OPS_AUDIT_NOT_FOUND`（新码）。前端新增 `/ops/audit`。
+- 契约：补 `/api/v1/ops/system`、`/api/v1/ops/audit`、`/api/v1/ops/audit/{auditId}` 三条 path 与 17 个 schema 组件，
+  `ErrorCode` 枚举新增 `OPS_AUDIT_NOT_FOUND`；计数由 **85 / 284** 更新为 **88 / 301**，Redocly 0 warning。
+
 ### 修复
 
 - 契约补全：学员端词库浏览 `GET /api/v1/vocabulary/library` 此前在 `contracts/openapi/platform.yaml`
@@ -13,7 +24,7 @@
   `VocabularyLibraryItem` / `VocabularyLibraryData` / `VocabularyLibraryEnvelope` 三个 schema，并写明：
   `page` 为 0 基、`size` 上限夹到 100、结果限定学员当前选中词书、检索排序为「完全匹配 → 词首匹配 → 其余」、
   仅 STUDENT 可调（匿名 401 / 管理员 403）、响应 `Cache-Control: no-store`。
-- 文档口径：契约计数由 84 条路径 / 281 个 schema 更正为 **85 / 284**，并把「3 条历史
+- 文档口径：契约计数由 84 条路径 / 281 个 schema 更正为 **85 / 284**（T98 再增至 **88 / 301**），并把「3 条历史
   `no-ambiguous-paths` 警告」更正为实测 **0 warning**（`README.md`、`collab/00-状态快照.md`、
   `PROJECT_STATUS.md` 门禁表）。
 ## [0.2.0] - 2026-12-28

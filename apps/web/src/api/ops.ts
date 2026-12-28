@@ -1,5 +1,7 @@
 import { request } from './http'
 import type {
+  OpsAuditListData,
+  OpsAuditResult,
   OpsEventDetail,
   OpsEventLevel,
   OpsEventListData,
@@ -7,6 +9,7 @@ import type {
   OpsHealth,
   OpsMetrics,
   OpsPurged,
+  OpsSystem,
 } from './types'
 
 const OPS_PATH = '/v1/ops'
@@ -85,10 +88,45 @@ export async function getOpsHealth(): Promise<OpsHealth> {
   return envelope.data
 }
 
+/** 运维端：读取系统与容量快照（运行时、存储、数据库、缓存、依赖、数据量）。 */
+export async function getOpsSystem(): Promise<OpsSystem> {
+  const envelope = await request<OpsSystem>(`${OPS_PATH}/system`, { method: 'GET' })
+  return envelope.data
+}
+
+export interface OpsAuditListQuery {
+  actorRole?: string
+  action?: string
+  result?: OpsAuditResult
+  keyword?: string
+  from?: string
+  to?: string
+  page?: number
+  pageSize?: number
+}
+
+/** 运维端：按筛选条件分页读取审计日志。 */
+export async function listOpsAudit(query: OpsAuditListQuery = {}): Promise<OpsAuditListData> {
+  const search = buildQuery([
+    { key: 'actorRole', value: query.actorRole },
+    { key: 'action', value: query.action },
+    { key: 'result', value: query.result },
+    { key: 'keyword', value: query.keyword },
+    { key: 'from', value: query.from },
+    { key: 'to', value: query.to },
+    { key: 'page', value: query.page },
+    { key: 'pageSize', value: query.pageSize },
+  ])
+  const envelope = await request<OpsAuditListData>(`${OPS_PATH}/audit${search}`, { method: 'GET' })
+  return envelope.data
+}
+
 export const opsApi = {
   listOpsEvents,
   getOpsEvent,
   purgeOpsEvents,
   getOpsMetrics,
   getOpsHealth,
+  getOpsSystem,
+  listOpsAudit,
 }

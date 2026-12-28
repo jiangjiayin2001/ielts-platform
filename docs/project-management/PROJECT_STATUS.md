@@ -20,15 +20,15 @@
 | 工具链 | Node **24.19.0**、pnpm **11.25.0**、Maven **3.9.4** | `.tool-versions` |
 | 运行镜像 | `ielts-web:m0-80`、`ielts-business-api:m0-60`、`ielts-api-gateway:m0-9`、`ielts-ai-service:m0-11`、`mysql:8.4@sha256:dda33…`、`redis:8.2.12@sha256:b5f8…` | `compose.yaml` |
 | 端口 | gateway 8080、business-api 8081、ai-service 8000（均容器内）；宿主只发布 web `5173→8080` | `compose.yaml` |
-| 契约 | `contracts/openapi/platform.yaml`，85 条路径 | 文件 |
+| 契约 | `contracts/openapi/platform.yaml`，88 条路径 / 301 个 schema 组件 | 文件 |
 | 词库数据 | 5057 词；`phonetic_uk` 5006、`phonetic_us` 5025、`audio_uk_url` 5054、`audio_us_url` 5054、`cefr` 5054、`illustration_url` **261**（T94 时 0，T95/T96 具体名词试点，Twemoji CC-BY 4.0） | `SELECT COUNT(*) … SUM(col IS NOT NULL)` |
 ## 2. 门禁真值（最近一次实跑，2026-12-28）
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `services\java\mvnw.cmd -o -B test` | **539 例 / 0 失败 / 0 error**（business-api **520** + api-gateway 19），0 skipped；比 T92 的 552 少 15 例，全部是 T79 删掉的旧词汇 SRS 用例 |
-| 前端 | `corepack pnpm --filter @ielts/web check` | **46 文件 / 339 例通过** + `vue-tsc` + ESLint + `vite build`，exit 0 |
-| 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（0 warning，2026-12-28 复跑） |
+| 后端测试 | `services\java\mvnw.cmd -o -B test` | **546 例 / 0 失败 / 0 error**（business-api **527** + api-gateway 19），0 skipped（T98 新增 `OpsSystemServiceTest` 2 例 + `OpsAuditQueryServiceTest` 5 例） |
+| 前端 | `corepack pnpm --filter @ielts/web check` | **48 文件 / 348 例通过** + `vue-tsc` + ESLint + Prettier + `vite build`，exit 0 |
+| 契约 | `corepack pnpm -w run check:openapi` | **exit 0**（**88 条 path / 301 schema**，0 warning，2026-12-28 T98 复跑） |
 | Python | `corepack pnpm check:python` | **exit 0**：ruff 通过 / 21 文件格式正确（含 tests） / mypy 11 文件无问题 / pytest **25 通过**（含写作 golden 回归 6 例 + 长度上限 2 例） |
 | 生词本验收 | `scripts\e2e\vocabulary-notebook.ps1` | **9 项全 PASS**（匿名 401、9 个解析字段键齐全、`tags` 是数组、`topicLabel` 为中文、至少一条 `pos+CEFR+tags` 齐全、管理员 403） |
 | 业务验收 | `scripts\e2e\vocabulary-books.ps1` | **70 项断言全 PASS**（A–H 边界、用户隔离、计划、筛选、删书、T71 自建词书 24 项、T72 软删除 3 项） |
@@ -37,14 +37,15 @@
 | 写作指标 | 容器内带 token `GET /actuator/prometheus` | `writing_review_completed_total{engine="rule-based-v1"} 1.0`、`writing_review_processing_seconds_count{engine="rule-based-v1"} 1`（sum 0.04s）、`writing_review_failed_total 0.0`（镜像 `m0-51`，T89） |
 | 仪表盘口径 | 学员账号实调 `GET /api/v1/dashboard` | `today.vocabReviewed = 12`（旧口径读 0 行表，恒为 0；SQL 已改 `vocab_reviews`，并有 `DashboardMapperVocabMetricTest` 守卫） |
 | 远端 CI | GitHub Actions Release（复用 ci.yml） | **四作业全 success**：Web / Java / Python / OpenAPI（2026-12-28 0.2.0 tag 触发，run 已 completed） |
-| 全量门禁 | `corepack pnpm ci:check` | **exit 0**（2026-12-26 T89 后复跑，耗时 **197 秒 / 约 3.3 分钟**），四段（web 46 文件 / Java 533+19 / Python 25 / OpenAPI 0 error）依次 PASS |
+| 全量门禁 | 分段复跑（`ci:check` 串联组合本轮未重跑） | 四段全绿（2026-12-28 T98：web **48 文件 / 348 例** / Java **527+19** / Python 25 / OpenAPI **0 warning**）；上一次整体 `corepack pnpm ci:check` 为 2026-12-26 T89 后（197 秒 exit 0） |
 
 `ci:check` 已能一次跑完并全绿（此前因 `check:openapi` 红灯、Python 脚本 trampoline 问题而必然失败）。Java 段用 `verify`（含打包），耗时最长，日常仍建议按改动范围分步跑，见 `docs/07`。
 
 ## 3. 能用的功能（已实现 + 已测试）
 
 - 认证：注册/登录/刷新/登出/`/me`，JWT + refresh token 轮换，密码规则 8–20。
-- 管理员：学员列表（脱敏、分页、导出限额）、详情、启停、审计；题库与试卷 CRUD、上下架；词书/标签/单词 CRUD；运营事件查询。
+- 管理员：学员列表（脱敏、分页、导出限额）、详情、启停、审计；题库与试卷 CRUD、上下架；词书/标签/单词 CRUD；素材（AUDIO/IMAGE/PDF）上传、列表、删除与公开 `/media/**`；运营事件查询。
+- 运维（OPS）：监控总览（`/ops`）、消息流（`/ops/events`）、系统健康（`/ops/health`）、系统与容量（`/ops/system`，T98：JVM/存储/DB+连接池/Redis/依赖探测/数据量）、审计日志（`/ops/audit`，T98：角色/动作前缀/结果/关键词/时间窗筛选 + 详情）、接口文档（`/ops/api-docs`）。
 - 词汇：生词本展开行带完整解析（词性/双音标/分口音发音/CEFR/主题/标签/释义/搭配/例句，T92）；词书选择门禁（`/entry` 四态）、多选/取消、每书学习计划、学员自建词书（T71）、新词/复习/错词/已掌握四类任务、FSRS 复习调度、听音/拼写/语境填词/闪卡四种题型、生词本与收藏夹、词库检索（包含匹配，完全匹配/词首匹配优先，T97）、学习统计（按书隔离）、洞察报告。
 - 练习：题库、开练、交卷、判分、历史、错题、机考外壳（计时、字号、帮助）。
 - 写作：提交、ai-service 启发式打分（默认打开，`APP_WRITING_AI_ENABLED` 可关）、报告查看；AI 不可用时自动降级为规则引擎。
